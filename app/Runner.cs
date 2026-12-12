@@ -48,11 +48,14 @@ namespace ExitLock
 
         public static ScriptAction Disruptive()
         {
+            bool builtin = CoreHost.Current.IsBuiltin;
             return new ScriptAction
             {
                 Key = "disruptive", Title = L.T("破坏性验收", "Disruptive acceptance"), Script = RepoScript("disruptive.ps1"),
                 Elevated = true, MustNotInterrupt = true, ParseTests = true,
-                Running = L.T("正在运行破坏性验收：依次模拟出口失效、代理服务停止、Clash Verge 界面退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped proxy service and a closed Clash Verge window, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…"),
+                Running = builtin
+                    ? L.T("正在运行破坏性验收：依次模拟出口失效、内核停止、内核意外退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped core and the core quitting unexpectedly, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…")
+                    : L.T("正在运行破坏性验收：依次模拟出口失效、代理服务停止、Clash Verge 界面退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped proxy service and a closed Clash Verge window, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…"),
                 Success = L.T("破坏性验收全部通过：出口失效或代理服务停止时，均不会暴露真实 IP。", "The disruptive acceptance passed: neither a dead exit nor a stopped proxy service exposes the real IP."),
                 Failure = L.T("有项目未通过，请查看日志中的 restored= 行；如网络未恢复，请按「遇到问题」页的步骤处理。", "Some checks failed. See the restored= lines in the log; if the network did not come back, follow the steps on the Help page."),
             };
@@ -401,18 +404,22 @@ namespace ExitLock
             { 10, L.T("代理服务停止后，普通程序被拦截", "With the proxy service stopped, ordinary programs are blocked") },
             { 11, L.T("退出 Clash Verge 界面后不泄漏", "No leak after closing the Clash Verge window") },
             { 12, L.T("海外 UDP（WebRTC、QUIC）不暴露真实 IP，浏览器 WebRTC 设置到位", "Overseas UDP (WebRTC, QUIC) does not expose the real IP, and the browsers' WebRTC settings are in place") },
+            { 13, L.T("内核意外退出时不泄漏，并由自愈任务自动恢复", "No leak when the core quits unexpectedly, and the watchdog starts it again") },
         };
 
-        /// <summary>The scripts' numbers of 普通验收 (shown as 1-9) and 破坏性验收 (shown as 1-3), in order.</summary>
+        /// <summary>The scripts' numbers of 普通验收 (shown as 1-9) and 破坏性验收 (shown as 1-3), in order.
+        /// The built-in core has no window to close: its 破坏性验收 3 is the script's 13 instead of 11.</summary>
         public static readonly int[] QuietTests = { 1, 2, 3, 4, 5, 6, 7, 8, 12 };
-        public static readonly int[] DisruptiveTests = { 9, 10, 11 };
+        static readonly int[] DisruptiveVerge = { 9, 10, 11 }, DisruptiveBuiltin = { 9, 10, 13 };
+        public static int[] DisruptiveTests { get { return DisruptiveFor(CoreHost.Current.IsBuiltin); } }
+        public static int[] DisruptiveFor(bool builtin) { return builtin ? DisruptiveBuiltin : DisruptiveVerge; }
 
-        public static bool IsDisruptive(int n) { return n >= 9 && n <= 11; }
+        public static bool IsDisruptive(int n) { return (n >= 9 && n <= 11) || n == 13; }
 
         /// <summary>The number shown for a test: its place in 普通验收 or 破坏性验收.</summary>
         public static int TestLabel(int n)
         {
-            int i = Array.IndexOf(IsDisruptive(n) ? DisruptiveTests : QuietTests, n);
+            int i = Array.IndexOf(IsDisruptive(n) ? DisruptiveFor(n == 13) : QuietTests, n);
             return i >= 0 ? i + 1 : n;
         }
 
@@ -427,6 +434,8 @@ namespace ExitLock
                 if (host.IsBuiltin) return L.T("内置内核设置正确（规则模式、TUN、开机自启、关闭 IPv6）", "The built-in core is set up right (rule mode, TUN, start with Windows, IPv6 off)");
                 return CoreHost.For(name);
             }
+            // test 10 stops the built-in core itself (there is no proxy service), as 破坏性验收's text says
+            if (n == 10 && CoreHost.Current.IsBuiltin) return L.T("内核停止后，普通程序被拦截", "With the core stopped, ordinary programs are blocked");
             return name;
         }
 
@@ -839,7 +848,7 @@ namespace ExitLock
             return list;
         }
 
-        static int Place(int n) { return n >= 9 && n <= 11 ? n + 100 : n; }
+        static int Place(int n) { return IsDisruptive(n) ? n + 100 : n; }
 
         void ShowTests(List<TestResult> tests)
         {

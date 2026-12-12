@@ -530,7 +530,7 @@ namespace ExitLock
             _stepper.Current = _page == 6 && _deployed ? Steps.Length : _page;
             if (_page == 2) { _jumpBox.Visible = UsesJumps && _imported == null; _resBox.Visible = UsesResidential && _imported == null; }
             if (_page == 3) RenderSummary();
-            if (_page == 6) { _p6Jump.Visible = _mode == Mode.Jump && _core != Core.Client; _p6More.Visible = _core == Core.Verge; }
+            if (_page == 6) { _p6Jump.Visible = _mode == Mode.Jump && _core != Core.Client; _p6More.Visible = _core != Core.Client; }
             if (_page == 4)
             {
                 RenderTunTexts();
@@ -1707,7 +1707,7 @@ namespace ExitLock
             }, ButtonKind.Secondary, Theme.GlyphHelp));
             p.Controls.Add(next);
 
-            Section more = _p6More = Card(L.T("可选：破坏性验收 1-3", "Optional: disruptive acceptance 1-3"), L.T("用于确认代理失效时不会泄漏真实 IP：依次模拟出口失效、停止代理服务、退出 Clash Verge 界面。期间短暂断网，每项结束后自动恢复，约需 2-5 分钟。", "Confirms the real IP does not leak when the proxy fails: a dead exit, a stopped proxy service and a closed Clash Verge window, one after another. The network drops for short spells and comes back after each; about 2-5 minutes."));
+            Section more = _p6More = Card(L.T("可选：破坏性验收 1-3", "Optional: disruptive acceptance 1-3"), L.T("用于确认代理失效时不会泄漏真实 IP：依次模拟出口失效、代理服务停止等三种故障。期间短暂断网，每项结束后自动恢复，约需 2-5 分钟。", "Confirms the real IP does not leak when the proxy fails: a dead exit, a stopped proxy service and one more fault, one after another. The network drops for short spells and comes back after each; about 2-5 minutes."));
             more.Add(Btn(L.T("运行破坏性验收", "Run the disruptive acceptance"), (s, e) => Run(ScriptAction.Disruptive(), null), ButtonKind.Secondary, Theme.GlyphTasks));
             p.Controls.Add(more);
             return p;

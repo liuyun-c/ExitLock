@@ -1138,16 +1138,20 @@ namespace ExitLock
         /// <summary>破坏性验收 (the scripts' 9-11; briefly offline), after a confirmation.</summary>
         public void RunDisruptive(IWin32Window owner)
         {
-            if (!CoreHost.Current.IsVerge)
+            CoreHost host = CoreHost.Current;
+            if (host.IsClient)
             {
-                Dialog.Show(owner, L.T("破坏性验收目前仅适用于 Clash Verge。", "The disruptive acceptance works with Clash Verge only for now."), "ExitLock");
+                Dialog.Show(owner, L.T("破坏性验收目前支持 Clash Verge 和内置内核。", "The disruptive acceptance works with Clash Verge and the built-in core only for now."), "ExitLock");
                 return;
             }
             DialogResult r = Dialog.Show(owner,
                 L.T("破坏性验收将依次模拟三种故障，检查程序是否会绕过代理、使用真实 IP 联网：\n\n", "The disruptive acceptance causes three faults one after another and checks that no program goes around the proxy with the real IP:\n\n") +
                 L.T("• 1：将出口临时切换到不可用的节点（只用住宅时临时屏蔽住宅），结束后切换回原节点。\n", "• 1: switches the exit to a dead node for a while (with residential only, blocks the residential for a while), then switches back.\n") +
-                L.T("• 2：停止 Clash Verge 服务，结束后重新启动。\n", "• 2: stops the Clash Verge service, then starts it again.\n") +
-                L.T("• 3：退出 Clash Verge 界面，结束后重新打开。\n\n", "• 3: closes the Clash Verge window, then opens it again.\n\n") +
+                (host.IsBuiltin
+                    ? L.T("• 2：停止内置内核，结束后重新启动。\n", "• 2: stops the built-in core, then starts it again.\n") +
+                      L.T("• 3：强制结束内置内核（模拟意外退出），等待自愈任务自动将其恢复，最长约 2 分钟。\n\n", "• 3: ends the built-in core without warning (as in a crash) and waits for the watchdog to start it again, up to about 2 minutes.\n\n")
+                    : L.T("• 2：停止 Clash Verge 服务，结束后重新启动。\n", "• 2: stops the Clash Verge service, then starts it again.\n") +
+                      L.T("• 3：退出 Clash Verge 界面，结束后重新打开。\n\n", "• 3: closes the Clash Verge window, then opens it again.\n\n")) +
                 L.T("约需 2-5 分钟，期间短暂断网，每项结束后自动恢复。需要管理员确认（UAC），开始后无法中途停止。", "It takes about 2-5 minutes. The network drops for short spells and comes back after each step. It needs administrator approval (UAC) and cannot be stopped once started."),
                 L.T("ExitLock · 运行破坏性验收？", "ExitLock · Run the disruptive acceptance?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("开始验收", "Start"), L.T("暂不运行", "Not now"));

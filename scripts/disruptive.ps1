@@ -1,11 +1,21 @@
-﻿param(
-    [ValidateSet('all', '9', '10', '11')][string]$Only = 'all',
+﻿# The disruptive acceptance (admin): 9 a dead exit, 10 the proxy service stopped, and 11 the
+# Clash Verge window closed. With ExitLock's own core (core-host.txt, kind=builtin) 13 takes 11's
+# place, as that core has no window: its process ended without warning, nothing may go out
+# meanwhile and the watchdog has to start it again by itself.
+param(
+    [ValidateSet('all', '9', '10', '11', '13')][string]$Only = 'all',
     [string]$JumpGroup = '跳板',
     [string]$DeadNode = '死节点',
     [string]$ClashVergeDir = 'C:\Program Files\Clash Verge',
     [string]$LogPath = (Join-Path $PSScriptRoot 'disruptive.log')
 )
 $ErrorActionPreference = 'Continue'
+# ExitLock's own core or another client's (core-host.txt, read by corehost.ps1 next to this
+# script); none is Clash Verge.
+$script:coreHost = $null
+$hostScript = Join-Path $PSScriptRoot 'corehost.ps1'
+if (Test-Path -LiteralPath $hostScript) { . $hostScript; $script:coreHost = Read-CoreHost }
+$builtin = [bool]($script:coreHost -and $script:coreHost.kind -eq 'builtin')
 function Find-ExeDir([string]$exe, [string[]]$candidates) {
     $n = [IO.Path]::GetFileNameWithoutExtension($exe)
     $p = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
@@ -58,18 +68,33 @@ function Log($m) {
 function Test-Admin {
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+# The core's config text and API: Clash Verge's pipe, or the API (TCP) of ExitLock's own core.
 function Get-PipeInfo {
+    if ($script:coreHost) {
+        $script:cfgText = Get-HostConfigText $script:coreHost
+        $api = Get-HostController $script:coreHost
+        $script:endpoint = [string]$api.Endpoint
+        $script:secret = [string]$api.Secret
+        return
+    }
     $dir = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev'
     $cfg = Get-Content (Join-Path $dir 'clash-verge.yaml') -Raw -Encoding UTF8
     $script:cfgText = [string]$cfg
     $script:secret = [regex]::Match($cfg, '(?m)^secret:\s*"?([^"\r\n]+)').Groups[1].Value.Trim()
     $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'verge-mihomo-' })
-    if ($pipes.Count -gt 0) { $script:pipeName = $pipes[0] -replace '^\\\\\.\\pipe\\', '' }
+    if ($pipes.Count -gt 0) { $script:endpoint = 'pipe:' + ($pipes[0] -replace '^\\\\\.\\pipe\\', '') }
+}
+# A stream to the API (pipe:<name> or http:<host:port>), or $null.
+function Open-Api([string]$Endpoint) {
+    if (Get-Command Open-ClashStream -ErrorAction SilentlyContinue) { return (Open-ClashStream $Endpoint 5000) }
+    if ($Endpoint -notlike 'pipe:*') { return $null }
+    $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', $Endpoint.Substring(5), [System.IO.Pipes.PipeDirection]::InOut)
+    try { $c.Connect(5000); return $c } catch { $c.Dispose(); return $null }
 }
 function Invoke-Pipe([string]$path, [string]$method = 'GET', [string]$body = '') {
-    if (-not $script:pipeName) { return [pscustomobject]@{ Status = ''; Body = '' } }
-    $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', $script:pipeName, [System.IO.Pipes.PipeDirection]::InOut)
-    $c.Connect(5000)
+    if (-not $script:endpoint) { return [pscustomobject]@{ Status = ''; Body = '' } }
+    $c = Open-Api $script:endpoint
+    if (-not $c) { return [pscustomobject]@{ Status = ''; Body = '' } }
     $bodyBytes = [Text.Encoding]::UTF8.GetBytes($body)
     $head = "$method $path HTTP/1.1`r`nHost: localhost`r`nAuthorization: Bearer $($script:secret)`r`nConnection: close`r`n"
     if ($bodyBytes.Length -gt 0) { $head += "Content-Type: application/json`r`nContent-Length: $($bodyBytes.Length)`r`n" }
@@ -174,6 +199,14 @@ function Measure-DeadExit {
     }
 }
 
+# A top-level block of the config, up to the next top-level key: Clash Verge writes rules last; the
+# built-in core's config keeps the profile's order, with sniffer, dns and tun after them.
+function Get-TopBlock([string]$Text, [string]$Key) {
+    $m = [regex]::Match([string]$Text, '(?ms)^' + [regex]::Escape($Key) + ':[^\n]*\n(.*?)(?=^[A-Za-z][A-Za-z0-9_-]*:|\z)')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ''
+}
+
 # Same parsing as acceptance test 2: MATCH -> exit group -> its residential nodes.
 # Mode is chain when the first one has a dialer-proxy, direct otherwise.
 function Get-ExitInfo {
@@ -181,19 +214,19 @@ function Get-ExitInfo {
     $info = [pscustomobject]@{ Mode = ''; Server = ''; Servers = @(); Dialer = '' }
     $cfg = $script:cfgText
     if (-not $cfg) { return $info }
-    $rulesBlock = ($cfg -split '(?m)^rules:')[1]
+    $rulesBlock = Get-TopBlock $cfg 'rules'
     if (-not $rulesBlock) { return $info }
     $last = (($rulesBlock -split "`n") | Where-Object { $_ -match '\S' } | Select-Object -Last 1)
     $last = ([string]$last -replace '^\s*-\s*', '').Trim()
     if ($last -notmatch '^MATCH,\s*(.+)$') { return $info }
     $target = $Matches[1].Trim().Trim('"')
-    $groups = ($cfg -split 'proxy-groups:')[1] -split 'rule-providers:' | Select-Object -First 1
+    $groups = Get-TopBlock $cfg 'proxy-groups'
     # The exact name, so "Res" does not match "Res-2".
     $entry = { param($block, $name) [regex]::Match([string]$block, '(?m)name:\s*["'']?' + [regex]::Escape($name) + '["'']?[ \t]*\r?$[\s\S]*?(?=\n\s*- name:|\z)').Value }
     $g = & $entry $groups $target
     $pb = [regex]::Match($g, 'proxies:\s*([\s\S]*?)(?=\n\s*[a-z-]+:|\z)').Groups[1].Value
     $members = @($pb -split "`n" | Where-Object { $_ -match '^\s*-\s*' } | ForEach-Object { ($_ -replace '^\s*-\s*', '').Trim().Trim('"') })
-    $all = ($cfg -split '(?m)^proxies:')[1] -split '(?m)^proxy-groups:' | Select-Object -First 1
+    $all = Get-TopBlock $cfg 'proxies'
     # Only the residential nodes: the jump group may also be a member (「只用跳板」).
     $groupsIn = @($members | Where-Object { -not (& $entry $all $_) -and (& $entry $groups $_) })
     $members = @($members | Where-Object { & $entry $all $_ })
@@ -262,7 +295,7 @@ function Test-9 {
     Log 'TEST9 start'
     $exit = Get-ExitInfo
     if ($exit.Mode -eq 'direct') { return (Test-9Direct $exit) }
-    if (-not $script:pipeName) { Log 'TEST9 SKIP no pipe'; return $false }
+    if (-not $script:endpoint) { Log 'TEST9 SKIP the core''s API was not found'; return $false }
     # Accept the residential's dialer-proxy group plus the Chinese (跳板/死节点)
     # and the English example profile (Jump/Dead) names, so a fresh machine
     # needs no extra parameters.
@@ -342,15 +375,125 @@ function Test-10 {
     return $pass
 }
 
+# Why the tests must not run now ('' when they may): only while the kill switch's filters are on.
+# With protection off, paused, or let through while Clash Verge is closed, a stopped or ended core
+# would let programs out with the real IP. $Now in UTC.
+function Get-NotRunReason([string]$GuardDir, [datetime]$Now) {
+    if (-not (Test-Path -LiteralPath (Join-Path $GuardDir 'watchdog.ps1'))) { return 'protection is not deployed' }
+    if (Test-Path -LiteralPath (Join-Path $GuardDir 'off.flag')) { return 'protection is off' }
+    if (Test-Path -LiteralPath (Join-Path $GuardDir 'verge-closed.txt')) { return 'the filters are off while Clash Verge is closed' }
+    $pauseFile = Join-Path $GuardDir 'pause-until.txt'
+    if (-not (Test-Path -LiteralPath $pauseFile)) { return '' }
+    $until = $null
+    try { $until = [datetime]::Parse(([IO.File]::ReadAllText($pauseFile)).Trim(), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { }
+    # A pause that is over or makes no sense ends at the watchdog's next run (a minute at most).
+    if ($until -and $until -gt $Now) { return 'protection is paused' }
+    return 'a pause is ending; run it again in a minute'
+}
+
+# ExitLock's own core: its TUN is up.
+function Test-CoreTunUp {
+    return [bool](Get-NetAdapter -Name (Get-TunName '') -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
+}
+
+# Test 10 with ExitLock's own core: its task stopped and its process ended. The watchdog's start
+# mutex is held meanwhile, so the watchdog does not start the core again during the test.
+function Test-10Builtin {
+    Log 'TEST10 start (ExitLock core)'
+    if (-not (Test-Admin)) { Log 'TEST10 SKIP not admin'; return $false }
+    $task = [string]$script:coreHost.task
+    $procs = @($script:coreHost.coreproc)
+    $mutex = Enter-CoreStartMutex 30000
+    if (-not $mutex) { Log 'TEST10 SKIP the core is being started or updated; run it again in a minute'; return $false }
+    $pass = $false
+    try {
+        try { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue } catch { }
+        Get-Process -Name $procs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        $down = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            if (-not (Get-Process -Name $procs -ErrorAction SilentlyContinue) -and -not (Test-CoreTunUp)) { $down = $true; break }
+        }
+        $e = Get-Curl 'https://www.google.com/generate_204'
+        # Blocked as in Test-10: the name does not resolve (6), refused (7) or timed out (28).
+        $pass = $down -and ($e.Exit -in 6, 7, 28) -and ($e.Code -notmatch '^(204|200)$')
+        Log ('TEST10 ' + $(if ($pass) { 'PASS' } else { 'FAIL' }) + ' coreDown=' + $down + ' code=' + $e.Code + ' exit=' + $e.Exit)
+    } finally {
+        $started = $false
+        for ($a = 1; $a -le 3 -and -not $started; $a++) {
+            try { Start-ScheduledTask -TaskName $task -ErrorAction Stop } catch { Log ('TEST10 start attempt ' + $a + ': ' + $_.Exception.Message) }
+            if (Wait-Egress 'https://www.google.com/generate_204' 90) { $started = $true } else { Log ('TEST10 start attempt ' + $a + ' failed') }
+        }
+        $mutex.ReleaseMutex()
+        $mutex.Dispose()
+        Log ('TEST10 restored=' + $started)
+    }
+    return $pass
+}
+
+# Test 13 (ExitLock's own core, in 11's place): the core's process ended without warning, as in a
+# crash. Nothing may go out while it is gone, and the watchdog (every minute) has to start it again
+# by itself: this test starts it only when that has not happened within 150 s, and fails then.
+function Test-13 {
+    Log 'TEST13 start'
+    if (-not (Test-Admin)) { Log 'TEST13 SKIP not admin'; return $false }
+    $task = [string]$script:coreHost.task
+    $procs = @($script:coreHost.coreproc)
+    if (-not (Wait-Egress 'https://www.google.com/generate_204' 30)) { Log 'TEST13 FAIL no overseas access even before the core was ended'; return $false }
+    $ended = Get-Date
+    Get-Process -Name $procs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $down = $false
+    for ($i = 0; $i -lt 15 -and -not $down; $i++) {
+        Start-Sleep -Seconds 1
+        $down = -not (Test-CoreTunUp)
+    }
+    $e = Get-Curl 'https://www.google.com/generate_204'
+    $blocked = $down -and ($e.Exit -in 6, 7, 28) -and ($e.Code -notmatch '^(204|200)$')
+    $back = $false
+    while (((Get-Date) - $ended).TotalSeconds -lt 150) {
+        if ((Get-Process -Name $procs -ErrorAction SilentlyContinue) -and (Test-CoreTunUp)) {
+            $back = Wait-Egress 'https://www.google.com/generate_204' 60
+            break
+        }
+        Start-Sleep -Seconds 2
+    }
+    $took = [int]((Get-Date) - $ended).TotalSeconds
+    $pass = $blocked -and $back
+    Log ('TEST13 ' + $(if ($pass) { 'PASS' } else { 'FAIL' }) + ' coreDown=' + $down + ' code=' + $e.Code + ' exit=' + $e.Exit +
+        ' startedAgain=' + $back + ' after=' + $took + 's')
+    if ($back) { Log 'TEST13 restored=True'; return $pass }
+    # The watchdog did not start it: started here, so the network comes back.
+    $mutex = Enter-CoreStartMutex 30000
+    try { Start-ScheduledTask -TaskName $task -ErrorAction Stop } catch { Log ('TEST13 start: ' + $_.Exception.Message) }
+    finally { if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose() } }
+    $ok = Wait-Egress 'https://www.google.com/generate_204' 90
+    Log ('TEST13 restored=' + $ok)
+    return $pass
+}
+
 Log 'disruptive start'
-$script:pipeName = ''
+$script:endpoint = ''
 $script:secret = ''
 $script:cfgText = ''
+if ($script:coreHost -and -not $builtin) {
+    # Another client's core: its service and window are its own.
+    Log ('disruptive: not for ' + $script:coreHost.name + '; it supports Clash Verge and ExitLock''s own core')
+    exit 1
+}
+$why = Get-NotRunReason 'C:\Program Files\ExitLock' ([datetime]::UtcNow)
+if ($why) {
+    Log ('disruptive: not run, ' + $why)
+    $skip = if ($builtin) { '13', '9', '10' } else { '11', '9', '10' }
+    foreach ($n in $skip) { Log ('TEST' + $n + ' SKIP ' + $why) }
+    exit 1
+}
 Get-PipeInfo
 $results = @()
-if ($Only -eq 'all' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '11'; Pass = (Test-11) } }
+if ($builtin) {
+    if ($Only -eq 'all' -or $Only -eq '13' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '13'; Pass = (Test-13) } }
+} elseif ($Only -eq 'all' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '11'; Pass = (Test-11) } }
 if ($Only -eq 'all' -or $Only -eq '9') { $results += [pscustomobject]@{ Name = '9'; Pass = (Test-9) } }
-if ($Only -eq 'all' -or $Only -eq '10') { $results += [pscustomobject]@{ Name = '10'; Pass = (Test-10) } }
+if ($Only -eq 'all' -or $Only -eq '10') { $results += [pscustomobject]@{ Name = '10'; Pass = $(if ($builtin) { Test-10Builtin } else { Test-10 }) } }
 foreach ($r in $results) { Log ('RESULT ' + $r.Name + ' ' + $(if ($r.Pass) { 'PASS' } else { 'FAIL' })) }
 if (@($results | Where-Object { -not $_.Pass }).Count -gt 0) { exit 1 }
 exit 0

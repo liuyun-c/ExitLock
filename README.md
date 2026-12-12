@@ -189,9 +189,9 @@ ExitLock 是 Windows 上的防泄漏工具，配合 [Mihomo](https://github.com/
 
 | 内核 | 说明 |
 |---|---|
-| 内置内核（默认） | 无需安装其他代理软件。发布包附带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核（`core\exitlock-mihomo.exe`，ARM 版 Windows 使用 `core\arm64\` 中的 arm64 版本，GPL-3.0），部署时安装到 `C:\Program Files\ExitLock\core`，由计划任务 ExitLockCore 在开机时以系统身份运行，虚拟网卡名为 ExitLock，配置在 `C:\ProgramData\ExitLock\core`。节点在「管理节点」中维护。内核配置另加 `tcp-concurrent: true`（同时连接域名解析出的各个地址，用最先连上的）和虚拟网卡的 `mtu: 1500`（与 Clash Verge 相同；Mihomo 默认为 9000），节点配置中自己设置了的以其为准。「设置 → 代理内核」中可以重启内核、检查内核更新：新版本从 MetaCubeX/mihomo 的 GitHub 发布页下载，核对 SHA-256 并用新内核校验配置后才替换，失败时保留原内核。|
+| 内置内核（默认） | 无需安装其他代理软件。发布包附带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核（`core\exitlock-mihomo.exe`，ARM 版 Windows 使用 `core\arm64\` 中的 arm64 版本，GPL-3.0），部署时安装到 `C:\Program Files\ExitLock\core`，由计划任务 ExitLockCore 在开机时以系统身份运行，虚拟网卡名为 ExitLock，配置在 `C:\ProgramData\ExitLock\core`。节点在「管理节点」中维护。内核配置另加 `tcp-concurrent: true`（同时连接域名解析出的各个地址，用最先连上的）和虚拟网卡的 `mtu: 1500`（与 Clash Verge 相同；Mihomo 默认为 9000），节点配置中自己设置了的以其为准。「设置 → 代理内核」中可以重启内核、检查内核更新：新版本从 MetaCubeX/mihomo 的 GitHub 发布页下载，核对 SHA-256 并用新内核校验配置后才替换，失败时保留原内核。破坏性验收的第 3 项为强制结束内核（模拟意外退出）：期间不得联网，并由自愈任务自动恢复。|
 | Clash Verge Rev | ExitLock 把分流配置写入 Clash Verge，由 Clash Verge 服务运行内核。支持全部功能，包括破坏性验收和 Clash Verge 更新后的自动验收。 |
-| 其他客户端 | Mihomo Party、FlClash、Clash Nyanpasu 等使用 Mihomo 内核的客户端。部署前打开该客户端并开启虚拟网卡（TUN）模式，向导识别其内核后，断网保护只放行这个内核。节点和分流规则在该客户端中管理，ExitLock 不修改其配置，向导跳过「连接方式」和「节点信息」。破坏性验收仅支持 Clash Verge Rev。 |
+| 其他客户端 | Mihomo Party、FlClash、Clash Nyanpasu 等使用 Mihomo 内核的客户端。部署前打开该客户端并开启虚拟网卡（TUN）模式，向导识别其内核后，断网保护只放行这个内核。节点和分流规则在该客户端中管理，ExitLock 不修改其配置，向导跳过「连接方式」和「节点信息」。破坏性验收支持 Clash Verge Rev 和内置内核。 |
 
 ## 安装与部署
 
@@ -282,7 +282,7 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
 
 ## 验收
 
-验收分为两组，可以在主界面「验收」页运行，也可以直接运行脚本：普通验收 `scripts/acceptance.ps1`（普通权限，不断网）和破坏性验收 `scripts/disruptive.ps1`（管理员权限，会短暂断网并自动恢复）。脚本和日志沿用 1-12 的编号，下表列出对应关系。
+验收分为两组，可以在主界面「验收」页运行，也可以直接运行脚本：普通验收 `scripts/acceptance.ps1`（普通权限，不断网）和破坏性验收 `scripts/disruptive.ps1`（管理员权限，会短暂断网并自动恢复）。脚本和日志沿用 1-13 的编号，下表列出对应关系。
 
 | 界面编号 | 日志编号 | 验证内容 |
 |---|---|---|
@@ -298,6 +298,7 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
 | 破坏性 1 | 9 | 出口失效时，海外访问失败、国内正常，不会回落直连 |
 | 破坏性 2 | 10 | 停止代理服务（TUN 消失）后，普通程序无法联网 |
 | 破坏性 3 | 11 | 退出 Clash Verge 界面后，服务模式下内核与 TUN 仍在，流量仍经代理 |
+| 破坏性 3（内置内核） | 13 | 强制结束内核（模拟意外退出）后普通程序无法联网，自愈任务在 150 秒内自动将其恢复 |
 
 每一项的判定方法见 [`docs/acceptance.md`](docs/acceptance.md)。
 

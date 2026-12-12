@@ -90,7 +90,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Mode c
 ### 6. 验收
 
 `scripts/acceptance.ps1` 默认跑 1-8 和 12；`-Disruptive` 再跑 9-11；`-Mode chain|direct|jump` 让测试 2 核对连接方式。  
-9-11 也可以用管理员权限单独运行 `scripts/disruptive.ps1`：切死节点、停服务、退出 Clash Verge 界面都由脚本自动完成，9、10 会短暂断网，每步测完自动恢复。部署了托盘程序的话，主界面的「验收」页可以直接运行这两组：界面上的普通验收 1-9 对应脚本的 1-8 和 12，破坏性验收 1-3 对应 9-11。详见 `docs/acceptance.md`。
+9-11 也可以用管理员权限单独运行 `scripts/disruptive.ps1`：切死节点、停服务、退出 Clash Verge 界面都由脚本自动完成（内置内核：切死节点、停止内核、强制结束内核后等自愈任务恢复，第 3 项为脚本的 13），9、10 会短暂断网，每步测完自动恢复。部署了托盘程序的话，主界面的「验收」页可以直接运行这两组：界面上的普通验收 1-9 对应脚本的 1-8 和 12，破坏性验收 1-3 对应 9-11。详见 `docs/acceptance.md`。
 
 ### 7. 回滚
 

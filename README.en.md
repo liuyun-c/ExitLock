@@ -189,9 +189,9 @@ Chosen in the first step of the deploy wizard: the built-in core by default, Cla
 
 | Core | Notes |
 |---|---|
-| Built-in core (default) | No other proxy software needed. The release includes the [Mihomo](https://github.com/MetaCubeX/mihomo) core (`core\exitlock-mihomo.exe`, and the arm64 build in `core\arm64\` for Windows on ARM; GPL-3.0); deployment installs it in `C:\Program Files\ExitLock\core`, the scheduled task ExitLockCore runs it as SYSTEM at startup, its virtual adapter is named ExitLock and its configuration is in `C:\ProgramData\ExitLock\core`. Nodes are managed on the Nodes page. The core's configuration also gets `tcp-concurrent: true` (it connects to all the addresses a name resolves to at once and uses the first that answers) and `mtu: 1500` for the virtual adapter (as in Clash Verge; Mihomo's default is 9000), unless the profile sets them itself. Settings → Proxy core restarts the core and checks for core updates: a new version is downloaded from the MetaCubeX/mihomo releases on GitHub and replaces the old one only after its SHA-256 matches and it accepts the configuration; otherwise the old core stays. |
+| Built-in core (default) | No other proxy software needed. The release includes the [Mihomo](https://github.com/MetaCubeX/mihomo) core (`core\exitlock-mihomo.exe`, and the arm64 build in `core\arm64\` for Windows on ARM; GPL-3.0); deployment installs it in `C:\Program Files\ExitLock\core`, the scheduled task ExitLockCore runs it as SYSTEM at startup, its virtual adapter is named ExitLock and its configuration is in `C:\ProgramData\ExitLock\core`. Nodes are managed on the Nodes page. The core's configuration also gets `tcp-concurrent: true` (it connects to all the addresses a name resolves to at once and uses the first that answers) and `mtu: 1500` for the virtual adapter (as in Clash Verge; Mihomo's default is 9000), unless the profile sets them itself. Settings → Proxy core restarts the core and checks for core updates: a new version is downloaded from the MetaCubeX/mihomo releases on GitHub and replaces the old one only after its SHA-256 matches and it accepts the configuration; otherwise the old core stays. Its disruptive test 3 ends the core without warning (as in a crash): nothing may go out meanwhile, and the watchdog has to start it again by itself. |
 | Clash Verge Rev | ExitLock writes the routing profile into Clash Verge, whose service runs the core. Every feature works, including the disruptive tests and the check after a Clash Verge update. |
-| Another client | Mihomo Party, FlClash, Clash Nyanpasu and other clients that run the Mihomo core. Open the client and turn on its TUN (virtual adapter) mode before deploying; the wizard finds its core and the kill switch lets only that core through. Nodes and rules stay in the client, ExitLock does not change its configuration, and the wizard skips the Connection and Nodes steps. The disruptive tests need Clash Verge Rev. |
+| Another client | Mihomo Party, FlClash, Clash Nyanpasu and other clients that run the Mihomo core. Open the client and turn on its TUN (virtual adapter) mode before deploying; the wizard finds its core and the kill switch lets only that core through. Nodes and rules stay in the client, ExitLock does not change its configuration, and the wizard skips the Connection and Nodes steps. The disruptive tests need Clash Verge Rev or the built-in core. |
 
 ## Installation
 
@@ -282,7 +282,7 @@ The watchdog and emergency scripts are copied to `C:\Program Files\ExitLock\`, a
 
 ## Acceptance tests
 
-The tests come in two groups. Run them from the Acceptance page of the main window, or run the scripts directly: the regular tests `scripts/acceptance.ps1` (normal rights, never offline) and the disruptive tests `scripts/disruptive.ps1` (admin, briefly offline with automatic recovery). The scripts and logs keep the numbers 1-12; the table maps them.
+The tests come in two groups. Run them from the Acceptance page of the main window, or run the scripts directly: the regular tests `scripts/acceptance.ps1` (normal rights, never offline) and the disruptive tests `scripts/disruptive.ps1` (admin, briefly offline with automatic recovery). The scripts and logs keep the numbers 1-13; the table maps them.
 
 | In the app | In the logs | What it verifies |
 |---|---|---|
@@ -298,6 +298,7 @@ The tests come in two groups. Run them from the Acceptance page of the main wind
 | Disruptive 1 | 9 | With the exit down, overseas sites fail and domestic ones work; no fallback to direct |
 | Disruptive 2 | 10 | With the proxy service stopped (TUN gone), ordinary programs cannot connect |
 | Disruptive 3 | 11 | After quitting the Clash Verge window, the core and TUN keep running in service mode and traffic still goes through the proxy |
+| Disruptive 3 (built-in core) | 13 | With the core ended without warning (as in a crash), ordinary programs cannot connect, and the watchdog starts it again within 150 seconds |
 
 How each test decides is described in [`docs/acceptance.md`](docs/acceptance.md) (Chinese).
 

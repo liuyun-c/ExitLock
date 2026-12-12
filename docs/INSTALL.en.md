@@ -102,7 +102,7 @@ It runs preflight → backup → the browsers' WebRTC settings (Chrome and Edge 
 ### 6. Acceptance
 
 `scripts/acceptance.ps1` runs 1-8 and 12 by default; `-Disruptive` adds 9-11; `-Mode chain|direct|jump` makes test 2 check the connection mode.  
-9-11 can also be run on their own with `scripts/disruptive.ps1` as administrator: the script switches to the dead node, stops the service and exits the Clash Verge window by itself; 9 and 10 briefly cut the network and recover automatically after each test. With the tray app deployed, both groups can be run from the 验收 (acceptance) page of the main window, where the regular tests 1-9 are the scripts' 1-8 and 12, and the disruptive tests 1-3 are 9-11. See `docs/acceptance.md`.
+9-11 can also be run on their own with `scripts/disruptive.ps1` as administrator: the script switches to the dead node, stops the service and exits the Clash Verge window by itself (with the built-in core: the dead node, the core stopped, and as 13 the core ended without warning until the watchdog starts it again); 9 and 10 briefly cut the network and recover automatically after each test. With the tray app deployed, both groups can be run from the 验收 (acceptance) page of the main window, where the regular tests 1-9 are the scripts' 1-8 and 12, and the disruptive tests 1-3 are 9-11. See `docs/acceptance.md`.
 
 ### 7. Roll back
 

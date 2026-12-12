@@ -96,6 +96,26 @@ function Test-BuiltinTun {
     return [bool](Get-NetAdapter -Name $BuiltinTun -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
 }
 
+# The mutex the watchdog holds while it starts the built-in core (its Enter-CoreStart): held, the
+# watchdog leaves the core alone. SYSTEM and administrators can both open it, whichever made it.
+# Waits up to $WaitMs; $null when not had. The caller releases and disposes it.
+function Enter-CoreStartMutex([int]$WaitMs = 30000) {
+    try {
+        $sec = New-Object System.Security.AccessControl.MutexSecurity
+        foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+            $sec.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule(
+                (New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'Allow')))
+        }
+        $made = $false
+        $m = New-Object System.Threading.Mutex($false, 'Global\ExitLockCoreStart', [ref]$made, $sec)
+        $owned = $false
+        try { $owned = $m.WaitOne($WaitMs) } catch [Threading.AbandonedMutexException] { $owned = $true }
+        if ($owned) { return $m }
+        $m.Dispose()
+    } catch { }
+    return $null
+}
+
 # The core's log lines worth keeping when it starts without its TUN: errors, and warnings about
 # the TUN, without the time; connection lines are left out (they name the sites visited), web
 # addresses (a subscription's carries its token) and public IPv4 addresses (a node's) masked.

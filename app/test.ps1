@@ -958,6 +958,63 @@ $uses = ($wd -match '(?s)\ntry \{.{0,600}New-SharedMutex ''Global\\ExitLockWatch
     ($wd -notmatch "Mutex\(\`$false, 'Global\\") -and ($wd -match '(?s)ScriptLineNumber.{0,200}Log \("FAIL: " \+ \$_ \+ \$at\)')
 if ($got -eq 'S-1-5-18,S-1-5-32-544' -and $uses) { Write-Host 'PASS watchdog runs one at a time' } else { Write-Host "FAIL watchdog run mutex : $got uses=$uses"; $fail++ }
 
+# 破坏性验收 (scripts\disruptive.ps1) with the built-in core too. It does not run while the filters
+# are off (protection off, paused, let through while Clash Verge is closed, not deployed): a stopped
+# core would let programs out with the real IP. The exit is found when rules are not the config's
+# last block (the built-in core's sniffer, dns and tun follow them) and in Clash Verge's layout.
+# Test 10 holds the watchdog's core-start mutex while the core is down; test 13 leaves the start to
+# the watchdog and starts the core itself only after 150 s.
+$dis = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\disruptive.ps1'), [Text.Encoding]::UTF8)
+$chText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\corehost.ps1'), [Text.Encoding]::UTF8)
+$fns = foreach ($n in 'Get-NotRunReason', 'Get-TopBlock', 'Get-ExitInfo') { [regex]::Match($dis, '(?s)function ' + $n + '\b.*?\r?\n\}\r?\n').Value }
+$disCase = Join-Path $work 'disruptive-cases.ps1'
+$disBody = ($fns -join "`r`n") + "`r`n`$G = '" + (Join-Path $work 'guard-disruptive') + "'`r`n" + @'
+New-Item -ItemType Directory -Force $G | Out-Null
+$now = [datetime]::UtcNow
+$why = @()
+$why += 'none=' + (Get-NotRunReason $G $now)
+[IO.File]::WriteAllText((Join-Path $G 'watchdog.ps1'), '#')
+$why += 'on=' + (Get-NotRunReason $G $now)
+$pf = Join-Path $G 'pause-until.txt'
+[IO.File]::WriteAllText($pf, $now.AddMinutes(5).ToString('o'))
+$why += 'paused=' + (Get-NotRunReason $G $now)
+[IO.File]::WriteAllText($pf, $now.AddMinutes(-5).ToString('o'))
+$why += 'over=' + (Get-NotRunReason $G $now)
+[IO.File]::WriteAllText($pf, 'junk')
+$why += 'junk=' + (Get-NotRunReason $G $now)
+[IO.File]::Delete($pf)
+[IO.File]::WriteAllText((Join-Path $G 'verge-closed.txt'), '#')
+$why += 'closed=' + (Get-NotRunReason $G $now)
+[IO.File]::Delete((Join-Path $G 'verge-closed.txt'))
+[IO.File]::WriteAllText((Join-Path $G 'off.flag'), '#')
+$why += 'off=' + (Get-NotRunReason $G $now)
+Write-Host ('WHY ' + ($why -join '|'))
+$script:cfgText = "mixed-port: 7897`r`nproxies:`r`n  - name: Hop`r`n    type: socks5`r`n    server: 192.0.2.9`r`n    port: 1080`r`n  - name: Dead`r`n    type: socks5`r`n    server: 127.0.0.1`r`n    port: 1`r`n" +
+    "  - name: Res`r`n    type: http`r`n    server: 192.0.2.5`r`n    port: 1080`r`n    dialer-proxy: Jump`r`nproxy-groups:`r`n  - name: Jump`r`n    type: select`r`n    proxies:`r`n      - Hop`r`n      - Dead`r`n" +
+    "  - name: Overseas`r`n    type: select`r`n    proxies:`r`n      - Res`r`nrules:`r`n  - DOMAIN-SUFFIX,claude.ai,Overseas`r`n  - MATCH,Overseas`r`nsniffer:`r`n  enable: true`r`ndns:`r`n  enable: true`r`ntun:`r`n  enable: true`r`n  device: ExitLock`r`n"
+$a = Get-ExitInfo
+$script:cfgText = "proxies:`n- name: Res`n  type: socks5`n  server: 192.0.2.5`n  port: 1080`nproxy-groups:`n- name: Overseas`n  type: select`n  proxies:`n  - Res`nrules:`n- MATCH,Overseas`n"
+$b = Get-ExitInfo
+Write-Host ('EXIT ' + $a.Mode + '/' + $a.Dialer + '/' + @($a.Servers).Count + ' ' + $b.Mode + '/' + $b.Dialer + '/' + @($b.Servers).Count)
+'@
+[IO.File]::WriteAllText($disCase, $disBody, (New-Object Text.UTF8Encoding($true)))
+$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $disCase 2>&1 | Out-String)
+$got = $(if ($o -match 'WHY (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() }) + ' ; ' + $(if ($o -match 'EXIT (.+)') { $Matches[1].Trim() } else { 'no exit' })
+$want = 'none=protection is not deployed|on=|paused=protection is paused|over=a pause is ending; run it again in a minute|junk=a pause is ending; run it again in a minute|' +
+        'closed=the filters are off while Clash Verge is closed|off=protection is off ; chain/Jump/1 direct//1'
+$t13 = [regex]::Match($dis, '(?s)function Test-13\b.*?\r?\n\}\r?\n').Value
+$t10 = [regex]::Match($dis, '(?s)function Test-10Builtin\b.*?\r?\n\}\r?\n').Value
+$main = $dis.Substring($dis.IndexOf("Log 'disruptive start'"))
+$order = @(
+    ($t10 -match '(?s)Enter-CoreStartMutex 30000.{0,300}try \{.{0,200}Stop-ScheduledTask.*\} finally \{.*Start-ScheduledTask.*ReleaseMutex'),
+    ($t13.IndexOf('Start-ScheduledTask') -gt $t13.IndexOf('TotalSeconds -lt 150') -and $t13.IndexOf('Enter-CoreStartMutex') -gt $t13.IndexOf('TotalSeconds -lt 150')),
+    ($main.IndexOf('Get-NotRunReason') -gt 0 -and $main.IndexOf('Get-NotRunReason') -lt $main.IndexOf('Get-PipeInfo')),
+    ($main -match "(?s)if \(\`$builtin\) \{.{0,120}Name = '13'; Pass = \(Test-13\)"),
+    ($chText -match "(?s)function Enter-CoreStartMutex.{0,400}'S-1-5-18', 'S-1-5-32-544'.{0,400}Mutex\(\`$false, 'Global\\ExitLockCoreStart'")
+) -join ''
+if ($got -eq $want -and $order -eq 'TrueTrueTrueTrueTrue') { Write-Host 'PASS disruptive acceptance: built-in core, not while the filters are off, exit parsing' }
+else { Write-Host "FAIL disruptive acceptance : $got order=$order"; $fail++ }
+
 # Protection off leaves the built-in core's task (0.12.0's off.ps1 removed it with the watchdog's, and
 # the core then stayed stopped, also after a restart); Restart core and Turn protection on register it again if missing.
 $offText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\killswitch_off.ps1'), [Text.Encoding]::UTF8)

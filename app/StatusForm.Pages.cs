@@ -66,14 +66,17 @@ namespace ExitLock
                 if (RunBusy("disruptive")) Show(_runnerHost);
                 else if (_app != null) _app.RunDisruptive(this);
             });
-            bool vergeOnly = !CoreHost.Current.IsVerge;
-            dRun.Enabled = scripts && !vergeOnly; // it stops and quits Clash Verge
+            CoreHost host = CoreHost.Current;
+            bool unsupported = host.IsClient;
+            dRun.Enabled = scripts && !unsupported; // it stops and quits Clash Verge, or ends ExitLock's own core
             right.Add(dRun);
             var hard = new Section(w, L.T("破坏性验收 1-3", "Disruptive acceptance 1-3"), null, right.ToArray()) { Margin = Padding.Empty };
-            hard.Add(Ui.Text(L.T("模拟出口失效、代理服务停止、Clash Verge 界面退出等故障，检查程序是否会绕过代理、使用真实 IP 联网。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped proxy service, a closed Clash Verge window) and checks that no program goes around the proxy with the real IP. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval."),
-                cw, Theme.Muted, Ui.Pad(0, 0, 0, vergeOnly ? 4 : 10)));
-            // why 运行… is greyed out with the built-in core or another client
-            if (vergeOnly) hard.Add(Ui.Text(L.T("目前仅支持 Clash Verge", "Clash Verge only for now"), cw, Theme.WarnText, Ui.Pad(0, 0, 0, 10)));
+            hard.Add(Ui.Text(host.IsBuiltin
+                    ? L.T("模拟出口失效、内核停止、内核意外退出等故障，检查程序是否会绕过代理、使用真实 IP 联网，以及内核能否自动恢复。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped core, the core quitting unexpectedly) and checks that no program goes around the proxy with the real IP, and that the core comes back by itself. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval.")
+                    : L.T("模拟出口失效、代理服务停止、Clash Verge 界面退出等故障，检查程序是否会绕过代理、使用真实 IP 联网。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped proxy service, a closed Clash Verge window) and checks that no program goes around the proxy with the real IP. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval."),
+                cw, Theme.Muted, Ui.Pad(0, 0, 0, unsupported ? 4 : 10)));
+            // why 运行… is greyed out with another client
+            if (unsupported) hard.Add(Ui.Text(L.T("目前支持 Clash Verge 和内置内核", "Clash Verge and the built-in core only for now"), cw, Theme.WarnText, Ui.Pad(0, 0, 0, 10)));
             FillRun(hard, cw, d, DisruptiveTests, L.T("尚未运行。也可以在部署向导的最后一步运行。", "Not run yet. The setup wizard's last step can run it too."));
             col.Controls.Add(hard);
         }

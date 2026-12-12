@@ -365,7 +365,7 @@ namespace ExitLock
                 run.Tests.Add(new TestResult { Number = n, State = state == "failrun" && n == 4 ? "FAIL" : "PASS", Detail = state == "failrun" && n == 4 ? "ipify=timeout ipinfo=203.0.113.45 httpbin=203.0.113.45" : "" });
             foreach (int n in new[] { 9, 10, 11 }) run.Tests.Add(new TestResult { Number = n, State = "SKIP", Detail = "not run" });
             var hard = new LastRun { LogPath = "run-disruptive.log", Time = DateTime.Now.AddDays(-1).AddMinutes(-20), Finished = true, Tests = new System.Collections.Generic.List<TestResult>() };
-            foreach (int n in new[] { 11, 9, 10 })
+            foreach (int n in CoreHost.Current.IsBuiltin ? new[] { 13, 9, 10 } : new[] { 11, 9, 10 })
                 hard.Tests.Add(new TestResult { Number = n, State = state == "failrun" && n == 9 ? "FAIL" : "PASS", Detail = state == "failrun" && n == 9 ? "claude=000/28 ipify=000/28 baidu=000/28 baiduTries=3" : "" });
             LastRun.Preview = true;
             LastRun.OverrideDisruptive = state == "norun" ? null : hard;
