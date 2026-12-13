@@ -511,7 +511,7 @@ namespace ExitLock
                 }
                 catch { }
             }
-            if (pic.Image == null) pic.Image = Theme.GlyphBitmap(Theme.GlyphOpen, Theme.Muted, icon);
+            if (pic.Image == null) pic.Image = OwnGlyph(Theme.GlyphOpen, icon); // disposed with the row
             pic.Disposed += (s, e) => { if (pic.Image != null) pic.Image.Dispose(); };
             var remove = new FlatButton(L.T("移除", "Remove"), ButtonKind.Ghost, Theme.GlyphDelete) { Margin = Padding.Empty, Enabled = can };
             remove.Click += (s, e) => RemoveDirectApp(path);
@@ -648,7 +648,7 @@ namespace ExitLock
                 MenuRenderer.Item(it);
             }
             _directMenu.Items.Add(new ToolStripSeparator());
-            var browse = new ToolStripMenuItem(L.T("浏览…", "Browse…")) { Image = Theme.GlyphBitmap(Theme.GlyphFolder, Theme.Muted, Ui.Px(16)) };
+            var browse = new ToolStripMenuItem(L.T("浏览…", "Browse…")) { Image = OwnGlyph(Theme.GlyphFolder, Ui.Px(16)) }; // disposed with the list
             browse.Click += (s, e) => AddDirectApp();
             _directMenu.Items.Add(browse);
             MenuRenderer.Item(browse);
@@ -678,7 +678,17 @@ namespace ExitLock
                 }
                 catch { }
             }
-            return Theme.GlyphBitmap(Theme.GlyphOpen, Theme.Muted, size);
+            return OwnGlyph(Theme.GlyphOpen, size);
+        }
+
+        /// <summary>
+        /// A copy of the glyph's picture, for a control that disposes its image: Theme.GlyphBitmap's
+        /// own is shared (cached), and disposing that breaks every later use of it.
+        /// </summary>
+        static Bitmap OwnGlyph(char glyph, int size)
+        {
+            Bitmap shared = Theme.GlyphBitmap(glyph, Theme.Muted, size);
+            return shared == null ? null : new Bitmap(shared);
         }
 
         /// <summary>
