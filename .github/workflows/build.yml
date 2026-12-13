@@ -2,6 +2,8 @@
 # A v* tag also packages the release zip (app\build.ps1) and uploads it to that
 # tag's GitHub release, creating the release as a draft when it does not exist yet.
 # The e2e job tests the kill switch for real on a throwaway runner (app\e2e.ps1).
+# Then, for a v* tag whose build and e2e runs all passed, the release job signs the zip with the
+# key in the repository secret EXITLOCK_SIGNING_KEY and publishes the release (see that job).
 name: build
 
 on:
@@ -102,8 +104,15 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG $zip --clobber
           } else {
-            gh release create $env:TAG $zip --draft --verify-tag --title "ExitLock $env:TAG" --notes "Built by GitHub Actions from $env:TAG. Release notes to follow."
+            # Release notes written for this version (docs/releases/<tag>.md), else a placeholder.
+            $notes = "docs\releases\$env:TAG.md"
+            if (Test-Path $notes) {
+              gh release create $env:TAG $zip --draft --verify-tag --title "ExitLock $env:TAG" --notes-file $notes
+            } else {
+              gh release create $env:TAG $zip --draft --verify-tag --title "ExitLock $env:TAG" --notes "Built by GitHub Actions from $env:TAG. Release notes to follow."
+            }
           }
+          if ($LASTEXITCODE -ne 0) { throw "uploading $zip to the release $env:TAG failed ($LASTEXITCODE)" }
 
   # The kill switch on a real Windows: ExitLock is installed on the runner, which then has its
   # network cut on purpose. Two runs: a fresh install, and the old version (ClashGuard 0.12.1)
@@ -153,3 +162,69 @@ jobs:
             C:\Users\runneradmin\exitlock-backup\**\*.log
             C:\Users\runneradmin\clash-guard-backup\**\*.log
           if-no-files-found: ignore
+
+  # A v* tag, once the build and both e2e runs passed: sign the zip on the draft release with the
+  # private key in the repository secret EXITLOCK_SIGNING_KEY (the text of the maintainer's
+  # release-signing-key.xml), attach the .sig and publish the release as the latest. The key is only
+  # in this step's environment: sign-release.ps1 -KeyFromEnv reads it from there, never writes it to
+  # disk and never prints it, and GitHub masks the secret's value in the log anyway. Nothing of this
+  # job is uploaded as an artifact.
+  # Without the secret the draft stays as before, for app\sign-release.ps1 or app\release.ps1 on the
+  # maintainer's PC. With the repository variable EXITLOCK_RELEASE_DRAFT set to true, the zip is
+  # signed but the release left a draft (to edit its notes and publish by hand).
+  # Release notes: docs/releases/<tag>.md when it exists, else the notes GitHub generates from the
+  # commits since the previous release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, e2e]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sign the zip and publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          EXITLOCK_SIGNING_KEY: ${{ secrets.EXITLOCK_SIGNING_KEY }}
+          RELEASE_DRAFT: ${{ vars.EXITLOCK_RELEASE_DRAFT }}
+        run: |
+          if (-not $env:EXITLOCK_SIGNING_KEY) {
+            Write-Host "::warning::The secret EXITLOCK_SIGNING_KEY is not set: $env:TAG stays a draft without a signature (app\release.ps1 -Resume -Tag $env:TAG on the maintainer's PC signs and publishes it)."
+            exit 0
+          }
+          # Windows PowerShell 5.1, as on the maintainer's PC; it checks the key against app\ReleaseSignature.cs.
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\sign-release.ps1 -Tag $env:TAG -KeyFromEnv
+          $code = $LASTEXITCODE
+          $env:EXITLOCK_SIGNING_KEY = $null
+          if ($code -ne 0) { throw "sign-release.ps1 -Tag $env:TAG failed ($code)" }
+
+          $zip = "ExitLock-$env:TAG.zip"
+          $names = @(gh release view $env:TAG --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { throw "gh release view $env:TAG failed ($LASTEXITCODE)" }
+          if (-not ($names -contains $zip) -or -not ($names -contains "$zip.sig")) {
+            throw "the release $env:TAG should have $zip and $zip.sig; it has: $($names -join ', ')"
+          }
+          if ($env:RELEASE_DRAFT -eq 'true') {
+            Write-Host "signed; $env:TAG left a draft (repository variable EXITLOCK_RELEASE_DRAFT is true)"
+            exit 0
+          }
+
+          # Notes someone wrote on the draft meanwhile are kept; only the build's placeholder is replaced.
+          $body = (gh release view $env:TAG --json body --jq '.body') -join "`n"
+          $edit = @('release', 'edit', $env:TAG, '--draft=false', '--latest', '--title', "ExitLock $env:TAG")
+          if ($body -like 'Built by GitHub Actions from *') {
+            $notes = "docs\releases\$env:TAG.md"
+            if (-not (Test-Path $notes)) {
+              $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+              gh api -X POST "repos/$env:GH_REPO/releases/generate-notes" -f tag_name=$env:TAG --jq '.body' | Out-File -Encoding utf8 $notes
+              if ($LASTEXITCODE -ne 0) { throw "generating the release notes failed ($LASTEXITCODE)" }
+            }
+            $edit += @('--notes-file', $notes)
+          }
+          gh @edit
+          if ($LASTEXITCODE -ne 0) { throw "publishing $env:TAG failed ($LASTEXITCODE)" }
+          Write-Host "published ExitLock $env:TAG with $zip and $zip.sig"

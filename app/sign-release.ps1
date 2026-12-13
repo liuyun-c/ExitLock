@@ -19,12 +19,20 @@
   The private key stays outside the repo (-KeyFile). Keep an offline copy: without it no later
   release can be installed through the in-app updater, and a new key means a release that people
   update to by hand.
+
+  CI can sign too (.github/workflows/build.yml, job release): the maintainer puts the key file's
+  text into the repository secret EXITLOCK_SIGNING_KEY, and the job runs
+    app\sign-release.ps1 -Tag vX.Y.Z -KeyFromEnv
+  which reads the key from that environment variable only: it is never written to disk and never
+  printed (no message here includes any part of it).
 #>
 param(
     [switch]$NewKey,
     [string]$Zip,
     [string]$Tag,
     [string]$KeyFile = (Join-Path $env:USERPROFILE '.exitlock\release-signing-key.xml'),
+    # The private key from the environment variable EXITLOCK_SIGNING_KEY (CI), not from -KeyFile.
+    [switch]$KeyFromEnv,
     # Skip the check that the key matches the public key in app\ReleaseSignature.cs (tests only).
     [switch]$AnyKey
 )
@@ -64,11 +72,20 @@ if ($NewKey) {
 }
 
 if (-not $Zip -and -not $Tag) { throw 'give -Zip <file>, -Tag <vX.Y.Z> or -NewKey' }
-if (-not (Test-Path -LiteralPath $KeyFile)) { throw "no signing key at $KeyFile" }
-$keyXml = [IO.File]::ReadAllText($KeyFile)
+if ($KeyFromEnv) {
+    $keyXml = $env:EXITLOCK_SIGNING_KEY
+    $keyName = 'EXITLOCK_SIGNING_KEY'
+    if (-not $keyXml -or -not $keyXml.Trim()) { throw 'the environment variable EXITLOCK_SIGNING_KEY is empty' }
+} else {
+    if (-not (Test-Path -LiteralPath $KeyFile)) { throw "no signing key at $KeyFile" }
+    $keyXml = [IO.File]::ReadAllText($KeyFile)
+    $keyName = $KeyFile
+}
 $key = New-Rsa
-$key.FromXmlString($keyXml)
-if ($key.PublicOnly) { throw "$KeyFile holds no private key" }
+# The parser's own message could quote the text: say only that it is not a key.
+try { $key.FromXmlString($keyXml.Trim()) } catch { throw "$keyName is not an RSA key in XML form (sign-release.ps1 -NewKey writes one)" }
+if ($key.PublicOnly) { throw "$keyName holds no private key" }
+$keyXml = $null
 
 if (-not $AnyKey) {
     # The key must be the one the app checks with.
@@ -78,7 +95,7 @@ if (-not $AnyKey) {
     $m = [regex]::Match($cs, 'Modulus\s*=\s*"([^"]+)"')
     $e = [regex]::Match($cs, 'Exponent\s*=\s*"([^"]+)"')
     if (-not $m.Success -or $m.Groups[1].Value -ne $mine.Modulus -or $e.Groups[1].Value -ne $mine.Exponent) {
-        throw "the key in $KeyFile is not the public key in $src"
+        throw "the key in $keyName is not the public key in $src"
     }
 }
 
