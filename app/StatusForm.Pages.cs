@@ -173,8 +173,7 @@ namespace ExitLock
             _recEventsCard = new Section(w, EventsTitle(_recDay));
             _recEvents = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
             // a busy day scrolls inside the card instead of making the page long
-            _recEventsView = new ScrollPanel { Width = _recEventsCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
-            _recEventsView.Controls.Add(_recEvents);
+            _recEventsView = new CardScroll(_recEvents) { Width = _recEventsCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
             _recEventsCard.Add(_recEventsView);
             _recEventsScroll = false;
             col.Controls.Add(_recEventsCard);
@@ -311,10 +310,10 @@ namespace ExitLock
                 content = BuildEvents(events, EventsWidth());
             }
             _recEventsView.Height = Math.Min(content, max);
-            _recEventsView.AutoScrollPosition = Point.Empty;
+            _recEventsView.Offset = 0;
         }
 
-        int EventsWidth() { return _recEventsCard.ContentWidth - (_recEventsScroll ? SystemInformation.VerticalScrollBarWidth + Ui.Px(8) : 0); }
+        int EventsWidth() { return _recEventsCard.ContentWidth - (_recEventsScroll ? CardScroll.BarWidth : 0); }
 
         /// <summary>The events as rows <paramref name="w"/> wide; their height.</summary>
         int BuildEvents(List<RecordEvent> events, int w)

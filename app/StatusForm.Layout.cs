@@ -253,8 +253,7 @@ namespace ExitLock
             _directList = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
             // Side by side, a long list scrolls inside the card, so that the two columns still end on
             // the same line (Balance sets its height).
-            _directView = new ScrollPanel { Width = _directCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
-            _directView.Controls.Add(_directList);
+            _directView = new CardScroll(_directList) { Width = _directCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
             _directCard.Add(_directView);
             _directShown = null;
             _directScrolls = false;

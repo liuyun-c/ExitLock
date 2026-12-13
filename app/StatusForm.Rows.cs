@@ -440,7 +440,7 @@ namespace ExitLock
         void DrawDirect(LocalState l)
         {
             _directAdd.Enabled = CanSetDirect(l);
-            int w = _directCard.ContentWidth - (_directScrolls ? SystemInformation.VerticalScrollBarWidth + Ui.Px(8) : 0);
+            int w = _directCard.ContentWidth - (_directScrolls ? CardScroll.BarWidth : 0);
             FillDirectList(_directList, w, l, ref _directShown);
         }
 

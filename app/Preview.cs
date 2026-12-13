@@ -55,15 +55,56 @@ namespace ExitLock
                 }
                 bmp.Save(png, ImageFormat.Png);
             }
+            // EXITLOCK_WHEEL=1: the wheel over a row of each list that scrolls inside a card, after the
+            // picture is taken: it should move that list, and at the list's end the page around it.
+            if (Environment.GetEnvironmentVariable("EXITLOCK_WHEEL") == "1")
+                File.WriteAllLines(png + ".wheel.txt", Wheel(f));
             f.Dispose();
             return 0;
         }
+
+        static List<string> Wheel(Control root)
+        {
+            var lines = new List<string>();
+            var boxes = new List<CardScroll>();
+            Action<Control> find = null;
+            find = c => { foreach (Control k in c.Controls) { if (k is CardScroll) boxes.Add((CardScroll)k); find(k); } };
+            find(root);
+            foreach (CardScroll box in boxes)
+            {
+                Control row = box;
+                while (row.Controls.Count > 0) row = row.Controls[0];
+                ScrollableControl page = null;
+                for (Control p = box.Parent; p != null && page == null; p = p.Parent)
+                {
+                    var sc = p as ScrollableControl;
+                    if (sc != null && sc.AutoScroll) page = sc;
+                }
+                Func<int> pageY = () => page == null ? 0 : -page.AutoScrollPosition.Y;
+                Point at = row.PointToScreen(new Point(row.Width / 2, row.Height / 2));
+                Action down = () => SendMessage(row.Handle, 0x020A, (IntPtr)(-120 << 16), (IntPtr)((at.Y << 16) | (at.X & 0xFFFF)));
+                int b0 = box.Offset, p0 = pageY();
+                down();
+                int b1 = box.Offset, p1 = pageY();
+                for (int i = 0; i < 100; i++) { int was = box.Offset; down(); if (box.Offset == was) break; }
+                int b2 = box.Offset, p2 = pageY();
+                down();
+                int p3 = pageY();
+                lines.Add("scrolls=" + box.Scrolls + " in " + Name(row) + ": first wheel list " + b0 + "->" + b1 + " page " + p0 + "->" + p1
+                    + "; list end " + b2 + " (page " + p2 + "), one more: page " + p2 + "->" + p3);
+            }
+            return lines;
+        }
+
+        [DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
         /// <summary>Visible controls that reach outside their parent's client area (scrolling panels aside).</summary>
         static void Clipped(Control parent, List<string> found)
         {
             var sp = parent as ScrollableControl;
             bool scrolls = sp != null && sp.AutoScroll;
+            var box = parent as CardScroll; // scrolls up and down only: its content may only reach past the bottom (or the top)
             foreach (Control c in parent.Controls)
             {
                 if (!c.Visible) continue;
@@ -72,10 +113,11 @@ namespace ExitLock
                 {
                     var over = new List<string>();
                     if (b.Left < 0) over.Add("left " + (-b.Left));
-                    if (b.Top < 0) over.Add("top " + (-b.Top));
+                    if (b.Top < 0 && box == null) over.Add("top " + (-b.Top));
                     if (b.Right > room.Width) over.Add("right " + (b.Right - room.Width));
-                    if (b.Bottom > room.Height) over.Add("bottom " + (b.Bottom - room.Height));
-                    found.Add(Name(c) + " in " + Name(parent) + " < " + Name(parent.Parent) + ": " + string.Join(", ", over) + " px");
+                    if (b.Bottom > room.Height && box == null) over.Add("bottom " + (b.Bottom - room.Height));
+                    if (over.Count > 0)
+                        found.Add(Name(c) + " in " + Name(parent) + " < " + Name(parent.Parent) + ": " + string.Join(", ", over) + " px");
                 }
                 Clipped(c, found);
             }

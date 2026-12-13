@@ -981,6 +981,133 @@ namespace ExitLock
     }
 
     /// <summary>
+    /// A list that scrolls inside a card: the content moves under a fixed height, and a thin
+    /// rounded thumb is drawn on the card itself (the system's dark scroll bar brings a black
+    /// track). The thumb can be dragged; a click above or below it moves a page. The wheel
+    /// scrolls the list while it can, then the page around it. The content should be
+    /// <see cref="BarWidth"/> narrower than the box when it scrolls.
+    /// </summary>
+    sealed class CardScroll : Panel
+    {
+        public static int BarWidth { get { return Ui.Px(14); } }
+
+        readonly Control _content;
+        int _offset;
+        bool _hot, _dragging;
+        int _dragFrom, _dragOffset;
+
+        public CardScroll(Control content)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            _content = content;
+            content.Location = Point.Empty;
+            Controls.Add(content);
+            content.SizeChanged += (s, e) => Offset = _offset;
+        }
+
+        int Max { get { return Math.Max(0, _content.Height - Height); } }
+
+        /// <summary>The content is taller than the box.</summary>
+        public bool Scrolls { get { return _content.Height > Height; } }
+
+        /// <summary>How far the content is scrolled, in pixels (0: the top).</summary>
+        public int Offset
+        {
+            get { return _offset; }
+            set
+            {
+                int v = Math.Max(0, Math.Min(Max, value));
+                if (_content.Top != -v) _content.Top = -v;
+                _offset = v;
+                Invalidate();
+            }
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            Offset = _offset;
+        }
+
+        Rectangle Thumb()
+        {
+            int h = Height, all = Math.Max(1, _content.Height);
+            int th = Math.Min(h, Math.Max(Ui.Px(28), h * h / all));
+            int y = Max == 0 ? 0 : (h - th) * _offset / Max;
+            int w = _hot || _dragging ? Ui.Px(6) : Ui.Px(4);
+            return new Rectangle(Width - Ui.Px(3) - w, y, w, th);
+        }
+
+        bool InBar(Point p) { return Scrolls && p.X >= Width - BarWidth; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (!Scrolls) return;
+            Rectangle t = Thumb();
+            Color c = _dragging ? Theme.Muted : _hot ? Theme.Faint : Theme.BorderStrong;
+            SmoothingMode old = e.Graphics.SmoothingMode;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath path = Theme.Round(t, t.Width / 2f))
+            using (var b = new SolidBrush(c))
+                e.Graphics.FillPath(b, path);
+            e.Graphics.SmoothingMode = old;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragging)
+            {
+                int track = Height - Thumb().Height;
+                if (track > 0) Offset = _dragOffset + (e.Y - _dragFrom) * Max / track;
+                return;
+            }
+            bool hot = InBar(e.Location);
+            if (hot != _hot) { _hot = hot; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hot && !_dragging) { _hot = false; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || !InBar(e.Location)) return;
+            Rectangle t = Thumb();
+            if (e.Y < t.Top) { Offset -= Height * 9 / 10; return; }
+            if (e.Y >= t.Bottom) { Offset += Height * 9 / 10; return; }
+            _dragging = true;
+            _dragFrom = e.Y;
+            _dragOffset = _offset;
+            Capture = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!_dragging) return;
+            _dragging = false;
+            Capture = false;
+            _hot = InBar(e.Location) && ClientRectangle.Contains(e.Location);
+            Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            int before = _offset;
+            if (Scrolls) Offset = _offset - e.Delta * Ui.Px(60) / 120;
+            var handled = e as HandledMouseEventArgs;
+            if (_offset != before) { if (handled != null) handled.Handled = true; }
+            else base.OnMouseWheel(e); // at either end: the page around it scrolls
+        }
+    }
+
+    /// <summary>
     /// A list with two-line rows (bold name, gray detail) and a status badge on the
     /// right. Items stay the caller's objects; <see cref="Describe"/> turns one into a row.
     /// </summary>
