@@ -538,6 +538,7 @@ namespace ExitLock
             ShowWizardNav();
             DrawSideStatus();
             DrawRecords();
+            DrawDirectPage();
 
             // runtime
             if (l != null)

@@ -43,7 +43,7 @@ namespace ExitLock
         NavItem _navUpdate;
         SideStatus _sideStatus;           // above 遇到问题: the state and the overseas exit, on every page
         Release _previewUpdate; // preview only: as if a check had found one
-        NavItem _navHome, _navAccept, _navRecords, _navTask, _navWizard, _navNodes, _navConns, _navVerge, _navHelp, _navSettings;
+        NavItem _navHome, _navAccept, _navRecords, _navTask, _navWizard, _navNodes, _navConns, _navDirect, _navVerge, _navHelp, _navSettings;
         ConnectionsView _connsView;
         readonly List<NavItem> _navSites = new List<NavItem>();
         readonly Dictionary<NavItem, string> _navTips = new Dictionary<NavItem, string>();
@@ -236,6 +236,7 @@ namespace ExitLock
             _proxyLabel = GroupLabel(L.T("代理", "Proxy"));
             _navNodes = Nav(Theme.GlyphSwitch, L.T("管理节点", "Nodes"), L.T("更换住宅、添加跳板、切换连接方式、测速", "Change the residential, add jumps, switch the connection mode, test speed"), OpenNodes);
             _navConns = Nav(Theme.GlyphConnections, L.T("连接", "Connections"), L.T("每个程序当前的连接走哪条规则、经过哪个节点，以及查询某个网址的走向", "Which rule and node each program's connections use now, and where an address goes"), OpenConnections);
+            _navDirect = Nav(Theme.GlyphApps, L.T("直连程序", "Direct programs"), L.T("允许指定程序绕过代理、使用真实 IP 联网，以及最近被断网保护拦截的程序", "Let chosen programs go around the proxy with the real IP, and the programs protection stopped lately"), OpenDirectPage);
             _navVerge = Nav(Theme.GlyphOpen, "Clash Verge", L.T("打开 Clash Verge 的窗口：节点延迟、连接和日志", "Opens the Clash Verge window: node latency, connections and logs"), () => { if (_app != null) _app.OpenClashVerge(); });
 
             _navHelp = Nav(Theme.GlyphHelp, L.T("遇到问题", "Help"), L.T("无法上网时的处理步骤，以及导出诊断包", "What to do when you cannot get online, and exporting diagnostics"), OpenHelp);
@@ -343,6 +344,7 @@ namespace ExitLock
             Group(_proxyLabel, x, ref y);
             Place(_navNodes, x, ref y, w);
             Place(_navConns, x, ref y, w);
+            Place(_navDirect, x, ref y, w);
             // the client's window (the built-in core has none)
             CoreHost host = CoreHost.Current;
             _navVerge.Visible = !host.IsBuiltin;
@@ -429,6 +431,7 @@ namespace ExitLock
             if (page == _acceptPage) return _navAccept;
             if (page == _recordsPage) return _navRecords;
             if (_connsView != null && page == _connsView.Page) return _navConns;
+            if (page == _directPage) return _navDirect;
             if (page == _settingsPage) return _navSettings;
             return null;
         }

@@ -178,8 +178,11 @@ namespace ExitLock
             FillEvents(true);
 
             // what the protection stopped, per program (the watchdog writes it once a minute)
+            FlatButton toDirect = Btn(L.T("设为直连…", "Go direct…"), ButtonKind.Ghost, Theme.GlyphApps, OpenDirectPage);
+            toDirect.Margin = Padding.Empty;
             var blocked = new Section(w, L.T("断网保护拦截", "Stopped by protection"),
-                L.T("最近 30 天被断网保护拦下的连接，按程序汇总。这些程序曾尝试绕过代理、直接使用真实 IP 联网。", "Connections protection stopped over the last 30 days, per program: these programs tried to go around the proxy with the real IP."));
+                L.T("最近 30 天被断网保护拦下的连接，按程序汇总。这些程序曾尝试绕过代理、直接使用真实 IP 联网。", "Connections protection stopped over the last 30 days, per program: these programs tried to go around the proxy with the real IP."),
+                toDirect);
             _recBlocked = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
             blocked.Add(_recBlocked);
             col.Controls.Add(blocked);
@@ -252,10 +255,8 @@ namespace ExitLock
             _recBlockedWidth = w;
             List<BlockedApp> top = Records.BlockedTop(30);
             LocalState l = _l;
-            List<string> direct = l != null ? l.DirectApps : new List<string>();
-            bool can = _app != null && l != null && l.Deployed && Paths.ScriptsDir != null && !RunBusy("direct");
-            string key = _hideIps + "#" + (l != null && l.Deployed) + (l != null && l.HelpersOutdated) + can + "#" + string.Join("|", direct) + "#" +
-                         string.Join("|", top.Take(8).Select(x => x.App + "/" + x.Count + "/" + x.Last.Ticks + "/" + x.Sample + "/" + x.Path));
+            string key = _hideIps + "#" + (l != null && l.Deployed) + (l != null && l.HelpersOutdated) + "#" +
+                         string.Join("|", top.Take(8).Select(x => x.App + "/" + x.Count + "/" + x.Last.Ticks + "/" + x.Sample));
             if (key == _recBlockedShown) return;
             _recBlockedShown = key;
             _recBlocked.SuspendLayout();
@@ -272,44 +273,13 @@ namespace ExitLock
             foreach (BlockedApp a in top.Take(8))
             {
                 string last = a.Last.Date == DateTime.Today ? a.Last.ToString("HH:mm") : a.Last.ToString(L.T("M月d日 HH:mm", "MMM d HH:mm"), L.English ? System.Globalization.CultureInfo.InvariantCulture : System.Globalization.CultureInfo.CurrentCulture);
-                _recBlocked.Controls.Add(BlockedRow(a, w, direct, can,
+                _recBlocked.Controls.Add(Line(w, Mark.Info,
                     Records.AppLabel(a.App) + L.T(" · " + a.Count + " 次", " · " + a.Count + (a.Count == 1 ? " time" : " times")) +
                     "\n" + L.T("最近一次 ", "Last ") + last + L.T("，目标 ", ", to ") + M(a.Sample) + (a.Days > 1 ? L.T("，共 " + a.Days + " 天", ", on " + a.Days + " days") : "")));
             }
             if (top.Count > 8)
                 _recBlocked.Controls.Add(Line(w, Mark.None, L.T("另有 " + (top.Count - 8) + " 个程序，完整内容见下面的「拦截记录」。", (top.Count - 8) + " more programs: see Blocked log below.")));
             _recBlocked.ResumeLayout(true);
-        }
-
-        /// <summary>One program the filters stopped, with 设为直连 at its right (已直连 once on the list) when it may go direct.</summary>
-        Control BlockedRow(BlockedApp a, int w, List<string> direct, bool can, string text)
-        {
-            string path = DirectApps.Locate(a.App, a.Path);
-            DirectOffer offer = OfferFor(a.App, path, direct);
-            Control side = null;
-            if (offer == DirectOffer.Add)
-            {
-                string exe = a.App, logged = a.Path;
-                FlatButton b = Btn(L.T("设为直连", "Go direct"), ButtonKind.Ghost, Theme.GlyphAdd, () => AddBlockedApp(exe, logged));
-                // as tall as the text line, so the row does not grow
-                b.AutoSize = false;
-                b.Font = Theme.Small;
-                b.Padding = Ui.Pad(8, 0, 8, 0);
-                b.Size = new Size(b.GetPreferredSize(Size.Empty).Width, Ui.Px(22));
-                b.Margin = Ui.Pad(8, 0, 0, 0);
-                b.Enabled = can;
-                side = b;
-            }
-            else if (offer == DirectOffer.Already)
-                side = new Label { Text = L.T("已直连", "Direct"), AutoSize = true, UseMnemonic = false, Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Color.Transparent, Margin = Ui.Pad(8, 3, 8, 0) }; // its text ends where the buttons' does
-            if (side == null) return Line(w, Mark.Info, text);
-            var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Ui.Pad(0, 2, 0, 4) };
-            int sw = (side is Label ? side.GetPreferredSize(Size.Empty).Width : side.Width) + side.Margin.Horizontal;
-            var line = new StatusLine(w - sw) { AutoHide = false, QuietTail = true, Margin = Padding.Empty };
-            line.Set(Mark.Info, text);
-            row.Controls.Add(line);
-            row.Controls.Add(side);
-            return row;
         }
 
         static string EventsTitle(DateTime day)

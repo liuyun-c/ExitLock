@@ -406,6 +406,7 @@ namespace ExitLock
                 case "settings": open = () => { f.OpenSettings(); if (arg == "core") f.PreviewSettingsAt(L.T("代理内核", "Proxy core")); }; break;
                 case "accept": open = () => f.OpenAcceptancePage(); break;
                 case "records": open = () => f.OpenRecords(arg == "yesterday" ? DateTime.Today.AddDays(-1) : (DateTime?)null); break;
+                case "direct": open = f.OpenDirectPage; break;
                 case "conns": Conns.Preview = SampleConns(state, arg); open = () => { f.OpenConnections(); if (arg == "trace" || arg == "leak") f.PreviewTrace("claude.ai"); }; break;
                 case "end": open = f.PreviewScrollToEnd; break;
             }
@@ -516,10 +517,17 @@ namespace ExitLock
             DateTime n = DateTime.Now;
             Func<double, double, string, int, string, string, BlockedLine> b = (ago, len, app, c, to, path) =>
                 new BlockedLine { From = n.AddHours(-ago), To = n.AddHours(-ago + len), App = app, Count = c, Sample = to, Path = path };
-            // a game platform's ping, Steam's LAN discovery (Steam itself already direct), a Windows service
-            const string game = @"D:\Games\GameHub\GameHub.exe", helper = @"D:\Steam\bin\cef\cef.win64\steamwebhelper.exe";
+            // a game platform's ping, Steam's LAN discovery (Steam itself already direct), Windows' own,
+            // the shared web view; chrome.exe and WeChat.exe found by name, Telegram.exe not found
+            const string game = @"D:\Games\GameHub\GameHub.exe", helper = @"D:\Steam\bin\cef\cef.win64\steamwebhelper.exe",
+                chrome = @"C:\Program Files\Google\Chrome\Application\chrome.exe", wechat = @"D:\Apps\WeChat\WeChat.exe",
+                webview = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.2903.70\msedgewebview2.exe";
             DirectApps.PreviewNames[game] = "GameHub";
             DirectApps.PreviewNames[helper] = "Steam WebHelper";
+            DirectApps.PreviewNames[chrome] = "Google Chrome";
+            DirectApps.PreviewNames[wechat] = "WeChat";
+            DirectApps.PreviewNames[webview] = "Microsoft Edge WebView2";
+            AppFinder.Preview = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "chrome.exe", chrome }, { "WeChat.exe", wechat } };
             var list = new System.Collections.Generic.List<BlockedLine>
             {
                 b(2.05, 0.06, "chrome.exe", 41, "142.250.72.14:443/TCP", ""),
@@ -531,6 +539,8 @@ namespace ExitLock
                 b(3.5, 0.1, "steamwebhelper.exe", 21, "239.255.255.250:1900/UDP", helper),
                 b(5.1, 0.1, "steam.exe", 9, "198.51.100.44:27015/UDP", @"D:\Steam\steam.exe"),
                 b(7.3, 0.1, "svchost.exe", 5, "223.5.5.5:53/UDP", Path.Combine(Environment.SystemDirectory, "svchost.exe")),
+                b(9.4, 0.1, "System", 4, "224.0.0.22:0/2", "System"),
+                b(30.2, 0.1, "msedgewebview2.exe", 2, "224.0.0.251:5353/UDP", webview),
             };
             list.Sort((x, y) => x.From.CompareTo(y.From));
             return list;
@@ -652,7 +662,7 @@ namespace ExitLock
                 Theme.GlyphInfo, Theme.GlyphPackage, Theme.GlyphTasks, Theme.GlyphHome, Theme.GlyphUndo, Theme.GlyphSave,
                 Theme.GlyphRocket, Theme.GlyphLink, Theme.GlyphLog, Theme.GlyphPlay, Theme.GlyphHistory, Theme.GlyphPin,
                 Theme.GlyphGlobe, Theme.GlyphServer, Theme.GlyphSpeed, Theme.GlyphConnections, Theme.GlyphCalendar, Theme.GlyphChart,
-                Theme.GlyphPaste,
+                Theme.GlyphPaste, Theme.GlyphApps,
             };
             int cell = 64;
             using (var bmp = new Bitmap(cell * 8, cell * ((glyphs.Length + 7) / 8)))

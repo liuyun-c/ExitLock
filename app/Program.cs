@@ -96,6 +96,19 @@ namespace ExitLock
                 return 0;
             }
 
+            // ExitLock.exe --find-app <out.txt> <name.exe>...: where 直连程序 finds each program, the quick
+            // way and after walking the installed programs' folders (one line each). Only reads.
+            if (args.Length >= 3 && args[0] == "--find-app")
+            {
+                string[] names = args.Skip(2).ToArray();
+                var quick = names.Select(n => AppFinder.Locate(n, null) ?? "-").ToArray();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                AppFinder.Search(names);
+                long ms = watch.ElapsedMilliseconds;
+                File.WriteAllLines(args[1], names.Select((n, i) => n + "\t" + quick[i] + "\t" + (AppFinder.Locate(n, null) ?? "-")).Concat(new[] { "search " + ms + " ms" }).ToArray(), new UTF8Encoding(false));
+                return 0;
+            }
+
             // ExitLock.exe --verify-release <ExitLock-vX.Y.Z.zip> <its .sig> [<public key .xml>]: what the
             // updater would decide about this zip (the built-in key unless one is given). Exit 0 valid, 1 not.
             if (args.Length >= 3 && args[0] == "--verify-release")

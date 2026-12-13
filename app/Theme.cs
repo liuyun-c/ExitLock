@@ -122,7 +122,7 @@ namespace ExitLock
             GlyphChat = '', GlyphDashboard = '', GlyphDiagnostic = '\uE9D9', GlyphPc = '\uE7F8', GlyphLock = '\uE72E', GlyphPin2 = '\uE707',
             GlyphDownload = '\uE896', GlyphPause = '\uE769',
             GlyphConnections = '\uEC27', GlyphCalendar = '\uE787', GlyphChart = '\uE9D2', GlyphPaste = '\uE77F',
-            GlyphClock = '\uE823', GlyphUpload = '\uE898';
+            GlyphClock = '\uE823', GlyphUpload = '\uE898', GlyphApps = '\uE71D';
 
         static Font _iconFont;
         static bool _iconFontChecked;

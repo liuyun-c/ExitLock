@@ -436,8 +436,21 @@ namespace ExitLock
 
         // ------------------------------------------------------------ 直连程序
 
-        /// <summary>The programs set to go direct, each with 移除; rebuilt only when something it shows changed.</summary>
+        /// <summary>The overview's 直连程序 card.</summary>
         void DrawDirect(LocalState l)
+        {
+            _directAdd.Enabled = CanSetDirect(l);
+            FillDirectList(_directList, _directCard.ContentWidth, l, ref _directShown);
+        }
+
+        /// <summary>The direct list can be changed now (set up, the scripts at hand, no change running).</summary>
+        bool CanSetDirect(LocalState l)
+        {
+            return l != null && l.Deployed && Paths.ScriptsDir != null && !RunBusy("direct");
+        }
+
+        /// <summary>The programs set to go direct, each with 移除, into <paramref name="list"/>; rebuilt only when something it shows changed.</summary>
+        void FillDirectList(FlowLayoutPanel list, int w, LocalState l, ref string shown)
         {
             List<string> apps = l == null ? new List<string>() : l.DirectApps;
             bool deployed = l != null && l.Deployed;
@@ -445,32 +458,30 @@ namespace ExitLock
             int filters = l != null && l.Wfp != null && l.Wfp.Known ? l.Wfp.DirectFilters : -1;
             bool busy = RunBusy("direct");
             bool can = deployed && Paths.ScriptsDir != null && !busy;
-            _directAdd.Enabled = can;
             bool quit = l != null && l.VergeQuit;
             string key = string.Join("|", apps) + "#" + deployed + on + quit + filters + busy + (Paths.ScriptsDir != null) + (l == null);
-            if (key == _directShown) return;
-            _directShown = key;
+            if (key == shown) return;
+            shown = key;
 
-            _directList.SuspendLayout();
-            foreach (Control c in _directList.Controls.Cast<Control>().ToArray()) c.Dispose();
-            _directList.Controls.Clear();
-            int w = _directCard.ContentWidth;
-            if (l == null) _directList.Controls.Add(Line(w, Mark.Wait, L.T("检查中…", "Checking…")));
-            else if (!deployed) _directList.Controls.Add(Line(w, Mark.None, L.T("完成部署后即可添加。", "You can add programs once setup is done.")));
-            else if (apps.Count == 0) _directList.Controls.Add(Line(w, Mark.None, L.T("尚未添加任何程序。", "No programs added yet.")));
+            list.SuspendLayout();
+            foreach (Control c in list.Controls.Cast<Control>().ToArray()) c.Dispose();
+            list.Controls.Clear();
+            if (l == null) list.Controls.Add(Line(w, Mark.Wait, L.T("检查中…", "Checking…")));
+            else if (!deployed) list.Controls.Add(Line(w, Mark.None, L.T("完成部署后即可添加。", "You can add programs once setup is done.")));
+            else if (apps.Count == 0) list.Controls.Add(Line(w, Mark.None, L.T("尚未添加任何程序。", "No programs added yet.")));
             else
             {
                 for (int i = 0; i < apps.Count; i++)
                 {
-                    if (i > 0) _directList.Controls.Add(new Panel { Width = w, Height = 1, BackColor = Theme.Border, Margin = Ui.Pad(0, 6, 0, 6) });
-                    _directList.Controls.Add(DirectRow(apps[i], w, can));
+                    if (i > 0) list.Controls.Add(new Panel { Width = w, Height = 1, BackColor = Theme.Border, Margin = Ui.Pad(0, 6, 0, 6) });
+                    list.Controls.Add(DirectRow(apps[i], w, can));
                 }
                 // The list is saved but the filters do not let these programs out (yet).
                 if (on && l.Wfp != null && l.Wfp.On && filters == 0 && apps.Any(DirectApps.Exists))
                 {
                     StatusLine warn = Line(w, Mark.Warn, L.T("过滤规则中尚无这些程序的放行规则\n自愈任务通常会在 1 分钟内补全；如持续存在，请关闭后重新开启断网保护。", "The filters do not let these programs through yet\nThe watchdog usually adds them within a minute; if it stays like this, turn protection off and on again."));
                     warn.Margin = Ui.Pad(0, 12, 0, 0);
-                    _directList.Controls.Add(warn);
+                    list.Controls.Add(warn);
                 }
                 else if (deployed && !on)
                 {
@@ -478,10 +489,10 @@ namespace ExitLock
                         ? CoreHost.For(L.T("Clash Verge 已退出，目前所有程序均直接联网。重新打开后，列表中的程序仍保持直连。", "Clash Verge is quit, so every program goes online directly now. Once it runs again, the programs on the list still go direct."))
                         : L.T("断网保护已关闭，目前所有程序均可直接联网。重新开启后，列表中的程序仍保持直连。", "Protection is off, so every program can go online directly now. Once it is back on, the programs on the list still go direct."));
                     note.Margin = Ui.Pad(0, 12, 0, 0);
-                    _directList.Controls.Add(note);
+                    list.Controls.Add(note);
                 }
             }
-            _directList.ResumeLayout(true);
+            list.ResumeLayout(true);
         }
 
         /// <summary>One program: its icon, its name and path, and 移除.</summary>
@@ -607,7 +618,7 @@ namespace ExitLock
             foreach (BlockedApp a in Records.BlockedTop(30))
             {
                 if (offers.Count >= 6) break;
-                string path = DirectApps.Locate(a.App, a.Path);
+                string path = AppFinder.Locate(a.App, a.Path);
                 if (OfferFor(a.App, path, _l.DirectApps) == DirectOffer.Add) offers.Add(Tuple.Create(a, path));
             }
             if (offers.Count == 0) { AddDirectApp(); return; }
@@ -671,13 +682,21 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// 设为直连 on a program the filters stopped: the file found for it (the path the watchdog
-        /// logged, or a running copy), else the one picked, then as 添加程序.
+        /// 设为直连 on a program the filters stopped: the file found for it (see <see cref="AppFinder"/>;
+        /// the installed programs' folders are walked here when they were not yet), else the one
+        /// picked, then as 添加程序.
         /// </summary>
         void AddBlockedApp(string exe, string logged)
         {
             if (_app == null || _l == null) return;
-            string path = DirectApps.Locate(exe, logged);
+            string path = AppFinder.Locate(exe, logged);
+            if ((path == null || !File.Exists(path)) && AppFinder.IsExeName(exe) && !AppFinder.Searched(exe))
+            {
+                Cursor = Cursors.WaitCursor;
+                try { AppFinder.Search(new[] { exe }); }
+                finally { Cursor = Cursors.Default; }
+                path = AppFinder.Locate(exe, logged);
+            }
             if (path == null || !File.Exists(path))
             {
                 using (var d = new OpenFileDialog
