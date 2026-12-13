@@ -348,43 +348,6 @@ namespace ExitLock
             if (_recTraffic != null && !_recTraffic.IsDisposed) _recTraffic.RefreshDays();
         }
 
-        /// <summary>The side bar's status: the state in a few words, the overseas exit under it.</summary>
-        void DrawSideStatus()
-        {
-            Verdict v = _v;
-            LocalState l = _l;
-            if (v == null) return;
-            string title;
-            switch (v.State)
-            {
-                case Overall.Protected: title = L.T("保护中", "Protected"); break;
-                case Overall.Off:
-                    title = v.VergeQuit ? L.T("直连中（真实 IP）", "Direct (real IP)") : l != null && l.Paused
-                        ? (l.PauseUntil.Value > DateTime.Now ? L.T("已暂停，" + l.PauseUntil.Value.ToString("HH:mm") + " 恢复", "Paused until " + l.PauseUntil.Value.ToString("HH:mm")) : L.T("正在恢复保护…", "Resuming…"))
-                        : L.T("断网保护已关闭", "Protection off");
-                    break;
-                case Overall.Leak: title = L.T("IP 泄漏", "IP leak"); break;
-                case Overall.TunDown:
-                case Overall.OverseasDown:
-                case Overall.AllDown:
-                    title = v.VergeClosed ? CoreHost.For(L.T("Clash Verge 未运行", "Clash Verge closed")) : L.T("已断网：代理不可用", "Cut off: proxy down");
-                    break;
-                case Overall.Abnormal: title = L.T("保护异常", "Protection fault"); break;
-                case Overall.NotDeployed: title = L.T("尚未部署", "Not set up"); break;
-                default: title = L.T("正在检查…", "Checking…"); break;
-            }
-            Color c = TrayApp.ColorFor(v);
-            Color dot = c == Icons.Green ? Theme.Good : c == Icons.Amber ? Theme.Warn : c == Icons.Red ? Theme.Bad : c == Icons.Brand ? Theme.Info : Theme.Faint;
-            ExitInfo o = _x != null ? _x.Overseas : null;
-            string sub = "";
-            if (v.State != Overall.NotDeployed && o != null)
-                sub = o.Ok && o.Ip.Length > 0 ? (o.Country.Length > 0 ? o.Country + " · " : "") + M(o.Ip) : !o.Ok ? L.T("海外出口不通", "Overseas exit down") : "";
-            int was = _sideStatus.Want;
-            _sideStatus.Set(dot, title, sub);
-            _tips.SetToolTip(_sideStatus, v.Headline + (sub.Length > 0 ? "\n" + L.T("海外出口：", "Overseas exit: ") + sub : "") + "\n" + L.T("点击打开概览", "Click for the overview"));
-            if (_sideStatus.Want != was) LayoutSide();
-        }
-
         // ------------------------------------------------------------ 遇到问题: 断网了怎么办, 导出诊断包
 
         public void OpenHelp()

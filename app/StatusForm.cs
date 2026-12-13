@@ -41,7 +41,6 @@ namespace ExitLock
         PictureBox _logo;
         Label _brand, _ver, _sitesLabel, _proxyLabel;
         NavItem _navUpdate;
-        SideStatus _sideStatus;           // above 遇到问题: the state and the overseas exit, on every page
         Release _previewUpdate; // preview only: as if a check had found one
         NavItem _navHome, _navAccept, _navRecords, _navTask, _navWizard, _navNodes, _navConns, _navDirect, _navVerge, _navHelp, _navSettings;
         ConnectionsView _connsView;
@@ -246,11 +245,6 @@ namespace ExitLock
             _navUpdate = Nav(Theme.GlyphDownload, L.T("更新", "Update"), L.T("有新版本：从 GitHub 下载并替换，完成后自动重新启动", "A new version is out: download it from GitHub and replace this one, then restart"), () => { if (_app != null) _app.StartUpdate(this); });
             _navUpdate.Tint = Theme.Good;
             _navUpdate.Visible = false;
-
-            _sideStatus = new SideStatus();
-            _sideStatus.Click += (s, e) => ShowOverview();
-            _side.Controls.Add(_sideStatus);
-            _sideStatus.Set(Theme.Faint, L.T("正在检查…", "Checking…"), "");
         }
 
         /// <summary>Preview only: the overview scrolled to its end.</summary>
@@ -359,12 +353,6 @@ namespace ExitLock
             _navUpdate.Visible = update != null;
             if (update != null) _navUpdate.Text = L.T("更新到 ", "Update to ") + update.Tag;
             int bottom = Math.Max(y + Ui.Px(12), _side.Height - Ui.Px(14) - _pitch * (update != null ? 3 : 2));
-            // the status just above them, when the window is tall enough
-            _sideStatus.Collapsed = _collapsed;
-            int sh = _sideStatus.Want, st = bottom - sh - Ui.Px(10);
-            bool room = st >= y + Ui.Px(12); // (Visible reads false until the window is shown)
-            _sideStatus.Visible = room;
-            if (room) _sideStatus.Bounds = new Rectangle(x, st, w, sh);
             if (update != null) Place(_navUpdate, x, ref bottom, w);
             Place(_navHelp, x, ref bottom, w);
             Place(_navSettings, x, ref bottom, w);

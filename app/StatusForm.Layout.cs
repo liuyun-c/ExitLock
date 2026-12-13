@@ -536,7 +536,6 @@ namespace ExitLock
 
             DrawProtection(l);
             ShowWizardNav();
-            DrawSideStatus();
             DrawRecords();
             DrawDirectPage();
 
