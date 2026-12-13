@@ -849,7 +849,10 @@ $keyText = [IO.File]::ReadAllText($key)
 $modulus = [regex]::Match($keyText, '<Modulus>([^<]{40})').Groups[1].Value
 $secretPart = [regex]::Match($keyText, '<D>([^<]{40})').Groups[1].Value
 $saved = $env:EXITLOCK_SIGNING_KEY
+$savedEap = $ErrorActionPreference
 try {
+    # the failing runs write to stderr on purpose: collect it, don't stop on it
+    $ErrorActionPreference = 'Continue'
     $env:EXITLOCK_SIGNING_KEY = $keyText
     $out1 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
     $envSigned = $LASTEXITCODE
@@ -861,7 +864,7 @@ try {
     $env:EXITLOCK_SIGNING_KEY = ''
     $out3 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
     $emptyCode = $LASTEXITCODE
-} finally { $env:EXITLOCK_SIGNING_KEY = $saved }
+} finally { $env:EXITLOCK_SIGNING_KEY = $saved; $ErrorActionPreference = $savedEap }
 $leak = @($out1, $out2, $out3 | Where-Object { $_.Contains($modulus) -or $_.Contains($secretPart) -or $_.Contains('<RSAKeyValue>') }).Count
 $extra = @(Get-ChildItem -LiteralPath $signDir -File | Where-Object { $_.Name -notmatch '^(test-key\.xml|ExitLock-v\d+\.\d+\.\d+\.zip(\.sig)?)$' }).Count
 $got = "signed=$envSigned good=$envGood bad=$([int]($badCode -ne 0)) empty=$([int]($emptyCode -ne 0)) leak=$leak extra=$extra"
