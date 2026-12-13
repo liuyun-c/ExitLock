@@ -58,6 +58,8 @@ namespace ExitLock
         public bool CoreConflict;         // the watchdog found Clash Verge's core beside the chosen core lately (verge-core-conflict.txt)
         public bool VergeUninstalled;     // the watchdog keeps the filters because Clash Verge is uninstalled (verge-uninstalled.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
+        public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
+        public bool BuiltinMtuMissing;    // the built-in core's config was composed without the TUN mtu (before 0.14.0); read by the tray only
 
         /// <summary>
         /// Paused (暂停保护): a pause is set and the filters are off. Once the time has come the

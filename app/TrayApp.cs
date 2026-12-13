@@ -325,7 +325,18 @@ namespace ExitLock
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     LocalState l = null;
-                    try { l = Probe.Local(); }
+                    try
+                    {
+                        l = Probe.Local();
+                        // 更新后补齐: what 管理节点 would change in the profile by itself (read again only when a file changes)
+                        try
+                        {
+                            bool mtu;
+                            l.PendingProfile = AfterUpdate.PendingProfile(out mtu);
+                            l.BuiltinMtuMissing = mtu;
+                        }
+                        catch (Exception e) { App.Log("after update: " + e.Message); }
+                    }
                     catch (Exception e) { App.Log("probe local: " + e); }
                     finally { Interlocked.Exchange(ref _localBusy, 0); }
                     if (l != null) Post(() => OnLocal(l));
@@ -693,6 +704,7 @@ namespace ExitLock
             CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
+            CheckAfterUpdate();
             if (_form != null && _form.Visible) Render();
         }
 
@@ -778,6 +790,167 @@ namespace ExitLock
                 L.T("正在自动运行普通验收（不断网，通常不到 1 分钟），检查断网保护和防泄漏设置是否仍然有效。",
                     "Running the quiet acceptance tests now (no outage, usually under a minute) to check that protection and the leak settings still hold."),
                 ToolTipIcon.Info, OpenAcceptance);
+        }
+
+        // ------------------------------------------------------------ 更新后补齐
+
+        readonly AfterUpdateView _after = new AfterUpdateView(); // the overview's banner
+        Updater.UpdateResult _justUpdated; // this start follows an update: its balloon waits for the first check
+        string _afterHidden;               // 稍后: this offer (AfterUpdateNeeds.Key) is not shown again in this run
+
+        static string AfterNotifiedPath { get { return Path.Combine(Paths.DataDir, "after-update-notified.txt"); } }
+
+        /// <summary>
+        /// What an update left to finish by hand (the watchdog's scripts, the browser policies, the profile),
+        /// from each local check: shown in the overview with 一键补齐 while protection is on (AfterUpdate.Decide).
+        /// A balloon once per version and set of items: on the first start after an update together with
+        /// the update's own, otherwise when found. Nothing runs without the user's click.
+        /// </summary>
+        void CheckAfterUpdate()
+        {
+            if (_local == null) return;
+            if (!_after.Busy)
+            {
+                CoreHost h = CoreHost.Current;
+                AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.CanEditProfile, h.IsBuiltin);
+                if (n != null && n.Key == _afterHidden) n = null;
+                _after.Needs = n;
+            }
+            AfterUpdateNeeds now = _after.Busy ? null : _after.Needs;
+            Updater.UpdateResult u = _justUpdated;
+            if (u != null)
+            {
+                _justUpdated = null;
+                if (now != null) { AfterNotified(now); Balloon(15000, u.Title, AfterBalloonText(now), ToolTipIcon.Info); }
+                else Balloon(8000, u.Title, u.Text, ToolTipIcon.Info);
+                return;
+            }
+            if (now != null && (_runner == null || _runner.IsDisposed) && AfterNotified(now))
+                Balloon(15000, L.T("ExitLock：有 " + now.Count + " 项设置要补齐", "ExitLock: " + now.Count + (now.Count == 1 ? " setting" : " settings") + " to finish"),
+                    AfterBalloonText(now), ToolTipIcon.Info);
+        }
+
+        /// <summary>True the first time this version sees <paramref name="n"/>'s set of items (and notes it).</summary>
+        static bool AfterNotified(AfterUpdateNeeds n)
+        {
+            string key = App.Version + "|" + n.Key;
+            try
+            {
+                if (File.Exists(AfterNotifiedPath) && File.ReadAllText(AfterNotifiedPath, Encoding.UTF8).Trim() == key) return false;
+                File.WriteAllText(AfterNotifiedPath, key, new UTF8Encoding(false));
+            }
+            catch (Exception e) { App.Log("after update: " + e.Message); }
+            return true;
+        }
+
+        static string AfterBalloonText(AfterUpdateNeeds n)
+        {
+            var names = new List<string>();
+            if (n.Helpers) names.Add(L.T("更新自愈任务", "the watchdog"));
+            if (n.Browsers) names.Add(L.T("浏览器设置", "the browser settings"));
+            if (n.ProfileStep) names.Add(L.T("应用新配置", "the new profile"));
+            return L.T("还有 " + n.Count + " 项设置要补齐（" + string.Join("、", names) + "）。点击打开 ExitLock，在概览中点击「一键补齐」" +
+                       (n.NeedsAdmin ? "，只需确认一次管理员权限" : "") + "。",
+                       n.Count + (n.Count == 1 ? " setting is" : " settings are") + " left to finish (" + string.Join(", ", names) + "). Click to open ExitLock, then Finish it all on the overview" +
+                       (n.NeedsAdmin ? "; Windows asks for administrator approval once." : "."));
+        }
+
+        /// <summary>稍后 / 知道了 on the banner: the result goes, and this offer stays hidden until something changes.</summary>
+        public void DismissAfterUpdate()
+        {
+            if (_after.Busy) return;
+            _after.Result = null;
+            if (_after.Needs != null) _afterHidden = _after.Needs.Key;
+            _after.Needs = null;
+            if (_form != null && !_form.IsDisposed) Render();
+        }
+
+        /// <summary>
+        /// 一键补齐: what is left now, in one go. 更新自愈任务 and 补全浏览器设置 in one administrator run
+        /// (scripts\post_update.ps1, one UAC prompt, protection stays on), then the profile as 管理节点 →
+        /// 保存并生效 would write it (AfterUpdate.ApplyProfile, no administrator: Clash Verge restarts, or the
+        /// built-in core composes its config again and makes its TUN anew; the network drops for a few seconds).
+        /// Declining the prompt does nothing at all.
+        /// </summary>
+        public void RunAfterUpdate(IWin32Window owner)
+        {
+            if (_after.Busy) return;
+            CoreHost h = CoreHost.Current;
+            AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.CanEditProfile, h.IsBuiltin);
+            _after.Result = null;
+            _after.Needs = n;
+            if (n == null) { if (_form != null && !_form.IsDisposed) Render(); return; }
+            App.Log("after update: one click: " + n.Key);
+            if (!n.NeedsAdmin) { ApplyAfterProfile(null); return; }
+            bool profile = n.ProfileStep;
+            _after.Busy = true;
+            _after.Status = L.T("等待管理员确认…", "waiting for administrator approval…");
+            bool started = RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), profile),
+                owner, code => Post(() => AfterAdminStep(code, profile)));
+            if (!started) _after.Busy = false;
+            if (_form != null && !_form.IsDisposed) Render();
+        }
+
+        /// <summary>The administrator run ended: the profile next (also after a failed step: it does not need them), or the result.</summary>
+        void AfterAdminStep(int? code, bool profile)
+        {
+            if (code == null)
+            {
+                _after.Busy = false;
+                _after.ResultOk = false;
+                _after.Result = L.T("未补齐：未在管理员确认窗口中选择「是」，没有任何更改。", "Nothing was done: Yes was not chosen in the administrator prompt.");
+                RefreshNow();
+                return;
+            }
+            string note = code == 0 ? null : L.T("自愈任务或浏览器设置未全部完成（原因见执行页的日志）。", "The watchdog or the browser settings did not all finish (the run log says why).");
+            if (profile) { ApplyAfterProfile(note); return; }
+            _after.Busy = false;
+            _after.ResultOk = code == 0;
+            _after.Result = note ?? L.T("更新后的设置已全部补齐。", "The update's settings are all in place.");
+            RefreshNow();
+        }
+
+        /// <summary>The profile step of 一键补齐, in the background; <paramref name="note"/>: what the administrator run left undone.</summary>
+        void ApplyAfterProfile(string note)
+        {
+            string prefix = note != null ? note + "\n" : "";
+            if (_form != null && !_form.IsDisposed && !_form.DropIdleNodes())
+            {
+                _after.Busy = false;
+                _after.ResultOk = false;
+                _after.Result = prefix + L.T("「管理节点」中有尚未保存的改动，因此新配置未应用：请在其中点击「保存并生效」。", "Nodes has changes that are not saved yet, so the new profile was not applied: click Save and apply there.");
+                RefreshNow();
+                return;
+            }
+            _after.Busy = true;
+            _after.Status = L.T("正在应用新配置…", "applying the new profile…");
+            ExpectExitChange(); // Clash Verge restarts: the exit may answer from another node for a moment
+            if (_form != null && !_form.IsDisposed) Render();
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string msg;
+                bool ok;
+                try
+                {
+                    ok = AfterUpdate.ApplyProfile(m => Post(() =>
+                    {
+                        if (!_after.Busy) return;
+                        _after.Status = m;
+                        if (_form != null && _form.Visible) Render();
+                    }), out msg);
+                }
+                catch (Exception e) { ok = false; msg = e.Message; App.Log("after update: " + e); }
+                Post(() =>
+                {
+                    _after.Busy = false;
+                    _after.ResultOk = ok && note == null;
+                    _after.Result = prefix + msg;
+                    Balloon(_after.ResultOk ? 8000 : 15000,
+                        _after.ResultOk ? L.T("更新后的设置已补齐", "The update's settings are in place") : L.T("更新后的设置未全部补齐", "The update's settings are not all in place"),
+                        FirstLine(_after.Result), _after.ResultOk ? ToolTipIcon.Info : ToolTipIcon.Warning);
+                    RefreshNow();
+                });
+            });
         }
 
         // ------------------------------------------------------------ 订阅更新
@@ -1019,7 +1192,7 @@ namespace ExitLock
 
         void Render()
         {
-            _form.Render(_local, _exits, _verdict, _exitBusy == 1, Restricted, _exitNotice);
+            _form.Render(_local, _exits, _verdict, _exitBusy == 1, Restricted, _exitNotice, _after.Shown ? _after : null);
         }
 
         /// <summary>A balloon when the state changes; true when one was shown.</summary>
@@ -1681,8 +1854,24 @@ namespace ExitLock
             if (last != null)
             {
                 App.Log("update result: " + last.Line);
-                Post(() => Balloon(last.Done ? 8000 : 15000, last.Title, last.Text, last.Done ? ToolTipIcon.Info : ToolTipIcon.Warning,
-                    last.Done ? (Action)null : () => Shell.Open(Updater.ReleasesPage)));
+                if (last.Done)
+                {
+                    // Said with what the update left to finish, once the first local check knows it
+                    // (CheckAfterUpdate); on its own if that has not come within 30 s.
+                    _justUpdated = last;
+                    _after.Updated = last.To;
+                    var wait = new Timer { Interval = 30 * 1000 };
+                    wait.Tick += (s, e) =>
+                    {
+                        wait.Stop();
+                        wait.Dispose();
+                        Updater.UpdateResult u = _justUpdated;
+                        _justUpdated = null;
+                        if (u != null) Balloon(8000, u.Title, u.Text, ToolTipIcon.Info);
+                    };
+                    wait.Start();
+                }
+                else Post(() => Balloon(15000, last.Title, last.Text, ToolTipIcon.Warning, () => Shell.Open(Updater.ReleasesPage)));
             }
             _updateTimer = new Timer { Interval = 90 * 1000 };
             _updateTimer.Tick += (s, e) =>

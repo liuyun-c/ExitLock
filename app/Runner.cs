@@ -361,6 +361,31 @@ namespace ExitLock
             };
         }
 
+        /// <summary>
+        /// 一键补齐 after an update: 更新自愈任务 and/or 补全浏览器设置 in one administrator run
+        /// (scripts\post_update.ps1 runs pause.ps1 -Helpers and browsers_fix.ps1 one after the other).
+        /// <paramref name="profileNext"/>: the tray applies the profile after it (no administrator needed).
+        /// </summary>
+        public static ScriptAction FinishUpdate(bool helpers, bool browsers, string appData, bool profileNext)
+        {
+            var what = new List<string>();
+            if (helpers) what.Add(L.T("更新自愈任务", "updating the watchdog"));
+            if (browsers) what.Add(L.T("补全浏览器设置", "fixing the browser settings"));
+            string list = string.Join(L.T("、", " and "), what);
+            string cap = list.Length > 0 ? char.ToUpperInvariant(list[0]) + list.Substring(1) : list;
+            return new ScriptAction
+            {
+                Key = "after-update", Title = L.T("更新后补齐设置", "Finish the update"), Script = RepoScript("post_update.ps1"),
+                Args = (helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + "-AppData " + Quote(appData),
+                Elevated = true, MustNotInterrupt = true,
+                Running = L.T("正在" + list + "，约需 10-30 秒，断网保护不中断…", cap + "; about 10-30 seconds, protection stays on…"),
+                Success = L.T("已完成：" + list + "。", "Done: " + list + ".") +
+                          (browsers ? L.T("已打开的浏览器需要重启后生效。", " Browsers already open need a restart first.") : "") +
+                          (profileNext ? L.T("\n接下来在后台应用新配置，网络会中断几秒，结果显示在概览中。", "\nThe new profile is applied next, in the background: the network drops for a few seconds, and the overview shows the result.") : ""),
+                Failure = L.T("未全部完成，请查看日志中的 FAIL 行。断网保护不受影响。", "Not everything finished; see the FAIL lines in the log. Protection is not affected."),
+            };
+        }
+
         /// <param name="listFile">one full .exe path per line; empty for none</param>
         public static ScriptAction DirectApps(string listFile)
         {

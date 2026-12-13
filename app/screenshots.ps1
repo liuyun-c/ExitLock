@@ -58,8 +58,10 @@ Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-accept' + $suffi
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-location' + $suffix))), 'location', '1140x1260')
 # Leak guards with Chrome's WebRTC policy missing and its Fix browser settings button.
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-browsers' + $suffix))), 'browsersmissing', '1140x1260')
+# The first start after an update: what is left to finish, with Finish it all (one administrator prompt).
+Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-afterupdate' + $suffix))), 'afterupdate', '1140x800')
 Remove-Item -LiteralPath $work -Recurse -Force
-foreach ($n in 'ui-main', 'ui-nodes', 'ui-wizard', 'ui-accept', 'ui-location', 'ui-browsers') {
+foreach ($n in 'ui-main', 'ui-nodes', 'ui-wizard', 'ui-accept', 'ui-location', 'ui-browsers', 'ui-afterupdate') {
     $f = Get-Item -LiteralPath (Join-Path $OutDir ($n + $suffix))
     Write-Host ($f.Name + '  ' + $f.Length)
 }

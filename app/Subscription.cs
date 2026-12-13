@@ -118,7 +118,7 @@ namespace ExitLock
     static class SubscriptionSync
     {
         public const int CheckHours = 24;
-        static string FilePath { get { return Path.Combine(Paths.DataDir, "subscriptions.json"); } }
+        internal static string FilePath { get { return Path.Combine(Paths.DataDir, "subscriptions.json"); } }
         static string OffPath { get { return Path.Combine(Paths.DataDir, "subscription-check.off"); } }
         static readonly object Lock = new object();
 

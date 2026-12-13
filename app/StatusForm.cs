@@ -70,6 +70,9 @@ namespace ExitLock
         FlowLayoutPanel _main;
         FlowLayoutPanel _banner, _notice;
         Callout _noticeText;
+        FlowLayoutPanel _after;           // 更新后补齐: what an update left to finish, with 一键补齐
+        Callout _afterText;
+        FlatButton _afterRun, _afterLater;
         HeroCard _hero;
         RouteMap _route;
         PictureBox _icon;
@@ -115,6 +118,7 @@ namespace ExitLock
         Verdict _v;
         bool _busy, _restricted;
         string _exitNotice;
+        AfterUpdateView _afterView;
 
         bool _hideIps;
 
@@ -492,6 +496,24 @@ namespace ExitLock
             _pages.Controls.Remove(h);
             h.Dispose(); // disposed, not closed: its close action (back to the overview) does not run
             if (shown) OpenNodes();
+        }
+
+        /// <summary>
+        /// 一键补齐 is about to write the profile: 管理节点, if it was built earlier, is dropped when nothing in
+        /// it is the user's own (NodesForm.Untouched) and it is not on screen; it reads the new file when opened
+        /// again. False when it holds changes of the user's own, or is on screen: the profile is left to its
+        /// 保存并生效 then.
+        /// </summary>
+        public bool DropIdleNodes()
+        {
+            FormHost h = _nodesHost;
+            var f = h != null && !h.IsDisposed ? h.Form as NodesForm : null;
+            if (f == null) return true;
+            if (_current == h || !f.Untouched) return false;
+            _nodesHost = null;
+            _pages.Controls.Remove(h);
+            h.Dispose(); // disposed, not closed: its close action (back to the overview) does not run
+            return true;
         }
 
         public void OpenNodes()

@@ -447,6 +447,29 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// A config composed by ExitLock (<see cref="ComposeBuiltin"/>) whose tun section has no mtu: composed
+        /// before 0.14.0, so its TUN runs mihomo's default of 9000 until the next composition (管理节点 →
+        /// 保存并生效, 一键补齐, turning protection on). False for any other config, or one without a tun section.
+        /// </summary>
+        public static bool TunMtuMissing(string config)
+        {
+            if (config == null || !(config.StartsWith(ComposedHeader, StringComparison.Ordinal) || config.StartsWith(Legacy.ComposedHeader, StringComparison.Ordinal)))
+                return false;
+            bool inTun = false;
+            foreach (string line in config.Replace("\r\n", "\n").Split('\n'))
+            {
+                if (Regex.IsMatch(line, @"^[A-Za-z0-9_-]+\s*:"))
+                {
+                    if (inTun) return true; // the tun section ended without one
+                    inTun = Regex.IsMatch(line, @"^tun\s*:");
+                    continue;
+                }
+                if (inTun && Regex.IsMatch(line, @"^\s+mtu\s*:")) return false;
+            }
+            return inTun;
+        }
+
+        /// <summary>
         /// At start: takes store-fake-ip out of the built-in core's config (see <see cref="WithoutStoredFakeIp"/>),
         /// adds tcp-concurrent to it (see <see cref="WithTcpConcurrent"/>), and has the core load it. The TUN,
         /// the kill switch and the chosen nodes stay as they are. Not the TUN's mtu: on a reload the core
