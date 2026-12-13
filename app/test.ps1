@@ -1487,21 +1487,26 @@ Remove-Item -LiteralPath $blkLog, $blkOut -Force -ErrorAction SilentlyContinue
 $body = "param([string]`$Src, [string]`$Out)`n" + (Get-Fn $wdText 'Format-Blocked') + @'
 $ErrorActionPreference = 'Stop'
 Add-Type -Path $Src
-function D($t, $app, $ip, $port, $proto) {
+function D($t, $app, $ip, $port, $proto, $path) {
     $d = New-Object ExitLockWfp.Drop
     $d.Time = [datetime]::SpecifyKind([datetime]::ParseExact($t, 'yyyy-MM-dd HH:mm:ss', $null), 'Utc')
     $d.App = $app; $d.Remote = $ip; $d.Port = $port; $d.Protocol = $proto
+    if ($path) { $d.AppPath = $path }
     $d
 }
-$drops = @((D '2026-12-08 14:02:05' 'chrome.exe' '142.250.72.14' 443 'TCP'), (D '2026-12-08 14:01:59' 'chrome.exe' '142.250.72.15' 443 'TCP'),
-           (D '2026-12-08 14:02:30' '' '203.0.113.9' 123 'UDP'), (D '2026-12-08 14:03:00' 'chrome.exe' '142.250.72.14' 443 'TCP'))
+$cr = '\device\harddiskvolume3\program files\google\chrome\application\chrome.exe'
+$drops = @((D '2026-12-08 14:02:05' 'chrome.exe' '142.250.72.14' 443 'TCP' $cr), (D '2026-12-08 14:01:59' 'chrome.exe' '142.250.72.15' 443 'TCP' $cr),
+           (D '2026-12-08 14:02:30' '' '203.0.113.9' 123 'UDP' ''), (D '2026-12-08 14:03:00' 'chrome.exe' '142.250.72.14' 443 'TCP' $cr))
 [IO.File]::WriteAllLines($Out, [string[]](Format-Blocked $drops), (New-Object Text.UTF8Encoding($false)))
 '@
 Set-Content -LiteralPath $blkCase -Encoding ASCII -Value $body
 $err = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $blkCase -Src (Join-Path (Split-Path $app -Parent) 'scripts\wfp.cs') -Out $blkLog 2>&1 | Out-String).Trim()
+# a line from an older watchdog, without the path
+if (Test-Path -LiteralPath $blkLog) { [IO.File]::AppendAllText($blkLog, "2026-12-07T10:00:00Z`tsteam.exe`t2`t198.51.100.7:27015/UDP`t2026-12-07T10:00:05Z`r`n") }
 $code = Invoke-Exe ('--parse-blocked "' + $blkLog + '" "' + $blkOut + '"')
 $got = if (Test-Path -LiteralPath $blkOut) { (Get-Content -LiteralPath $blkOut -Encoding UTF8) -join ' | ' } else { '(no output) ' + $err }
-$want = 'chrome.exe 3 2026-12-08T14:01:59 2026-12-08T14:03:00 142.250.72.15:443/TCP | ? 1 2026-12-08T14:02:30 2026-12-08T14:02:30 203.0.113.9:123/UDP'
+$want = 'steam.exe 2 2026-12-07T10:00:00 2026-12-07T10:00:05 198.51.100.7:27015/UDP | ' +
+        'chrome.exe 3 2026-12-08T14:01:59 2026-12-08T14:03:00 142.250.72.15:443/TCP \device\harddiskvolume3\program files\google\chrome\application\chrome.exe | ? 1 2026-12-08T14:02:30 2026-12-08T14:02:30 203.0.113.9:123/UDP'
 if ($code -eq 0 -and $got -eq $want) { Write-Host 'PASS blocked.log (watchdog Format-Blocked, read back by Records)' } else { Write-Host "FAIL blocked.log : $got"; $fail++ }
 # The order that keeps it safe: deploy has its 204 before it changes the browsers or the filters,
 # and tells the kill switch install so; the install starts both post-block checks before it waits.

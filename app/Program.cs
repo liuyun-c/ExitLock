@@ -86,12 +86,13 @@ namespace ExitLock
             }
 
             // ExitLock.exe --parse-blocked <blocked.log> <out.txt>: how 记录 reads the watchdog's blocked.log
-            // (one line per entry: program, count, UTC from, UTC to, address). For the tests.
+            // (one line per entry: program, count, UTC from, UTC to, address, and its path when logged). For the tests.
             if (args.Length >= 3 && args[0] == "--parse-blocked")
             {
                 using (var r = new StreamReader(args[1], Encoding.UTF8))
                     File.WriteAllLines(args[2], Records.ParseBlocked(r).Select(b => b.App + " " + b.Count + " " + b.From.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss") + " " +
-                                                                                b.To.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss") + " " + b.Sample).ToArray(), new UTF8Encoding(false));
+                                                                                b.To.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss") + " " + b.Sample +
+                                                                                (b.Path.Length > 0 ? " " + b.Path : "")).ToArray(), new UTF8Encoding(false));
                 return 0;
             }
 

@@ -514,15 +514,23 @@ namespace ExitLock
         static System.Collections.Generic.List<BlockedLine> SampleBlocked()
         {
             DateTime n = DateTime.Now;
-            Func<double, double, string, int, string, BlockedLine> b = (ago, len, app, c, to) =>
-                new BlockedLine { From = n.AddHours(-ago), To = n.AddHours(-ago + len), App = app, Count = c, Sample = to };
+            Func<double, double, string, int, string, string, BlockedLine> b = (ago, len, app, c, to, path) =>
+                new BlockedLine { From = n.AddHours(-ago), To = n.AddHours(-ago + len), App = app, Count = c, Sample = to, Path = path };
+            // a game platform's ping, Steam's LAN discovery (Steam itself already direct), a Windows service
+            const string game = @"D:\Games\GameHub\GameHub.exe", helper = @"D:\Steam\bin\cef\cef.win64\steamwebhelper.exe";
+            DirectApps.PreviewNames[game] = "GameHub";
+            DirectApps.PreviewNames[helper] = "Steam WebHelper";
             var list = new System.Collections.Generic.List<BlockedLine>
             {
-                b(2.05, 0.06, "chrome.exe", 41, "142.250.72.14:443/TCP"),
-                b(2.05, 0.05, "Telegram.exe", 12, "149.154.167.51:443/TCP"),
-                b(2.04, 0.02, "?", 6, "203.0.113.9:123/UDP"),
-                b(26.4, 0.01, "WeChat.exe", 3, "198.51.100.80:80/TCP"),
-                b(98.2, 0.2, "chrome.exe", 17, "142.250.72.14:443/TCP"),
+                b(2.05, 0.06, "chrome.exe", 41, "142.250.72.14:443/TCP", ""),
+                b(2.05, 0.05, "Telegram.exe", 12, "149.154.167.51:443/TCP", ""),
+                b(2.04, 0.02, "?", 6, "203.0.113.9:123/UDP", ""),
+                b(26.4, 0.01, "WeChat.exe", 3, "198.51.100.80:80/TCP", ""),
+                b(98.2, 0.2, "chrome.exe", 17, "142.250.72.14:443/TCP", ""),
+                b(1.2, 0.3, "gamehub.exe", 64, "198.51.100.30:0/ICMP", game),
+                b(3.5, 0.1, "steamwebhelper.exe", 21, "239.255.255.250:1900/UDP", helper),
+                b(5.1, 0.1, "steam.exe", 9, "198.51.100.44:27015/UDP", @"D:\Steam\steam.exe"),
+                b(7.3, 0.1, "svchost.exe", 5, "223.5.5.5:53/UDP", Path.Combine(Environment.SystemDirectory, "svchost.exe")),
             };
             list.Sort((x, y) => x.From.CompareTo(y.From));
             return list;

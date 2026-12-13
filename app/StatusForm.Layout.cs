@@ -245,8 +245,8 @@ namespace ExitLock
 
             // the programs set to go direct, around the proxy and with the real IP
             _directAdd = new FlatButton(L.T("添加程序…", "Add program…"), ButtonKind.Ghost, Theme.GlyphAdd) { Margin = Padding.Empty };
-            _directAdd.Click += (s, e) => AddDirectApp();
-            _pageTips.SetToolTip(_directAdd, L.T("选择一个程序（.exe），允许它绕过断网保护直接联网", "Pick a program (.exe) to let it go online directly, around protection"));
+            _directAdd.Click += (s, e) => DirectAddClicked();
+            _pageTips.SetToolTip(_directAdd, L.T("从最近被拦截的程序中选择，或选择一个程序（.exe），允许它绕过断网保护直接联网", "Pick one of the programs stopped lately, or any program (.exe), to let it go online directly, around protection"));
             _directCard = new Section(colW, L.T("直连程序", "Direct programs"),
                 L.T("列表中的程序不受断网保护限制，可绕过代理、使用真实 IP 联网。适用于 ToDesk、Steam 等被断网保护拦截后无法正常使用的程序。", "Programs on this list are not held by protection: they may bypass the proxy and use the real IP. For programs like ToDesk and Steam that do not work when protection blocks them."),
                 _directAdd) { Margin = Padding.Empty };

@@ -578,6 +578,121 @@ namespace ExitLock
             _app.SetDirectApps(this, list);
         }
 
+        /// <summary>What 设为直连 offers for a program the filters stopped.</summary>
+        enum DirectOffer { None, Already, Add }
+
+        /// <summary>
+        /// None: no program file (a service, System) or one that may never go direct (Windows' own);
+        /// Already: on the list (by its path, or by its name when its file is not known); else Add.
+        /// </summary>
+        static DirectOffer OfferFor(string exe, string path, List<string> direct)
+        {
+            if (string.IsNullOrEmpty(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return DirectOffer.None;
+            if (path != null && DirectApps.Never(path) != null) return DirectOffer.None;
+            bool on = path != null ? direct.Contains(path, StringComparer.OrdinalIgnoreCase)
+                                   : direct.Any(p => string.Equals(Path.GetFileName(p), exe, StringComparison.OrdinalIgnoreCase));
+            return on ? DirectOffer.Already : DirectOffer.Add;
+        }
+
+        ContextMenuStrip _directMenu;
+
+        /// <summary>
+        /// 添加程序…: the programs protection stopped most over the last 30 days that could go direct,
+        /// then 浏览…; with none of those, straight to picking a file.
+        /// </summary>
+        void DirectAddClicked()
+        {
+            if (_app == null || _l == null) return;
+            var offers = new List<Tuple<BlockedApp, string>>();
+            foreach (BlockedApp a in Records.BlockedTop(30))
+            {
+                if (offers.Count >= 6) break;
+                string path = DirectApps.Locate(a.App, a.Path);
+                if (OfferFor(a.App, path, _l.DirectApps) == DirectOffer.Add) offers.Add(Tuple.Create(a, path));
+            }
+            if (offers.Count == 0) { AddDirectApp(); return; }
+            if (_directMenu == null)
+            {
+                _directMenu = new ContextMenuStrip();
+                MenuRenderer.Apply(_directMenu);
+                _directMenu.ImageScalingSize = new Size(Ui.Px(16), Ui.Px(16));
+                Disposed += (s, e) => { DisposeMenuItems(_directMenu); _directMenu.Dispose(); };
+            }
+            // the last list's items (shown and closed by now)
+            DisposeMenuItems(_directMenu);
+            var head = new ToolStripMenuItem(L.T("最近被断网保护拦截", "Recently stopped by protection")) { Enabled = false };
+            _directMenu.Items.Add(head);
+            MenuRenderer.Item(head);
+            foreach (Tuple<BlockedApp, string> o in offers)
+            {
+                string exe = o.Item1.App, logged = o.Item1.Path, path = o.Item2;
+                var it = new ToolStripMenuItem(path != null ? Path.GetFileName(path) : exe)
+                {
+                    Image = AppIcon(path, Ui.Px(16)),
+                    ShortcutKeyDisplayString = L.T(o.Item1.Count + " 次", o.Item1.Count + (o.Item1.Count == 1 ? " time" : " times")),
+                    ToolTipText = path,
+                };
+                it.Click += (s, e) => AddBlockedApp(exe, logged);
+                _directMenu.Items.Add(it);
+                MenuRenderer.Item(it);
+            }
+            _directMenu.Items.Add(new ToolStripSeparator());
+            var browse = new ToolStripMenuItem(L.T("浏览…", "Browse…")) { Image = Theme.GlyphBitmap(Theme.GlyphFolder, Theme.Muted, Ui.Px(16)) };
+            browse.Click += (s, e) => AddDirectApp();
+            _directMenu.Items.Add(browse);
+            MenuRenderer.Item(browse);
+            _directMenu.Show(_directAdd, new Point(0, _directAdd.Height));
+        }
+
+        static void DisposeMenuItems(ContextMenuStrip menu)
+        {
+            foreach (ToolStripItem old in menu.Items.Cast<ToolStripItem>().ToArray())
+            {
+                if (old.Image != null) old.Image.Dispose();
+                old.Dispose();
+            }
+            menu.Items.Clear();
+        }
+
+        /// <summary>The program's icon at <paramref name="size"/> pixels; a plain one when its file is not known.</summary>
+        static Bitmap AppIcon(string path, int size)
+        {
+            if (path != null && File.Exists(path))
+            {
+                try
+                {
+                    using (Icon ic = Icon.ExtractAssociatedIcon(path))
+                        if (ic != null)
+                            using (Bitmap b = ic.ToBitmap()) return new Bitmap(b, size, size);
+                }
+                catch { }
+            }
+            return Theme.GlyphBitmap(Theme.GlyphOpen, Theme.Muted, size);
+        }
+
+        /// <summary>
+        /// 设为直连 on a program the filters stopped: the file found for it (the path the watchdog
+        /// logged, or a running copy), else the one picked, then as 添加程序.
+        /// </summary>
+        void AddBlockedApp(string exe, string logged)
+        {
+            if (_app == null || _l == null) return;
+            string path = DirectApps.Locate(exe, logged);
+            if (path == null || !File.Exists(path))
+            {
+                using (var d = new OpenFileDialog
+                {
+                    Title = L.T("选择「", "Where is \"") + exe + L.T("」所在的位置", "\"?"), Filter = L.T("程序 (*.exe)|*.exe", "Programs (*.exe)|*.exe"),
+                    FileName = exe, CheckFileExists = true, DereferenceLinks = true,
+                })
+                {
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    path = Path.GetFullPath(d.FileName);
+                }
+            }
+            AddDirectPath(path);
+        }
+
         void AddDirectApp()
         {
             if (_app == null || _l == null) return;
@@ -587,6 +702,13 @@ namespace ExitLock
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 path = Path.GetFullPath(d.FileName);
             }
+            AddDirectPath(path);
+        }
+
+        /// <summary>Puts this file on the direct list, once it may go direct and the user agrees.</summary>
+        void AddDirectPath(string path)
+        {
+            if (_app == null || _l == null) return;
             string why = DirectApps.Refuse(path);
             if (why != null)
             {

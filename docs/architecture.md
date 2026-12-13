@@ -213,7 +213,7 @@ WFP 的事务让开和关都是原子的，不存在旧方案那种“顺序错�
 3. 按这台电脑重新生成计划（Clash Verge 换了安装位置、内核换了路径、TUN 地址变了都会反映进来），和已装的规则逐条比较；有缺失、被禁用或不一致的，在一个事务里整体重写，并在 `watchdog.log` 记一行 `WFP filters repaired`。
 4. Clash Verge 服务（`clash_verge_service`）停止了：第一次看到时记下时间（`service-stopped.txt`），停满 90 秒仍未恢复就 `Start-Service`。启动方式为「禁用」、为「手动」且 Clash Verge 没开、正在运行 Clash Verge 的安装程序或服务安装/卸载程序、或破坏性验收 10 留下了 `service-test.txt`（10 分钟内）时不动它。判断写在 `Get-ServiceStep` 里，`app\test.ps1` 逐项测试。
 5. 两个计划任务互相检查，被删就重建。
-6. 拦截记录（最后一步，单独 try/catch，失败只记日志、不影响前面各步）：从 WFP 的网络事件中读取上次运行之后、由 ExitLock 自己的 block 过滤规则造成的丢弃（classify drop，按过滤规则的运行时 ID 匹配，Windows 防火墙和其他过滤规则的丢弃不计），按程序汇总后追加到 `blocked.log`（UTC 时间、程序、次数、一个目标地址、最后一次的时间，由 `Format-Blocked` 生成，`app\test.ps1` 测试它与「记录」页的读取是否一致）；读到的位置记在 `blocked-since.txt`。引擎的网络事件收集若被关闭，就将其开启并写 `netevents-on.txt`，`restore.ps1` 据此再关闭。两个任务用命名互斥锁 `Global\ExitLockBlockedLog` 避免重复写入。
+6. 拦截记录（最后一步，单独 try/catch，失败只记日志、不影响前面各步）：从 WFP 的网络事件中读取上次运行之后、由 ExitLock 自己的 block 过滤规则造成的丢弃（classify drop，按过滤规则的运行时 ID 匹配，Windows 防火墙和其他过滤规则的丢弃不计），按程序汇总后追加到 `blocked.log`（UTC 时间、程序、次数、一个目标地址、最后一次的时间、程序的设备路径，由 `Format-Blocked` 生成，`app\test.ps1` 测试它与「记录」页的读取是否一致）；读到的位置记在 `blocked-since.txt`。引擎的网络事件收集若被关闭，就将其开启并写 `netevents-on.txt`，`restore.ps1` 据此再关闭。两个任务用命名互斥锁 `Global\ExitLockBlockedLog` 避免重复写入。
 
 这些脚本复制在 `C:\Program Files\ExitLock\`，更新 ExitLock 不会替换它们。托盘程序比较 `watchdog.ps1`、`wfp.cs`、`off.ps1`、`acceptance.ps1`、`restore.ps1` 与程序文件夹里的版本，不一致时在概览提供「更新自愈任务」：以管理员身份运行 `pause.ps1 -Helpers`，复制这五个文件并运行一次自愈。
 
@@ -282,7 +282,7 @@ deploy.ps1（管理员）
 
 - **局域网放行**：同一局域网里如果有别的设备做代理/网关，程序仍可经它出去。这是为了打印机、NAS 等可用而做的取舍。
 - **浏览器 WebRTC**：Chrome、Edge 用机器策略（只发经代理的 UDP），Firefox 没有对应的企业策略，改为在 `user.js` 里设 `media.peerconnection.ice.relay_only`（只经 TURN 中继）。代价是在 Firefox 里，没有配置 TURN 服务器的网页通话可能连不上。设置在部署（或关闭再开启保护）时写入；之后新建的 Firefox 配置文件、其他 Windows 用户的 Firefox，以及其他 Chromium 内核浏览器（如 360、QQ 浏览器）没有这项设置：它们绑定物理网卡的 UDP 仍被断网保护拦掉，去海外 STUN 的 UDP 被规则 ⑧ 拒绝，但网页如果指定国内 STUN 服务器，就能拿到真实 IP。
-- **直连程序**按程序路径放行，绕过代理、使用真实 IP，这正是它的用途；放行后该程序的全部流量都不受断网保护限制。Windows 目录下的程序（svchost、powershell 等会替其他程序联网）、Clash Verge 和 ExitLock 自己的程序不能加入。程序换了安装位置需要重新添加；通过其他进程联网的程序，那些进程也要分别添加。
+- **直连程序**按程序路径放行，绕过代理、使用真实 IP，这正是它的用途；放行后该程序的全部流量都不受断网保护限制。Windows 目录下的程序（svchost、powershell 等会替其他程序联网）、WebView2 网页组件（msedgewebview2.exe，同理）、Clash Verge 和 ExitLock 自己的程序不能加入。程序换了安装位置需要重新添加；通过其他进程联网的程序，那些进程也要分别添加。
 - **UDP 应用**（ToDesk、Steam、部分游戏）：程序经 TUN 去海外的 UDP 被规则 ⑧ 拒绝（住宅不支持 UDP），程序自己直连的 UDP 被断网保护拦。把程序设为直连程序（或关掉断网保护）只恢复后者：它自己绑定物理网卡发出的连接可以通过，经 TUN 的海外 UDP 仍然不通。
 - **管理员级恶意程序**不在防护范围内：拿到管理员权限的程序可以删掉过滤规则。放行内核是按程序路径匹配的，可选的 `harden_paths.ps1` 会收紧 Clash Verge 目录权限，防止普通进程替换被放行的 exe。
 - 原需求里的 `isp.ac` DNS 泄漏 API 已失效（NXDOMAIN），验收 5 改用内核日志证据；端到端的 DNS 泄漏测试由托盘程序做，见 [`acceptance.md`](acceptance.md)。

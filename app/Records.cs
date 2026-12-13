@@ -482,7 +482,7 @@ namespace ExitLock
                 if (!DateTime.TryParse(f[0], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out a) ||
                     !DateTime.TryParse(f[4], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out b) ||
                     !int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out n) || n <= 0) continue;
-                list.Add(new BlockedLine { From = a.ToLocalTime(), To = b.ToLocalTime(), App = f[1].Trim(), Count = n, Sample = f[3].Trim() });
+                list.Add(new BlockedLine { From = a.ToLocalTime(), To = b.ToLocalTime(), App = f[1].Trim(), Count = n, Sample = f[3].Trim(), Path = f.Length > 5 ? f[5].Trim() : "" });
             }
             return list.OrderBy(x => x.From).ToList();
         }
@@ -546,6 +546,7 @@ namespace ExitLock
                     Count = g.Sum(x => x.Count),
                     Last = g.Max(x => x.To),
                     Sample = g.OrderByDescending(x => x.To).First().Sample,
+                    Path = g.OrderByDescending(x => x.To).Select(x => x.Path).FirstOrDefault(x => x.Length > 0) ?? "",
                     Days = g.Select(x => x.From.Date).Distinct().Count(),
                 })
                 .OrderByDescending(x => x.Count).ToList();
@@ -557,6 +558,7 @@ namespace ExitLock
     {
         public DateTime From, To; // local
         public string App = "", Sample = "";
+        public string Path = "";  // the program as WFP gave it (a device path); "" in lines from older watchdogs
         public int Count;
     }
 
@@ -564,6 +566,7 @@ namespace ExitLock
     sealed class BlockedApp
     {
         public string App = "", Sample = "";
+        public string Path = "";  // the newest path logged for it, "" when none
         public int Count, Days;
         public DateTime Last;
     }

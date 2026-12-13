@@ -150,10 +150,18 @@ namespace ExitLock
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return L.T("找不到该文件。", "This file does not exist.");
             if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return L.T("只能选择程序文件（.exe）。", "Only program files (.exe) can be chosen.");
+            return Never(path);
+        }
+
+        /// <summary>Why this program may never go direct, whether or not the file is there (Windows' own, the core, ExitLock); null otherwise.</summary>
+        public static string Never(string path)
+        {
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
             if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase))
                 return L.T("Windows 自带的程序不能设为直连：svchost.exe、powershell.exe 等程序会代替许多其他程序联网，放行它们等同于关闭断网保护。", "Windows' own programs cannot go direct: programs like svchost.exe and powershell.exe connect on behalf of many others, so letting them through would turn protection off.");
             string name = Path.GetFileName(path).ToLowerInvariant();
+            if (name == "msedgewebview2.exe")
+                return L.T("msedgewebview2.exe 是 Windows 的网页组件，许多程序通过它联网，放行它等同于放行所有这些程序。", "msedgewebview2.exe is Windows' web view: many programs go online through it, so letting it through would let all of them through.");
             if (name == "exitlock.exe" || name.StartsWith("verge-mihomo") || name.StartsWith("clash-verge"))
                 return L.T("无需设置 Clash Verge 和 ExitLock 自身的程序，断网保护本身已放行代理内核。", "Clash Verge and ExitLock's own programs need no setting: protection always lets the proxy core through.");
             return null;
@@ -172,5 +180,102 @@ namespace ExitLock
             catch { }
             return Path.GetFileNameWithoutExtension(path);
         }
+
+        /// <summary>
+        /// The file of a program the filters stopped (记录's 拦截, by the name and the path the
+        /// watchdog logged): that path, else a running copy, else Windows' own program of that name;
+        /// null when none is found.
+        /// </summary>
+        public static string Locate(string exe, string logged)
+        {
+            string p = FromDevicePath(logged);
+            if (p != null && Exists(p)) return File.Exists(p) ? RealCase(p) : p;
+            if (string.IsNullOrEmpty(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || exe.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+            p = Running(exe);
+            if (p != null) return p;
+            foreach (string dir in new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) })
+            {
+                string w = Path.Combine(dir, exe);
+                if (File.Exists(w)) return w;
+            }
+            return null;
+        }
+
+        /// <summary>A WFP app id (\device\harddiskvolume3\program files\...) as a drive path; a drive path as it is; else null.</summary>
+        public static string FromDevicePath(string device)
+        {
+            if (string.IsNullOrEmpty(device)) return null;
+            if (device.Length > 3 && device[1] == ':' && device[2] == '\\') return device;
+            if (!device.StartsWith(@"\device\", StringComparison.OrdinalIgnoreCase)) return null;
+            var sb = new StringBuilder(1024);
+            foreach (string root in Environment.GetLogicalDrives())
+            {
+                string drive = root.Substring(0, 2);
+                sb.Length = 0;
+                if (QueryDosDevice(drive, sb, sb.Capacity) == 0) continue;
+                string target = sb.ToString();
+                if (target.Length > 0 && device.Length > target.Length + 1 && device[target.Length] == '\\' &&
+                    device.StartsWith(target, StringComparison.OrdinalIgnoreCase))
+                    return drive + device.Substring(target.Length);
+            }
+            return null;
+        }
+
+        /// <summary>The path as the disk spells it (WFP gives it in lower case).</summary>
+        static string RealCase(string path)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(path);
+                if (string.IsNullOrEmpty(root)) return path;
+                string cur = root.ToUpperInvariant();
+                foreach (string part in path.Substring(root.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] hit = Directory.GetFileSystemEntries(cur, part);
+                    cur = hit.Length == 1 && string.Equals(Path.GetFileName(hit[0]), part, StringComparison.OrdinalIgnoreCase) ? hit[0] : Path.Combine(cur, part);
+                }
+                return cur;
+            }
+            catch { return path; }
+        }
+
+        /// <summary>The file of a running program by this name, or null (also for one this user cannot see).</summary>
+        static string Running(string exe)
+        {
+            System.Diagnostics.Process[] ps;
+            try { ps = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)); }
+            catch { return null; }
+            string found = null;
+            foreach (System.Diagnostics.Process p in ps)
+            {
+                using (p)
+                {
+                    if (found != null) continue;
+                    IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, p.Id);
+                    if (h == IntPtr.Zero) continue;
+                    try
+                    {
+                        var sb = new StringBuilder(1024);
+                        int n = sb.Capacity;
+                        if (QueryFullProcessImageName(h, 0, sb, ref n) && string.Equals(Path.GetFileName(sb.ToString()), exe, StringComparison.OrdinalIgnoreCase))
+                            found = sb.ToString();
+                    }
+                    finally { CloseHandle(h); }
+                }
+            }
+            return found;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern uint QueryDosDevice(string deviceName, StringBuilder target, int max);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr h);
     }
 }

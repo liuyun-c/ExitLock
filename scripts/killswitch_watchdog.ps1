@@ -362,7 +362,8 @@ function Test-ConflictRestart {
 }
 # blocked.log lines for the drops of one run (oldest first): per program, tab-separated: the first
 # drop's UTC time, the program ('?' when WFP had none), how many, one address it wanted, the last
-# drop's UTC time.
+# drop's UTC time, and the last drop's program path as WFP gave it (a device path, '' when none),
+# so 记录 can let that very file go direct.
 function Format-Blocked([object[]]$Drops) {
     $f = 'yyyy-MM-dd"T"HH:mm:ss"Z"'
     $sorted = @($Drops | Sort-Object Time)
@@ -370,7 +371,8 @@ function Format-Blocked([object[]]$Drops) {
         $first = $g.Group[0]
         $last = $g.Group[$g.Count - 1]
         $first.Time.ToString($f, [Globalization.CultureInfo]::InvariantCulture) + "`t" + $g.Name + "`t" + $g.Count + "`t" +
-            $first.Remote + ':' + $first.Port + '/' + $first.Protocol + "`t" + $last.Time.ToString($f, [Globalization.CultureInfo]::InvariantCulture)
+            $first.Remote + ':' + $first.Port + '/' + $first.Protocol + "`t" + $last.Time.ToString($f, [Globalization.CultureInfo]::InvariantCulture) + "`t" +
+            ([string]$last.AppPath -replace '[\t\r\n]', '')
     }
 }
 function Read-UtcFile([string]$Path) {
@@ -645,7 +647,7 @@ try {
     }
     # 4. What the filters stopped, for the app's 记录 page: the connections ExitLock's own block
     #    filters dropped since the last run, one line per program (UTC time, program, count, one
-    #    address it wanted, the last time). Last and on its own: it never holds up the steps above,
+    #    address it wanted, the last time, its path). Last and on its own: it never holds up the steps above,
     #    and a failure here is only logged. The engine keeps drop events only while its net event
     #    collection is on; when it was off, turn it on and note that (restore turns it off again).
     $mtx = $null
