@@ -75,7 +75,7 @@ A regular proxy client aims to get you connected. ExitLock aims to never leak, k
 ## Quick start
 
 1. Download `ExitLock-v*.zip` from [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) and extract it to a fixed place such as `D:\ExitLock` (a folder whose name starts with ExitLock, not on the Desktop).
-2. Double-click `ExitLock.exe` and follow the setup wizard: choose the proxy core and the connection mode, paste your nodes, turn protection on. About 10 minutes.
+2. Double-click `ExitLock.exe` and follow the setup wizard. With the default built-in core it takes three steps: paste your nodes' share links or a subscription address (the connection mode follows from what you paste), install and turn protection on, done. About 3-5 minutes, with two administrator prompts.
 3. Once it is done, a green shield in the tray means protected. If you cannot get online, see [Emergency and rollback](#emergency-and-rollback) first; "ExitLock 恢复网络" (restore network) on the Desktop turns protection off at any time.
 
 The full steps are under [Installation](#installation).
@@ -115,7 +115,7 @@ The full steps are under [Installation](#installation).
 **Node management**
 
 - Add jump nodes by pasting share links (Hysteria2, VLESS + REALITY, Trojan, Shadowsocks, VMess, TUIC v5, AnyTLS); change the residential exit by pasting `host:port:user:password`.
-- Subscription import: paste a subscription address (`https://`) where jumps are added; ExitLock downloads it once (a Clash profile or a Base64 list of share links) and you tick the nodes to add. ExitLock remembers the address and the nodes picked: once a day the tray downloads the subscription through the proxy (Settings can switch this off) and tells you when a picked jump changed there (a new password or port, say) or was removed; Nodes checks it as well when it opens, lists the changes, and writes them only on Save and apply (after the core checked them). Nodes not ticked are never added by themselves; importing the same address again does not add nodes already on the list. The subscription addresses themselves go through the jump only, not the residential (rules ExitLock keeps in the profile, updated on save): downloading them uses no residential traffic and still works while the residential is down.
+- Subscription import: paste a subscription address (`https://`) where jumps are added, in the deploy wizard or in Nodes; ExitLock downloads it once (a Clash profile or a Base64 list of share links) and you tick the nodes to add. ExitLock remembers the address and the nodes picked: once a day the tray downloads the subscription through the proxy (Settings can switch this off) and tells you when a picked jump changed there (a new password or port, say) or was removed; Nodes checks it as well when it opens, lists the changes, and writes them only on Save and apply (after the core checked them). Nodes not ticked are never added by themselves; importing the same address again does not add nodes already on the list. The subscription addresses themselves go through the jump only, not the residential (rules ExitLock keeps in the profile, updated on save): downloading them uses no residential traffic and still works while the residential is down.
 - Several residential exits, latency tests for jumps and residentials, and switching between the three connection modes. Every change is validated with the Mihomo core before it is saved, without turning the kill switch off.
 - Automatic jump switching: with two or more jumps, the next one takes over when the jump in use fails; the residential exit, and so the IP sites see, stays the same (not available in the direct mode).
 - Save traffic (chained only): video and download sites (YouTube, Netflix, Steam and GitHub downloads and the like) go through the jump only, not the residential; they see the jump's IP, and the AI services and other sites are not affected.
@@ -185,7 +185,7 @@ The kill switch, DNS and routing rules are identical in all three modes; only th
 
 ## Proxy core
 
-Chosen in the first step of the deploy wizard: the built-in core by default, Clash Verge on a PC already deployed with it. Switch later in Settings → Proxy core. Switching between Clash Verge and the built-in core keeps the current nodes; coming from another client, enter the nodes again, or paste its subscription address in Nodes once deployed. Moving to the built-in core or another client, the wizard quits Clash Verge (its background core included), turns off its start at login and sets its service to start on demand (at boot the service starts Clash Verge's core by itself, which takes the TUN address and the proxy port); moving back restores both.
+Chosen in the first step of the deploy wizard: the built-in core by default, Clash Verge on a PC already deployed with it. Switch later in Settings → Proxy core. Switching between Clash Verge and the built-in core keeps the current nodes; coming from another client, enter the nodes again or paste its subscription address. Moving to the built-in core or another client, the wizard quits Clash Verge (its background core included), turns off its start at login and sets its service to start on demand (at boot the service starts Clash Verge's core by itself, which takes the TUN address and the proxy port); moving back restores both.
 
 | Core | Notes |
 |---|---|
@@ -197,19 +197,18 @@ Chosen in the first step of the deploy wizard: the built-in core by default, Cla
 
 1. Download `ExitLock-v*.zip` from [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) and extract it to a fixed location such as `D:\ExitLock`: a folder of its own, with a name that starts with ExitLock. Do not run it from the Desktop: some security software restricts programs there and the scripts they start. Deployment tightens this folder's permissions so that only administrators, SYSTEM and you can change it.
 2. Double-click `ExitLock.exe`. The exe is not code-signed; if SmartScreen warns, choose "More info → Run anyway".
-3. On first run the deploy wizard opens. Follow its pages; the whole process takes about 10 minutes:
+3. On first run the deploy wizard opens. Follow its pages; with the built-in core (the default) it takes about 3-5 minutes:
 
    | Step | What it does |
    |---|---|
    | Welcome | Picks the proxy core, checks the system, admin rights and other proxy clients |
-   | Connection mode | Chained, direct or residential only |
-   | Nodes | Paste the jump share links and the residential SOCKS5 |
-   | Write profile | Generates the routing profile, validates it with the Mihomo core and installs it in Clash Verge; "Install the core" with the built-in core, "Find the core" with another client |
-   | Service and TUN | Install the service and turn on TUN mode in Clash Verge; the wizard detects when everything is ready |
-   | Turn on protection | Backs up the current settings, sets the browsers' WebRTC handling, installs the kill switch and the self-healing tasks, runs the regular acceptance tests 1-9 |
+   | Paste links | Paste the jump share links (several at once if you like) or a subscription address (`https://`), and the residential SOCKS5. A subscription is downloaded and its nodes picked for you (notices such as traffic left or the expiry date are skipped); Pick nodes… changes the choice, and Nodes updates it later. The connection mode follows from what is filled in: jump and residential make a chain, a jump alone is direct, a residential alone is residential only (with a warning that SOCKS5 is not encrypted); Change the mode… picks it by hand |
+   | Install and protect | Generates the routing profile and validates it with the core, installs the built-in core, waits until the core and TUN are ready, then turns protection on by itself: backs up the current settings, sets the browsers' WebRTC handling, installs the kill switch and the self-healing tasks, runs the regular acceptance tests 1-9. The progress shows on the same page; two administrator prompts in all |
    | Done | Optionally runs the disruptive tests 1-3 |
 
-   If the wizard is closed midway, it continues from the same step next time.
+   With Clash Verge there are two more steps, about 10 minutes: Welcome → Connection mode → Nodes → Write profile (into Clash Verge) → Service and TUN (install the service and turn on TUN mode in Clash Verge; the wizard detects when everything is ready) → Turn on protection → Done. With another client: Welcome → Find the core → Service and TUN → Turn on protection → Done (the nodes stay in that client).
+
+   If the wizard is closed midway, it continues where it stopped next time; with the built-in core, the core and profile already installed are kept and it goes straight to turning protection on.
 
 <p align="center">
   <img src="docs/images/ui-wizard.en.png" alt="Deploy wizard" width="440">

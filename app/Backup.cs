@@ -26,7 +26,7 @@ namespace ExitLock
     /// 换机迁移: everything 管理节点 and the overview keep (the profile with the nodes, the direct
     /// programs, the confirmed exit IPs) in one file, encrypted
     /// with a password (PBKDF2-SHA256 → AES-256-CBC, then HMAC-SHA256 over it all). The setup wizard
-    /// of another PC takes it in at step 3 (节点信息) instead of the share links.
+    /// of another PC takes it in on its nodes page (节点信息 / 粘贴链接) instead of the share links.
     /// File: "CGBK", version 1, iterations (int32), salt (16), IV (16), ciphertext, HMAC (32).
     /// </summary>
     static class Backup
@@ -191,7 +191,7 @@ namespace ExitLock
                 }
                 catch (Exception e) { Dialog.Show(owner, L.T("写入失败：", "Writing failed: ") + e.Message, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return null; }
                 Dialog.Show(owner, L.T("已导出：", "Exported: ") + d.FileName + "\n" + Summary(c) + "\n\n" +
-                    L.T("在新电脑上运行部署向导，于第 3 步「节点信息」点击「从迁移文件导入」。此文件包含账号密码（已加密），请妥善保管。", "On the new PC, run the setup wizard and click Import a migration file at step 3 (Nodes). The file holds credentials (encrypted): keep it safe."),
+                    L.T("在新电脑上运行部署向导，在粘贴节点链接的一步点击「从迁移文件导入」。此文件包含账号密码（已加密），请妥善保管。", "On the new PC, run the setup wizard and click Import a migration file on the step where the node links are pasted. The file holds credentials (encrypted): keep it safe."),
                     L.T("ExitLock · 迁移文件已导出", "ExitLock · Migration file exported"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return d.FileName;
             }

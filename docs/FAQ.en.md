@@ -43,6 +43,8 @@ No. Setup offers three connection modes:
 - **Direct**: PC → jump → site. Sites see the jump's IP, usually a datacenter one.
 - **Residential only**: PC → residential SOCKS5 → site. This is the simplest, but SOCKS5 is not encrypted.
 
+With the built-in core the wizard picks the mode from what you paste: a jump and a residential make Chain, a jump alone Direct, a residential alone Residential only; Change the mode… picks it by hand.
+
 Without a residential proxy yet, set up with Direct. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
 
 ## I use Clash Verge or Mihomo Party. Can I keep it?

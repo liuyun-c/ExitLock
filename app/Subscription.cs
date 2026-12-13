@@ -349,22 +349,35 @@ namespace ExitLock
         /// <summary>For --preview-dialog subscription: made-up nodes, two of them ticked.</summary>
         internal static Form Preview()
         {
-            var nodes = new List<JumpNode>();
-            string[] names = { "香港 01", "香港 02 IPLC", "日本 东京 01", "新加坡 01", "美国 洛杉矶 01", "台湾 01", "韩国 首尔 01", "英国 伦敦 01", "德国 法兰克福 01", "美国 圣何塞 02", "日本 大阪 02", "香港 03 专线" };
-            string[] types = { "ss", "trojan", "vmess", "hysteria2", "vless", "ss" };
-            for (int i = 0; i < names.Length; i++)
-                nodes.Add(new JumpNode { Name = names[i], Protocol = types[i % types.Length], Host = "n" + (i + 1) + ".example.com", Port = 443 + i });
+            List<JumpNode> nodes = SampleNodes();
             var f = new SubscriptionPicker(nodes, L.T("订阅：", "Subscription: ") + "sub.example.com");
             f._list.SetItemChecked(0, true);
             f._list.SetItemChecked(2, true);
             return f;
         }
 
-        /// <summary>The nodes ticked, or null when cancelled.</summary>
-        public static List<JumpNode> Pick(IWin32Window owner, List<JumpNode> nodes, string source)
+        /// <summary>Made-up nodes of a subscription, for the previews (this picker's, and the setup wizard's).</summary>
+        internal static List<JumpNode> SampleNodes()
+        {
+            var nodes = new List<JumpNode>();
+            string[] names = { "香港 01", "香港 02 IPLC", "日本 东京 01", "新加坡 01", "美国 洛杉矶 01", "台湾 01", "韩国 首尔 01", "英国 伦敦 01", "德国 法兰克福 01", "美国 圣何塞 02", "日本 大阪 02", "香港 03 专线" };
+            string[] types = { "ss", "trojan", "vmess", "hysteria2", "vless", "ss" };
+            for (int i = 0; i < names.Length; i++)
+                nodes.Add(new JumpNode { Name = names[i], Protocol = types[i % types.Length], Host = "n" + (i + 1) + ".example.com", Port = 443 + i });
+            return nodes;
+        }
+
+        /// <summary>
+        /// The nodes ticked, or null when cancelled. <paramref name="ticked"/>: the ones ticked when it opens
+        /// (the setup wizard's picks); none when null.
+        /// </summary>
+        public static List<JumpNode> Pick(IWin32Window owner, List<JumpNode> nodes, string source, ICollection<JumpNode> ticked = null)
         {
             using (var f = new SubscriptionPicker(nodes, source))
             {
+                if (ticked != null)
+                    for (int i = 0; i < nodes.Count; i++)
+                        if (ticked.Contains(nodes[i])) f._list.SetItemChecked(i, true);
                 if (f.ShowDialog(owner) != DialogResult.OK) return null;
                 return f._list.CheckedIndices.Cast<int>().Select(i => f._nodes[i]).ToList();
             }

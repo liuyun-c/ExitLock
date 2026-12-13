@@ -17,9 +17,12 @@ namespace ExitLock
     /// switch → done. Every system change goes through the repo's scripts via the runner
     /// window. Until protection is on, ExitLock opens it on every start; when an earlier
     /// run already wrote the profile, it picks up at 服务和 TUN instead of asking for the
-    /// nodes again.
+    /// nodes again. With the built-in core the steps are fewer (WizardForm.Express.cs): the
+    /// mode follows from what was pasted, and the install, its checks and protection run back
+    /// to back on one page. The jump box also takes a subscription address or several links
+    /// (WizardForm.Links.cs).
     /// </summary>
-    sealed class WizardForm : Form
+    sealed partial class WizardForm : Form
     {
         /// <summary>A: jump → residential; B: residential only; C: jump only, no residential yet.</summary>
         enum Mode { Chain, Direct, Jump }
@@ -40,7 +43,8 @@ namespace ExitLock
         };
 
         readonly TrayApp _app;
-        readonly Stepper _stepper;
+        readonly Stepper _stepper, _stepperX;   // the steps; _stepperX: the built-in core's fewer ones
+        readonly Label _sideNote;
         readonly Label _title, _subtitle;
         readonly Panel _host;
         readonly FlatButton _back, _next, _cancel;
@@ -56,7 +60,7 @@ namespace ExitLock
         CoreHost.Found _client;       // 其他客户端: the one running now
         string _builtinVersion;       // the built-in core's version, read once
         readonly string[] _stepNames = (string[])Steps.Clone();
-        JumpNode _j1, _j2;
+        JumpNode _j2;              // 跳板 2 (box 1's nodes: _jumps1, WizardForm.Links.cs)
         Residential _res;
         bool _installed, _deployed;
         string _pendingProfile;
@@ -81,7 +85,8 @@ namespace ExitLock
         // page 2
         TextBox _tbJ1, _tbJ2, _tbRes;
         StatusLine _lbJ1, _lbJ2, _lbRes;
-        Control _jumpBox, _resBox;
+        Section _jumpBox, _resBox;
+        Label _lblJ1;
         Section _importBox;
         static string ImportTitle { get { return L.T("从其他电脑迁移（可选）", "From another PC (optional)"); } }
         BackupContent _imported;   // 从迁移文件导入: its profile is written instead of one built from the boxes
@@ -143,7 +148,10 @@ namespace ExitLock
 
         /// <param name="variant">chain (default), direct, jump, resume (page 0 after an earlier run wrote the profile),
         /// others (v2rayN / sing-box still running: page 0's check, page 4's hint), stuck, rules (page 4: the rule sets failing)
-        /// or unloaded (page 4: Clash Verge runs without the profile written for it)</param>
+        /// or unloaded (page 4: Clash Verge runs without the profile written for it); the built-in core's fewer steps:
+        /// express (page 2: a jump and a residential, so chained), sub (page 2: a subscription address, its nodes picked),
+        /// resonly (page 2: only a residential, with the SOCKS5 warning), progress (page 3: installed, waiting for the
+        /// core) or failed (page 3: protection did not finish)</param>
         public static WizardForm Preview(int page, string variant = null)
         {
             var w = new WizardForm(null);
@@ -163,8 +171,18 @@ namespace ExitLock
             w._tbJ1.Text = "hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#HY2-Tokyo";
             w._tbJ2.Text = "vless://not-a-uuid@203.0.113.10:443?security=reality";
             w._tbRes.Text = "192.0.2.5:1080:user1:example";
-            if (variant == "direct") w.PickMode(Mode.Direct);
-            else if (variant == "jump") w.PickMode(Mode.Jump);
+            if (variant == "direct") { w._modeExplicit = true; w.PickMode(Mode.Direct); }
+            else if (variant == "jump") { w._modeExplicit = true; w.PickMode(Mode.Jump); }
+            else if (variant == "express" || variant == "sub" || variant == "resonly" || variant == "progress" || variant == "failed")
+            {
+                // the built-in core, recorded as the scripts would; no second jump (the sample one is wrong on purpose)
+                CoreHost.Override = CoreHost.SampleBuiltin();
+                w._fakeOthers = new List<string>();
+                w._tbJ2.Text = "";
+                if (variant == "sub") w._tbJ1.Text = "https://sub.example.com/api/v1/client/subscribe?token=example";
+                if (variant == "resonly") w._tbJ1.Text = "";
+                w.PickCore(Core.Builtin);
+            }
             else if (variant == "resume")
             {
                 w.PickMode(Mode.Chain);
@@ -200,6 +218,7 @@ namespace ExitLock
             else if (variant == "rules") w._fakeOthers = new List<string>(); // page 4: only the rule sets missing, retry failed
             else if (variant == "unloaded") w._fakeOthers = new List<string>(); // page 4: profiles.yaml unreadable, Clash Verge has no profile
             w.Go(Math.Max(0, Math.Min(page, Steps.Length - 1)));
+            if ((variant == "progress" || variant == "failed") && w._page == 3) w.PreviewPhases(variant == "failed");
             if (variant == "stuck" && w._page == 4)
             {
                 w._p4FailSince = DateTime.Now.AddMinutes(-2);
@@ -245,13 +264,16 @@ namespace ExitLock
             // left: the steps
             var side = new Panel { Dock = DockStyle.Left, Width = Ui.Px(200), BackColor = Theme.Rail };
             side.Controls.Add(new Label { Text = L.T("部署向导", "Setup wizard"), AutoSize = true, Font = Theme.H2, Location = new Point(Ui.Px(20), Ui.Px(22)) });
-            side.Controls.Add(new Label
+            _sideNote = new Label
             {
-                Text = L.T("约需 5-10 分钟，期间将弹出\n数次管理员确认（UAC）", "About 5-10 minutes; Windows\nasks for approval (UAC)\na few times"), AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small,
+                Text = SideNote(false), AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small,
                 Location = new Point(Ui.Px(20), Ui.Px(50)),
-            });
+            };
+            side.Controls.Add(_sideNote);
             _stepper = new Stepper(_stepNames) { Location = new Point(0, Ui.Px(100)), Size = new Size(Ui.Px(200), Ui.Px(46) * Steps.Length + Ui.Px(10)) };
+            _stepperX = new Stepper(ExpressSteps) { Location = new Point(0, Ui.Px(100)), Size = new Size(Ui.Px(200), Ui.Px(46) * ExpressSteps.Length + Ui.Px(10)), Visible = false };
             side.Controls.Add(_stepper);
+            side.Controls.Add(_stepperX);
             var line = new Panel { Dock = DockStyle.Left, Width = 1, BackColor = Theme.Border };
 
             // right: title, the page, buttons
@@ -383,7 +405,9 @@ namespace ExitLock
             _installed = what != null;
             if (what != null)
                 _p0Resume.Set(Mark.Info, (_core == Core.Builtin ? L.T("上次已安装内置内核（", "Last time the built-in core was installed (") : L.T("上次已将配置写入 Clash Verge（", "Last time the profile was written to Clash Verge (")) + what + L.T("）。\n", ").\n") +
-                                         L.T("下面的检查通过后点击「继续」，将从「服务和 TUN」继续，无需重新填写节点。", "Once the checks below pass, click Continue to go on from Service and TUN without entering the nodes again."));
+                                         (Express
+                                             ? L.T("下面的检查通过后点击「继续」，将直接开启保护，无需重新填写节点。", "Once the checks below pass, click Continue to go on to protection without entering the nodes again.")
+                                             : L.T("下面的检查通过后点击「继续」，将从「服务和 TUN」继续，无需重新填写节点。", "Once the checks below pass, click Continue to go on from Service and TUN without entering the nodes again.")));
             _p0Resume.Visible = _p0ResumeRow.Visible = what != null;
         }
 
@@ -392,7 +416,7 @@ namespace ExitLock
             int y = (bar.Height - _next.Height) / 2, pad = Ui.Px(24);
             _cancel.Location = new Point(Ui.Px(20), y);
             _next.Location = new Point(bar.Width - pad - _next.Width, y);
-            _back.Location = new Point(_next.Left - Ui.Px(10) - _back.Width, y);
+            _back.Location = new Point((_next.Visible ? _next.Left - Ui.Px(10) : bar.Width - pad) - _back.Width, y);
         }
 
         // ------------------------------------------------------------ helpers
@@ -521,22 +545,24 @@ namespace ExitLock
         void Go(int page)
         {
             if (page < 0 || page >= _pages.Count) return;
+            if (page != 3) _waitReady = false; // off the install page: no longer waiting to turn protection on by itself
             _pages[_page].Visible = false;
             _page = page;
             _pages[_page].Visible = true;
-            _title.Text = _page == 6 ? L.T("部署完成", "Setup is done") : _page == 0 ? (_resume != null ? L.T("欢迎回来", "Welcome back") : L.T("欢迎使用 ExitLock", "Welcome to ExitLock")) : _stepNames[_page];
+            _title.Text = _page == 6 ? L.T("部署完成", "Setup is done") : _page == 0 ? (_resume != null ? L.T("欢迎回来", "Welcome back") : L.T("欢迎使用 ExitLock", "Welcome to ExitLock")) : StepTitle(_page);
             string sub = _page == 0 && _resume != null ? Subtitles[0].Replace(L.T("「开始」", "Start"), L.T("「继续」", "Continue")) : Subtitle(_page);
-            _subtitle.Text = sub.Length > 0 ? L.T("第 ", "Step ") + (_page + 1) + L.T(" 步，共 ", " of ") + Steps.Length + L.T(" 步 · ", " · ") + sub : "";
-            _stepper.Current = _page == 6 && _deployed ? Steps.Length : _page;
-            if (_page == 2) { _jumpBox.Visible = UsesJumps && _imported == null; _resBox.Visible = UsesResidential && _imported == null; }
-            if (_page == 3) RenderSummary();
+            int num = Express ? ExpressStep(_page) + 1 : _page + 1, of = Express ? ExpressSteps.Length : Steps.Length;
+            _subtitle.Text = sub.Length > 0 ? L.T("第 ", "Step ") + num + L.T(" 步，共 ", " of ") + of + L.T(" 步 · ", " · ") + sub : "";
+            ShowSteps();
+            if (_page == 2) { ShowNodeBoxes(); RenderModeLine(); }
+            if (_page == 3) { RenderSummary(); RenderPhases(); }
             if (_page == 6) { _p6Jump.Visible = _mode == Mode.Jump && _core != Core.Client; _p6More.Visible = _core != Core.Client; }
             if (_page == 4)
             {
                 RenderTunTexts();
                 if (_core == Core.Verge) EnsureVergeOpen();
             }
-            if (_page == 0 || _page == 4) { _poll.Start(); Poll(); }
+            if (_page == 0 || _page == 4 || (_page == 3 && _waitReady)) { _poll.Start(); Poll(); }
             else _poll.Stop();
             UpdateButtons();
         }
@@ -550,17 +576,16 @@ namespace ExitLock
             switch (_page)
             {
                 case 0: can = _p0Ok; break;
-                case 2:
-                    can = _imported != null ||
-                          ((!UsesResidential || _res != null) &&
-                           (!UsesJumps || (_j1 != null && (_tbJ2.Text.Trim().Length == 0 || _j2 != null))));
-                    break;
+                case 2: can = NodesReady(); break;
                 case 3: can = _installed; break;
                 case 4: can = _p4Ok; break;
                 case 5: can = _deployed; break;
                 default: can = true; break;
             }
             _next.Enabled = !_busy && (can || _preview);
+            // the built-in core's install page goes on by itself (its own button starts it)
+            _next.Visible = _preview || !(Express && _page == 3);
+            if (Express && _page == 3) Render3Button();
             if (_next.Parent != null) LayoutBar((Panel)_next.Parent);
         }
 
@@ -568,7 +593,7 @@ namespace ExitLock
         {
             // Picked up after 写入配置: the nodes the earlier run wrote are not in the boxes, so going
             // back from 服务和 TUN means pasting them again (closing the wizard keeps the resume).
-            if (_resume != null && _page == 4)
+            if (_resume != null && (Express ? _page == 3 : _page == 4))
             {
                 DialogResult r = Dialog.Show(this,
                     L.T("上次写入的节点不会自动填回。返回「节点信息」后，需要重新粘贴节点并再次写入配置。", "The nodes written last time are not filled back in. Back on Nodes, paste them again and write the profile once more."),
@@ -579,6 +604,8 @@ namespace ExitLock
                 Go(2);
                 return;
             }
+            // the built-in core: 连接方式 is opened from 节点信息 (更改), and goes back there
+            if (Express) { Go(_page == 1 ? 2 : _page == 2 ? 0 : _page - 1); return; }
             // 其他客户端: its nodes stay in it, so 连接方式 and 节点信息 are skipped.
             Go(_core == Core.Client && _page == 3 ? 0 : _page - 1);
         }
@@ -586,12 +613,20 @@ namespace ExitLock
         void Next()
         {
             if (_page == 6) { Close(); return; }
-            Go(_page == 0 && _resume != null ? 4 : _page == 0 && _core == Core.Client ? 3 : _page + 1);
+            // picked up after an earlier run: the built-in core's install page (protection next), else 服务和 TUN;
+            // the built-in core skips 连接方式 (the mode follows from what is pasted)
+            if (_page == 0 && _resume != null) Go(Express ? 3 : 4);
+            else if (_page == 0 && _core == Core.Client) Go(3);
+            else if (_page == 0 && Express) Go(2);
+            else Go(_page + 1);
         }
 
         /// <summary>The page's subtitle, for the core chosen.</summary>
         string Subtitle(int page)
         {
+            if (Express && page == 2) return L.T("粘贴跳板链接或订阅地址，有住宅时一并填写；连接方式将根据所填内容自动判断。", "Paste the jump link or subscription address, and the residential if you have one; the connection mode follows from what you fill in.");
+            if (Express && page == 3) return L.T("安装内置内核并开启断网保护，自动依次完成，期间将弹出两次管理员确认（UAC）。", "Install the built-in core and turn protection on, one after the other by itself; Windows asks for approval (UAC) twice.");
+            if (Express && page == 4) return L.T("内置内核的详细检查，全部通过后点击「下一步」开启保护。", "The built-in core's checks in detail; once all pass, click Next to turn protection on.");
             if (page == 3 && _core == Core.Builtin) return L.T("确认配置无误后，安装内置内核。", "Check the profile, then install the built-in core.");
             if (page == 3 && _core == Core.Client) return L.T("识别 ", "Find ") + ClientName + L.T(" 的内核，断网保护将只放行该内核联网。", "'s core; protection lets only that core online.");
             if (page == 4 && _core == Core.Builtin) return L.T("内置内核已启动，下面各项全部通过后即可继续。", "The built-in core is running; continue once all checks below pass.");
@@ -654,13 +689,16 @@ namespace ExitLock
             _rcClient.Checked = core == Core.Client;
             _stepNames[3] = core == Core.Builtin ? L.T("安装内核", "Install the core") : core == Core.Client ? L.T("识别内核", "Find the core") : Steps[3];
             _stepper.Invalidate();
+            _sideNote.Text = SideNote(Express);
+            ShowSteps();
+            AutoPickMode(); // the built-in core: the mode follows from the boxes
             if (Visible && _page == 0) RefreshPrepare();
         }
 
         void Poll()
         {
             if (_page == 0) RefreshPrepare();
-            else if (_page == 4) RefreshTun();
+            else if (_page == 4 || (_page == 3 && _waitReady)) RefreshTun();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -673,7 +711,7 @@ namespace ExitLock
                     ? (_core == Core.Client
                         ? L.T("已识别 ", "") + ClientName + L.T(" 的内核，但断网保护尚未开启，真实 IP 仍未受到保护。\n下次打开 ExitLock 时将回到此处继续。", "'s core is found, but protection is not on yet, so the real IP is not protected.\nNext time ExitLock opens, it comes back here.")
                         : _core == Core.Builtin
-                        ? L.T("内置内核已安装，但断网保护尚未开启，真实 IP 仍未受到保护。\n下次打开 ExitLock 时将回到此处，从「服务和 TUN」继续，无需重新填写节点。", "The built-in core is installed, but protection is not on yet, so the real IP is not protected.\nNext time ExitLock opens, it comes back here and goes on from Service and TUN without entering the nodes again.")
+                        ? L.T("内置内核已安装，但断网保护尚未开启，真实 IP 仍未受到保护。\n下次打开 ExitLock 时将回到此处继续开启保护，无需重新填写节点。", "The built-in core is installed, but protection is not on yet, so the real IP is not protected.\nNext time ExitLock opens, it comes back here to turn protection on, without entering the nodes again.")
                         : L.T("配置已写入 Clash Verge，但断网保护尚未开启，真实 IP 仍未受到保护。\n下次打开 ExitLock 时将回到此处，从「服务和 TUN」继续，无需重新填写节点。", "The profile is in Clash Verge, but protection is not on yet, so the real IP is not protected.\nNext time ExitLock opens, it comes back here and goes on from Service and TUN without entering the nodes again."))
                     : L.T("部署尚未完成，ExitLock 目前无法保护本机。\n下次打开 ExitLock 时将回到此处继续", "Setup is not finished, so ExitLock cannot protect this PC yet.\nNext time ExitLock opens, it comes back here") +
                       (typed ? L.T("（已填写的节点信息尚未写入配置，届时需要重新粘贴）", " (the node details entered are not in the profile yet and must be pasted again then)") : "") + L.T("。", ".");
@@ -689,6 +727,9 @@ namespace ExitLock
         {
             _poll.Stop();
             _poll.Dispose();
+            _subTimer.Stop();
+            _subTimer.Dispose();
+            _subGen++; // a download still running is dropped
             DeletePending();
             base.OnFormClosed(e);
         }
@@ -938,9 +979,10 @@ namespace ExitLock
             _rbJump = new ChoiceCard(L.T("B. 直连（不用住宅）", "B. Direct (no residential)"),
                 L.T("本机 → 跳板节点 → 网站\n只需跳板节点，无需住宅。网站看到的是跳板的 IP（通常为机房 IP，而非住宅 IP），重视 IP 类型的网站可能区别对待。断网保护同样有效；之后获得住宅时，在「管理节点」中添加即可改为链式代理，无需重新部署。", "PC → Jump node → Site\nNeeds only a jump node, no residential. Sites see the jump's IP (usually a datacenter IP, not a residential one), and sites that care about the IP type may treat you differently. Protection works the same; once you have a residential, add it in Nodes to switch to Chained without setting up again."), _cw)
             { Margin = Ui.Pad(0, 0, 0, 10) };
-            _rbChain.Click += (s, e) => PickMode(Mode.Chain);
-            _rbDirect.Click += (s, e) => PickMode(Mode.Direct);
-            _rbJump.Click += (s, e) => PickMode(Mode.Jump);
+            // picked here: the built-in core's automatic mode (from what is pasted) gives way to it
+            _rbChain.Click += (s, e) => { _modeExplicit = true; PickMode(Mode.Chain); };
+            _rbDirect.Click += (s, e) => { _modeExplicit = true; PickMode(Mode.Direct); };
+            _rbJump.Click += (s, e) => { _modeExplicit = true; PickMode(Mode.Jump); };
             p.Controls.Add(_rbChain);
             p.Controls.Add(_rbJump);
             p.Controls.Add(_rbDirect);
@@ -973,10 +1015,11 @@ namespace ExitLock
         Control BuildNodes()
         {
             FlowLayoutPanel p = Page();
-            Section jump = Card(L.T("跳板节点", "Jump nodes"), L.T("支持 hysteria2://、vless://（含 REALITY）、trojan://、ss://、vmess://、tuic://、anytls:// 分享链接", "Share links: hysteria2://, vless:// (REALITY too), trojan://, ss://, vmess://, tuic://, anytls://"));
-            jump.Add(Para(L.T("跳板 1（必填）", "Jump 1 (required)"), false, true, jump.ContentWidth));
-            _tbJ1 = Input(jump, L.T("粘贴分享链接", "Paste a share link"));
+            Section jump = Card(L.T("跳板节点", "Jump nodes"), L.T("支持 hysteria2://、vless://（含 REALITY）、trojan://、ss://、vmess://、tuic://、anytls:// 分享链接，也可粘贴机场的订阅地址（https://…），或一次粘贴多条链接（每行一条）", "Share links: hysteria2://, vless:// (REALITY too), trojan://, ss://, vmess://, tuic://, anytls://; a provider's subscription address (https://…), or several links at once (one per line), work too"));
+            jump.Add(_lblJ1 = Para(J1Label(false), false, true, jump.ContentWidth));
+            _tbJ1 = Input(jump, L.T("粘贴分享链接或订阅地址", "Paste a share link or subscription address"));
             _lbJ1 = Hint(jump);
+            jump.Add(BuildSubRow());
             jump.Add(Para(L.T("跳板 2（可选，留空则只使用一个）", "Jump 2 (optional; leave it empty to use one)"), false, true, jump.ContentWidth));
             _tbJ2 = Input(jump, L.T("可留空", "May stay empty"));
             _lbJ2 = Hint(jump);
@@ -988,6 +1031,7 @@ namespace ExitLock
             _lbRes = Hint(res);
             _resBox = res;
             p.Controls.Add(res);
+            p.Controls.Add(BuildModeLine()); // the built-in core: the mode that follows from the boxes
 
             Section import = _importBox = Card(ImportTitle,
                 L.T("如有在其他电脑上从 ExitLock「设置」导出的迁移文件，可直接导入，无需填写上方信息；直连程序也会一并恢复。", "With a migration file exported from ExitLock's Settings on another PC, import it instead of filling in the boxes above; its direct programs come along."));
@@ -1004,13 +1048,15 @@ namespace ExitLock
             p.Controls.Add(import);
 
             var privacy = new StatusLine(_cw) { AutoHide = false };
-            privacy.Set(Mark.Info, L.T("以上信息仅写入本机 Clash Verge 的配置文件，不会上传，也不会出现在诊断包中。", "These details go only into this PC's Clash Verge profile; they are never uploaded and never appear in diagnostics."));
+            privacy.Set(Mark.Info, L.T("以上信息仅保存在本机（代理配置文件，订阅地址另存于 ExitLock 的数据文件夹），不会上传，也不会出现在诊断包中。", "These details stay on this PC (in the proxy profile; a subscription address in ExitLock's data folder); they are never uploaded and never appear in diagnostics."));
             privacy.TextColor = Theme.Muted;
             p.Controls.Add(privacy);
 
-            _tbJ1.TextChanged += (s, e) => { _j1 = ParseJump(_tbJ1, _lbJ1, true); _installed = false; UpdateButtons(); };
-            _tbJ2.TextChanged += (s, e) => { _j2 = ParseJump(_tbJ2, _lbJ2, false); _installed = false; UpdateButtons(); };
-            _tbRes.TextChanged += (s, e) => { _res = ParseRes(); _installed = false; UpdateButtons(); };
+            _tbJ1.TextChanged += (s, e) => { OnJ1Changed(); _installed = false; AutoPickMode(); UpdateButtons(); };
+            _tbJ1.KeyDown += PasteLines; // several lines pasted: all of them, not only the first
+            _subTimer.Tick += (s, e) => { _subTimer.Stop(); FetchSubscription(); };
+            _tbJ2.TextChanged += (s, e) => { _j2 = ParseJump(_tbJ2, _lbJ2, false); _installed = false; AutoPickMode(); UpdateButtons(); };
+            _tbRes.TextChanged += (s, e) => { _res = ParseRes(); _installed = false; AutoPickMode(); UpdateButtons(); };
             return p;
         }
 
@@ -1087,6 +1133,7 @@ namespace ExitLock
             _btnImport.Text = carried ? L.T("从迁移文件导入…", "Import a migration file…") : L.T("重新选择…", "Pick another…");
             _btnImportClear.Visible = true;
             _jumpBox.Visible = _resBox.Visible = false;
+            RenderModeLine();
             UpdateButtons();
         }
 
@@ -1099,8 +1146,9 @@ namespace ExitLock
             _lbImport.Set(null, "");
             _btnImport.Text = L.T("从迁移文件导入…", "Import a migration file…");
             _btnImportClear.Visible = false;
-            _jumpBox.Visible = UsesJumps;
-            _resBox.Visible = UsesResidential;
+            AutoPickMode();
+            ShowNodeBoxes();
+            RenderModeLine();
             UpdateButtons();
         }
 
@@ -1140,9 +1188,17 @@ namespace ExitLock
             Section what = Card(L.T("将执行以下操作", "What happens next"));
             _p3What = Para(L.T("按模板生成配置 → 使用 Clash Verge 内核校验 → 退出 Clash Verge → 将配置设为当前配置，并开启 TUN 和开机自启。", "Build the profile from the template → check it with Clash Verge's core → quit Clash Verge → make it the current profile, with TUN and start at login on."), true, false, what.ContentWidth);
             what.Add(_p3What);
-            _p3Install = Btn(L.T("检查并写入", "Check and write"), (s, e) => Install(), ButtonKind.Primary, Theme.GlyphSave);
-            _p3Install.Margin = Ui.Pad(0, 4, 0, 4);
-            what.Add(_p3Install);
+            _p3Install = Btn(L.T("检查并写入", "Check and write"), (s, e) => Start3(), ButtonKind.Primary, Theme.GlyphSave);
+            _p3Install.Margin = Ui.Pad(0, 0, 8, 0);
+            // the built-in core, installed already: install it again instead of going on to protection
+            _p3Reinstall = Btn(L.T("重新安装", "Install again"), (s, e) => Install(), ButtonKind.Ghost, Theme.GlyphRefresh);
+            _p3Reinstall.Margin = Padding.Empty;
+            _p3Reinstall.Visible = false;
+            var installRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Ui.Pad(0, 4, 0, 4) };
+            installRow.Controls.Add(_p3Install);
+            installRow.Controls.Add(_p3Reinstall);
+            what.Add(installRow);
+            what.Add(BuildPhases(what.ContentWidth)); // the built-in core: install, ready, protection
             _p3Status = new StatusLine(what.ContentWidth) { Margin = Ui.Pad(0, 10, 0, 0) };
             _p3Help = HelpBox(what.ContentWidth);
             _p3Status.Set(null, "");
@@ -1159,7 +1215,8 @@ namespace ExitLock
             _p3What.Text = _core == Core.Builtin
                 ? L.T("按模板生成配置 → 使用内置内核校验 → ", "Build the profile from the template → check it with the built-in core → ") +
                   (verge ? L.T("退出 Clash Verge 并关闭其开机自启 → ", "quit Clash Verge and turn off its start at login → ") : "") +
-                  L.T("安装内置内核（开机自动运行的系统任务）→ 启动内核并开启虚拟网卡（TUN）。", "install the built-in core (a task that runs at startup) → start it with its virtual adapter (TUN).")
+                  L.T("安装内置内核（开机自动运行的系统任务）→ 启动内核并开启虚拟网卡（TUN）→ 等待内核就绪（外网测试、分流规则集）→ 开启断网保护（WFP 过滤规则：只放行虚拟网卡、内核、局域网和指定的直连程序，开机即生效）并运行普通验收 1-9。任一步骤失败都将自动回滚，网络保持可用。",
+                      "install the built-in core (a task that runs at startup) → start it with its virtual adapter (TUN) → wait until the core is ready (overseas test, rule sets) → turn protection on (WFP filters that let only the virtual adapter, the core, the LAN and your direct programs through, in effect from boot) and run acceptance 1-9. If any step fails, it rolls back by itself, and the network stays usable.")
                 : _core == Core.Client
                 ? L.T("识别 ", "Find ") + ClientName + L.T(" 正在运行的内核程序、代理端口和虚拟网卡。断网保护将只放行该内核联网；", "'s running core, proxy port and virtual adapter. Protection lets only that core online; ") + ClientName + L.T(" 的节点、订阅和设置保持不变。", "'s nodes, subscriptions and settings stay as they are.") +
                   (verge ? L.T("Clash Verge 将退出，并关闭其开机自启。", " Clash Verge is quit, and its start at login turned off.") : "")
@@ -1172,8 +1229,13 @@ namespace ExitLock
                 return;
             }
             var sb = new StringBuilder();
-            sb.AppendLine(L.T("连接方式：", "Connection: ") + (_mode == Mode.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)") :
-                                          _mode == Mode.Direct ? L.T("只用住宅（本机 → 住宅 → 网站）", "Residential only (PC → residential → site)") : L.T("直连（本机 → 跳板 → 网站，不用住宅）", "Direct (PC → jump → site, no residential)")));
+            if (_resume != null)
+            {
+                // picked up after an earlier run: the nodes are in the profile it wrote, not in the boxes
+                _p3Summary.Text = L.T("上次已安装：", "Installed last time: ") + _resume;
+                return;
+            }
+            sb.AppendLine(L.T("连接方式：", "Connection: ") + ModeText(_mode));
             if (_imported != null)
             {
                 ProfileEditor ed = _imported.Editor();
@@ -1185,8 +1247,11 @@ namespace ExitLock
             {
                 if (UsesJumps)
                 {
-                    if (_j1 != null) sb.AppendLine(L.T("跳板 1：", "Jump 1: ") + _j1.Summary);
-                    if (_j2 != null) sb.AppendLine(L.T("跳板 2：", "Jump 2: ") + _j2.Summary);
+                    if (SubInUse) sb.AppendLine(L.T("订阅：", "Subscription: ") + SubHost + L.T("（已选 ", " (") + _subPicked.Count + L.T(" 个节点，共 ", " of ") + _subAll.Count + L.T(" 个）", " nodes picked)"));
+                    List<JumpNode> jumps = JumpList();
+                    for (int i = 0; i < jumps.Count && i < 5; i++)
+                        sb.AppendLine(L.T("跳板 ", "Jump ") + (i + 1) + L.T("：", ": ") + jumps[i].Summary + (jumps[i].Name.Length > 0 ? " · " + jumps[i].Name : ""));
+                    if (jumps.Count > 5) sb.AppendLine(L.T("…另有 ", "…and ") + (jumps.Count - 5) + L.T(" 个跳板", " more jumps"));
                 }
                 if (UsesResidential && _res != null) sb.AppendLine(L.T("住宅：", "Residential: ") + _res.Summary);
             }
@@ -1216,6 +1281,7 @@ namespace ExitLock
                 return;
             }
             if (_core == Core.Client) { RegisterClient(); return; }
+            if (Express) PhasesStart();
             if (_core == Core.Verge && !CoreHost.Current.IsVerge)
             {
                 // Back from the built-in core or another client: that core is no longer the one let through, and
@@ -1241,14 +1307,15 @@ namespace ExitLock
             _p3Install.Enabled = false;
             Status3(L.T("正在生成配置…", "Building the profile…"), null);
             var jumps = new List<JumpNode>();
-            if (UsesJumps)
-            {
-                jumps.Add(_j1);
-                if (_j2 != null) jumps.Add(_j2);
-            }
+            if (UsesJumps) jumps.AddRange(JumpList());
             string yaml;
             try { yaml = _imported != null ? _imported.Profile : ProfileBuilder.Build(UsesJumps, jumps, UsesResidential ? _res : null); }
             catch (Exception e) { FailInstall(L.T("生成配置失败：", "Building the profile failed: ") + e.Message); return; }
+            // jumps from a subscription: remembered once installed (管理节点 refreshes them), and its address
+            // through the jump alone from the first profile on (the names are the profile's now: Build named them)
+            _subEntry = _imported == null && UsesJumps ? SubscriptionEntryNow() : null;
+            if (_subEntry != null) yaml = WizardLinks.WithSubscriptionRoutes(yaml, new[] { _subEntry.Host });
+            _builtYaml = yaml;
 
             DeletePending();
             _pendingProfile = Path.Combine(Paths.DataDir, "guard-pending.yaml");
@@ -1307,6 +1374,7 @@ namespace ExitLock
                 {
                     _installed = true;
                     if (_imported != null && !_carried) Backup.RestoreData(_imported);
+                    RememberSubscriptions();
                     Status3(note + L.T("已写入 Clash Verge，并设为当前配置。", "Written to Clash Verge and made the current profile."), true);
                     UpdateButtons();
                     Go(4);
@@ -1350,18 +1418,21 @@ namespace ExitLock
                 {
                     _installed = true;
                     if (_imported != null && !_carried) Backup.RestoreData(_imported);
+                    RememberSubscriptions();
                     Status3(note + L.T("内置内核已安装并启动。", "The built-in core is installed and running."), true);
                     UpdateButtons();
-                    Go(4);
+                    // the built-in core: its checks and protection follow on this page, without a click
+                    if (Express) StartReadyWait();
+                    else Go(4);
                 }
                 else FailInstall(note + (code == null
-                    ? L.T("未开始：管理员确认（UAC）中未选择「是」。请再次点击「检查并安装」。", "Not started: Yes was not chosen when Windows asked for approval (UAC). Click Check and install again.")
-                    : L.T("安装失败（退出码 ", "The install failed (exit code ") + code.Value + L.T("）。执行窗口中有具体的错误信息，修正后请再次点击「检查并安装」。", "). The run window has the details; fix it and click Check and install again.")), code != null);
+                    ? L.T("未开始：管理员确认（UAC）中未选择「是」。请再次点击「", "Not started: Yes was not chosen when Windows asked for approval (UAC). Click ") + InstallLabel + L.T("」。", " again.")
+                    : L.T("安装失败（退出码 ", "The install failed (exit code ") + code.Value + L.T("）。执行窗口中有具体的错误信息，修正后请再次点击「", "). The run window has the details; fix it and click ") + InstallLabel + L.T("」。", " again.")), code != null);
             });
             if (!started)
             {
                 clean();
-                FailInstall(L.T("无法开始安装：另一个操作仍在运行，请等待完成后再次点击「检查并安装」。", "Cannot start the install: another task is still running. Wait for it, then click Check and install again."), false);
+                FailInstall(L.T("无法开始安装：另一个操作仍在运行，请等待完成后再次点击「", "Cannot start the install: another task is still running. Wait for it, then click ") + InstallLabel + L.T("」。", " again."), false);
             }
         }
 
@@ -1397,6 +1468,7 @@ namespace ExitLock
         {
             _busy = false;
             _p3Install.Enabled = true;
+            if (Express) Phase(0, Mark.Fail, PhaseNames[0]);
             Status3(message, false);
             _p3Help.Visible = help;
             UpdateButtons();
@@ -1567,13 +1639,13 @@ namespace ExitLock
             if (_core == Core.Builtin)
                 fix = new[]
                 {
-                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，请返回上一步再次点击「检查并安装」。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, go back a step and click Check and install again."),
+                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, click Install again on the Install and protect step."),
                     L.T("内置内核尚未开启虚拟网卡，通常数秒内完成；如持续未连接，请导出诊断包。", "The built-in core has not brought up its virtual adapter yet; this usually takes seconds. If it stays so, export diagnostics."),
                     L.T("内置内核尚未启动完成，请稍候。", "The built-in core is still starting; please wait."),
-                    L.T("内置内核未使用写入的配置，请返回上一步再次点击「检查并安装」。", "The built-in core is not running the profile written for it; go back a step and click Check and install again."),
+                    L.T("内置内核未使用写入的配置，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running the profile written for it; click Install again on the Install and protect step."),
                     UsesJumps
-                        ? L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「节点信息」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Nodes, then install again.")
-                        : L.T("如住宅始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「连接方式」改用链式代理，或先使用直连（只经过跳板）。", "If the residential never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Connection and use Chained, or Direct (through the jump only) for now."),
+                        ? L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Paste links, then install again.")
+                        : L.T("如住宅始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「粘贴链接」填写跳板改用链式代理。", "If the residential never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Paste links and add a jump to use Chained."),
                     L.T("首次下载需要几十秒，请稍候。下载失败时，ExitLock 每 30 秒让内核重新下载一次，失败原因显示在上方。", "The first download takes some tens of seconds. If it fails, ExitLock has the core download them again every 30 seconds and shows the reason above."),
                 };
             else if (_core == Core.Client)
@@ -1590,6 +1662,7 @@ namespace ExitLock
                 };
             }
             bool told = false;
+            _tunFirstFail = null;
             for (int i = 0; i < ok.Length; i++)
             {
                 string name = _p4Names[i];
@@ -1603,6 +1676,7 @@ namespace ExitLock
                             : L.T("Clash Verge 未打开：刚写入的配置需在其打开后生效，请点击上方的「打开 Clash Verge」。", "Clash Verge is not open: the profile just written takes effect only once it starts. Click Open Clash Verge above."))
                         : fix[i]);
                     told = true;
+                    _tunFirstFail = name;
                 }
                 SetCheck(_p4Checks[i], ok[i], name);
             }
@@ -1618,6 +1692,7 @@ namespace ExitLock
             _p4Help.Visible = !r.All && (DateTime.Now - _p4FailSince.Value).TotalSeconds >= 45;
             _p4Ok = r.All;
             UpdateButtons();
+            if (_waitReady && _page == 3) ReadyChecked(r); // the built-in core's install page: protection next, once all pass
         }
 
         // ------------------------------------------------------------ 5. deploy
@@ -1649,12 +1724,14 @@ namespace ExitLock
             UpdateButtons();
             _p5Status.Set(Mark.Wait, L.T("正在部署，进度请查看执行窗口…", "Setting up; the run window shows the progress…"));
             _p5Help.Visible = false;
+            if (Express) { _p3Help.Visible = false; Phase(2, Mark.Wait, PhaseNames[2] + L.T("：正在进行，进度请查看执行窗口（约 30 秒）…", ": in progress, the run window shows it (about 30 seconds)…")); }
             bool started = Run(ScriptAction.On(_core == Core.Client ? "auto" : ModeArg, false, CoreArg), DeployDone);
             if (!started)
             {
                 _busy = false;
                 _p5Deploy.Enabled = true;
                 _p5Status.Set(Mark.Warn, L.T("无法开始：另一个操作仍在运行\n请等待其完成（见执行窗口）后，再次点击「开始部署」。", "Cannot start: another task is still running\nWait for it to finish (see the run window), then click Start setup again."));
+                if (Express) Phase(2, Mark.Warn, PhaseNames[2] + L.T("：无法开始，另一个操作仍在运行。请等待其完成（见执行窗口）后，点击「开启保护」。", ": cannot start, another task is still running. Wait for it (see the run window), then click Turn protection on."));
                 UpdateButtons();
             }
         }
@@ -1667,6 +1744,7 @@ namespace ExitLock
             {
                 _deployed = true;
                 _p5Status.Set(Mark.Ok, L.T("部署完成，普通验收 1-9 全部通过。", "Setup is done, and acceptance 1-9 passed."));
+                if (Express) Phase(2, Mark.Ok, PhaseNames[2]);
                 UpdateButtons();
                 Go(6);
                 OfferImportedDirectApps();
@@ -1677,6 +1755,15 @@ namespace ExitLock
             {
                 _p5Status.Set(Mark.Fail, L.T("部署未全部成功（退出码 ", "Setup did not fully succeed (exit code ") + code + L.T("）\n执行窗口中标红的即为未通过的项目。如仅个别验收项未通过，保护可能已开启，可在主界面确认；修正后请再次点击「开始部署」。", ")\nThe items in red in the run window failed. If only a few acceptance checks failed, protection may be on already; confirm it in the main window. After fixing, click Start setup again."));
                 _p5Help.Visible = true;
+            }
+            if (Express)
+            {
+                if (code == null) Phase(2, Mark.Warn, PhaseNames[2] + L.T("：未开始，管理员确认（UAC）中未选择「是」。请点击「开启保护」，弹出确认时选择「是」。", ": not started, Yes was not chosen when Windows asked for approval (UAC). Click Turn protection on and choose Yes when asked."));
+                else
+                {
+                    Phase(2, Mark.Fail, PhaseNames[2] + L.T("：未全部成功（退出码 ", ": did not fully succeed (exit code ") + code + L.T("）。执行窗口中标红的即为未通过的项目；如仅个别验收项未通过，保护可能已开启，可在主界面确认。修正后请点击「开启保护」重试。", "). The items in red in the run window failed; if only a few acceptance checks failed, protection may be on already, confirm it in the main window. After fixing, click Turn protection on to try again."));
+                    _p3Help.Visible = true;
+                }
             }
             UpdateButtons();
         }

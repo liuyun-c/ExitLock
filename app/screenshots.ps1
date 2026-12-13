@@ -52,14 +52,18 @@ Set-Content -LiteralPath $ops -Encoding UTF8 -Value @(
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-main' + $suffix))), 'good', '1140x1200')
 Invoke-Preview @('--preview-nodes', (Q $sampleYaml), (Q (Join-Path $OutDir ('ui-nodes' + $suffix))), (Q $ops))
-Invoke-Preview @('--preview-wizard', '2', (Q (Join-Path $OutDir ('ui-wizard' + $suffix))))
+# The wizard with the built-in core (the short path): links pasted, the connection mode picked from them;
+# a subscription address with its nodes picked; install and protect in one progress view.
+Invoke-Preview @('--preview-wizard', '2', (Q (Join-Path $OutDir ('ui-wizard' + $suffix))), 'express')
+Invoke-Preview @('--preview-wizard', '2', (Q (Join-Path $OutDir ('ui-wizard-sub' + $suffix))), 'sub')
+Invoke-Preview @('--preview-wizard', '3', (Q (Join-Path $OutDir ('ui-wizard-install' + $suffix))), 'progress')
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-accept' + $suffix))), 'good', '1140x760', 'accept')
 # Leak guards with the location on (Windows and Chrome) and its Turn off location button.
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-location' + $suffix))), 'location', '1140x1260')
 # Leak guards with Chrome's WebRTC policy missing and its Fix browser settings button.
 Invoke-Preview @('--preview-status', (Q (Join-Path $OutDir ('ui-browsers' + $suffix))), 'browsersmissing', '1140x1260')
 Remove-Item -LiteralPath $work -Recurse -Force
-foreach ($n in 'ui-main', 'ui-nodes', 'ui-wizard', 'ui-accept', 'ui-location', 'ui-browsers') {
+foreach ($n in 'ui-main', 'ui-nodes', 'ui-wizard', 'ui-wizard-sub', 'ui-wizard-install', 'ui-accept', 'ui-location', 'ui-browsers') {
     $f = Get-Item -LiteralPath (Join-Path $OutDir ($n + $suffix))
     Write-Host ($f.Name + '  ' + $f.Length)
 }

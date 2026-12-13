@@ -1515,13 +1515,13 @@ $kiOrder = $ki -match '(?s)if \(-not \$EgressChecked\) \{ \$egress = Start-Curl.
 if ($depOrder -and $kiOrder) { Write-Host 'PASS turning on checks the egress before any change, and in parallel after' } else { Write-Host "FAIL egress order deploy=$depOrder install=$kiOrder"; $fail++ }
 
 # 0.11/0.12: core-host.txt, the built-in core's config (checked by the core) and subscriptions (their
-# nodes added as jumps, the profile checked by the core).
+# nodes added as jumps, the profile checked by the core; the wizard's first profile from a subscription too).
 $coreOut = Join-Path $work 'core-selftest'
 New-Item -ItemType Directory -Force $coreOut | Out-Null
 $code = Invoke-Exe ('--core-selftest "' + (Join-Path $work 'chain-hy2-vless-reality.yaml') + '" "' + (Join-Path $app 'testdata') + '" "' + $coreOut + '"')
 $got = if (Test-Path -LiteralPath (Join-Path $coreOut 'result.txt')) { (Get-Content -LiteralPath (Join-Path $coreOut 'result.txt') -Raw -Encoding UTF8).Trim() } else { '(no output)' }
 if ($code -eq 0 -and $got -like 'PASS *') { Write-Host "PASS core-selftest ($got)" } else { Write-Host "FAIL core-selftest : $got"; $fail++ }
-foreach ($f in 'builtin.yaml', 'builtin-http.yaml', 'subscription-profile.yaml', 'subscription-synced.yaml') {
+foreach ($f in 'builtin.yaml', 'builtin-http.yaml', 'subscription-profile.yaml', 'subscription-synced.yaml', 'wizard-subscription.yaml') {
     $p = Join-Path $coreOut $f
     if (-not $core -or -not (Test-Path -LiteralPath $p)) { continue }
     $t = & $core -d $home2 -f $p -t 2>&1 | Out-String

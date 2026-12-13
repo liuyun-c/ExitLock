@@ -202,8 +202,8 @@ namespace ExitLock
                 }
             }
 
-            // ExitLock.exe --preview-wizard <page 0-6> [<out.png>] [chain|direct|jump|resume]: show the
-            // wizard without running anything; with a png path it renders one screenshot and exits.
+            // ExitLock.exe --preview-wizard <page 0-6> [<out.png>] [<variant>]: show the wizard without running
+            // anything; with a png path it renders one screenshot and exits (the variants: WizardForm.Preview).
             if (args.Length >= 2 && args[0] == "--preview-wizard")
             {
                 Application.EnableVisualStyles();
@@ -742,6 +742,20 @@ namespace ExitLock
             check(subAdded && !synced.SetSubscriptionRoutes(subHosts) && synced.ToText() == rulesText &&
                   Regex.Matches(rulesText, "(?m)^  - DOMAIN,sub\\.example\\.com,Jump " + Regex.Escape(ProfileEditor.SubscriptionMark) + "\\r?$").Count == 1 &&
                   synced.SubscriptionRoutes.SequenceEqual(subHosts) && !synced.Routes.Any(r => r.Host == "sub.example.com"), "subscription rules written once");
+            // 部署向导 with a subscription address: its nodes ticked by default, the first profile built from them with the
+            // subscription's host through the jump alone (wizard-subscription.yaml, for the core to check); none of those
+            // rules without a residential (everything goes through the jump then)
+            List<JumpNode> wizardNodes = WizardLinks.DefaultPicks(Subscription.Parse(subText, out unknown));
+            string wizardFirst = WizardLinks.WithSubscriptionRoutes(ProfileBuilder.Build(true, wizardNodes, LinkParser.ParseResidential("192.0.2.5:1080:user1:example")), new[] { "sub.example.com" });
+            File.WriteAllText(Path.Combine(outDir, "wizard-subscription.yaml"), wizardFirst, new UTF8Encoding(false));
+            var wizardEd = new ProfileEditor(null, new UTF8Encoding(false).GetBytes(wizardFirst));
+            check(wizardNodes.Count == 4 && wizardEd.Problem == null && wizardEd.Chain && wizardEd.Jumps.Count(j => j.IsProxy && !j.Dead) == 4 &&
+                  wizardEd.SubscriptionRoutes.SequenceEqual(new[] { "sub.example.com" }) && ProfileBuilder.IsGenerated(wizardFirst.Substring(0, wizardFirst.IndexOf('\n'))) &&
+                  Regex.Matches(wizardFirst, "(?m)^  - DOMAIN,sub\\.example\\.com,Jump " + Regex.Escape(ProfileEditor.SubscriptionMark) + "\\r?$").Count == 1,
+                  "wizard: the first profile from a subscription " + wizardNodes.Count + "/" + (wizardEd.Problem ?? "") + "/" + string.Join(",", wizardEd.SubscriptionRoutes));
+            string wizardJumpOnly = ProfileBuilder.Build(true, Subscription.Parse(subText, out unknown).Take(1).ToList(), null);
+            check(WizardLinks.WithSubscriptionRoutes(wizardJumpOnly, new[] { "sub.example.com" }) == wizardJumpOnly, "wizard: no subscription rules without a residential");
+
             // 切换内核: ExitLock's own profile carries over to the new core; another config never does
             BackupContent carried = WizardForm.Carried(new UTF8Encoding(false).GetString(ed.ToBytes()));
             check(carried != null && carried.Editor().Jumps.Count(j => j.IsProxy && !j.Dead) == before + 6, "carried over");
@@ -913,6 +927,7 @@ namespace ExitLock
             ExitChecks(check); // Program.ExitChecks.cs
             UpdateChecks(check); // Program.UpdateChecks.cs
             AcceptanceChecks(check); // Program.AcceptanceChecks.cs
+            WizardChecks(check); // Program.WizardChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 
