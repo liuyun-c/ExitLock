@@ -307,6 +307,19 @@ namespace ExitLock
                 // Other accounts can change the program folder (设置 → 程序文件夹权限, and the overview's advice).
                 case "folder": l.Folder = new FolderAcl.Result { Dir = @"D:\ExitLock", Writers = { @"NT AUTHORITY\Authenticated Users" } }; break;
                 case "folderok": l.Folder = new FolderAcl.Result { Dir = @"D:\ExitLock" }; break;
+                // Many direct programs: the overview's list scrolls so the columns still end together.
+                case "directmany":
+                    foreach (string app in new[] { @"D:\Games\GameHub\GameHub.exe", @"D:\Apps\UU\uu.exe", @"D:\Apps\UU\uu_ball.exe", @"C:\Program Files\Remote\RemoteServer.exe", @"C:\Program Files\Remote\Remote.exe", @"D:\Apps\WeChat\WeChat.exe" })
+                    {
+                        l.DirectApps.Add(app);
+                        DirectApps.PreviewNames[app] = Path.GetFileNameWithoutExtension(app);
+                    }
+                    break;
+                // A busy day: 记录's events scroll inside their card.
+                case "manyevents":
+                    for (int i = 1; i <= 14; i++)
+                        Records.PreviewExtra.Add(new RecordEvent { Time = DateTime.Now.AddMinutes(-3 * i), Mark = Mark.Ok, Text = L.T("设置直连程序", "Set direct programs"), LogPath = "run-direct.log", Kind = "run:direct" });
+                    break;
                 // A direct program an update moved (its old path is gone): 重新选择.
                 case "directgone": l.DirectApps[1] = @"D:\Steam-old\steam.exe"; break;
                 // v2rayN and its core still run after setup (it starts at login): the network comes and goes.

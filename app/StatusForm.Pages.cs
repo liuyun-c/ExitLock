@@ -172,7 +172,11 @@ namespace ExitLock
             // that day's events, newest first
             _recEventsCard = new Section(w, EventsTitle(_recDay));
             _recEvents = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
-            _recEventsCard.Add(_recEvents);
+            // a busy day scrolls inside the card instead of making the page long
+            _recEventsView = new ScrollPanel { Width = _recEventsCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
+            _recEventsView.Controls.Add(_recEvents);
+            _recEventsCard.Add(_recEventsView);
+            _recEventsScroll = false;
             col.Controls.Add(_recEventsCard);
             _recShown = null;
             FillEvents(true);
@@ -298,7 +302,23 @@ namespace ExitLock
             if (!force && key == _recShown) return;
             _recShown = key;
             _recEventsCard.Title = EventsTitle(_recDay);
-            int w = _recEventsCard.ContentWidth;
+            // At most about 8 events in view; more scroll, and the rows then leave room for the scroll bar.
+            int max = Ui.Px(380);
+            int content = BuildEvents(events, EventsWidth());
+            if ((content > max) != _recEventsScroll)
+            {
+                _recEventsScroll = content > max;
+                content = BuildEvents(events, EventsWidth());
+            }
+            _recEventsView.Height = Math.Min(content, max);
+            _recEventsView.AutoScrollPosition = Point.Empty;
+        }
+
+        int EventsWidth() { return _recEventsCard.ContentWidth - (_recEventsScroll ? SystemInformation.VerticalScrollBarWidth + Ui.Px(8) : 0); }
+
+        /// <summary>The events as rows <paramref name="w"/> wide; their height.</summary>
+        int BuildEvents(List<RecordEvent> events, int w)
+        {
             _recEvents.SuspendLayout();
             foreach (Control c in _recEvents.Controls.Cast<Control>().ToArray()) c.Dispose();
             _recEvents.Controls.Clear();
@@ -309,6 +329,7 @@ namespace ExitLock
             if (events.Count > most)
                 _recEvents.Controls.Add(Line(w, Mark.None, L.T("还有 " + (events.Count - most) + " 条更早的事件没有显示，完整内容见下面的原始日志。", (events.Count - most) + " earlier events are not shown; the raw logs below have them all.")));
             _recEvents.ResumeLayout(true);
+            return _recEvents.GetPreferredSize(Size.Empty).Height;
         }
 
         /// <summary>One event: its time, a mark and what happened (details in gray under it), and 日志 for a script run.</summary>

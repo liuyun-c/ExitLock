@@ -251,8 +251,13 @@ namespace ExitLock
                 L.T("列表中的程序不受断网保护限制，可绕过代理、使用真实 IP 联网。适用于 ToDesk、Steam 等被断网保护拦截后无法正常使用的程序。", "Programs on this list are not held by protection: they may bypass the proxy and use the real IP. For programs like ToDesk and Steam that do not work when protection blocks them."),
                 _directAdd) { Margin = Padding.Empty };
             _directList = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
-            _directCard.Add(_directList);
+            // Side by side, a long list scrolls inside the card, so that the two columns still end on
+            // the same line (Balance sets its height).
+            _directView = new ScrollPanel { Width = _directCard.ContentWidth, Height = Ui.Px(40), Margin = Padding.Empty };
+            _directView.Controls.Add(_directList);
+            _directCard.Add(_directView);
             _directShown = null;
+            _directScrolls = false;
 
             _sideBySide = wide;
             if (wide)
@@ -308,10 +313,21 @@ namespace ExitLock
 
         /// <summary>
         /// Side by side, the two columns under the scores end on the same line: the last card
-        /// of the shorter one grows (again whenever what they show changes).
+        /// of the shorter one grows, or, when the direct list makes the left one longer, that list
+        /// scrolls inside its card (again whenever what they show changes).
         /// </summary>
         void Balance()
         {
+            if (_directView == null || _directView.IsDisposed) return;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool scrolls = SizeDirectView();
+                if (scrolls == _directScrolls) break;
+                // the rows again, as wide as the room left of the scroll bar (or all of it)
+                _directScrolls = scrolls;
+                _directShown = null;
+                DrawDirect(_l);
+            }
             if (!_sideBySide || _exitCard == null) return;
             var free = new Size(_exitCard.Width, 0);
             _directCard.MinimumSize = free;
@@ -321,6 +337,26 @@ namespace ExitLock
             int right = _protCard.GetPreferredSize(Size.Empty).Height;
             if (left < right) _directCard.MinimumSize = new Size(free.Width, direct + right - left);
             else _protCard.MinimumSize = new Size(free.Width, left);
+        }
+
+        /// <summary>
+        /// The direct list's height in its card: all of it, unless (side by side) that makes the
+        /// left column longer than the right; then as much as ends them together, at least about
+        /// two rows. True when the list scrolls.
+        /// </summary>
+        bool SizeDirectView()
+        {
+            int content = _directList.GetPreferredSize(Size.Empty).Height;
+            _directView.Height = content;
+            if (!_sideBySide || _exitCard == null) return false;
+            _directCard.MinimumSize = new Size(_exitCard.Width, 0);
+            _protCard.MinimumSize = new Size(_exitCard.Width, 0);
+            int left = _exitCard.GetPreferredSize(Size.Empty).Height + _exitCard.Margin.Vertical + _directCard.GetPreferredSize(Size.Empty).Height;
+            int over = left - _protCard.GetPreferredSize(Size.Empty).Height;
+            if (over <= 0) return false;
+            int view = Math.Max(Math.Min(content, Ui.Px(140)), content - over);
+            _directView.Height = view;
+            return view < content;
         }
 
         /// <summary>The label column for rows: the widest label in its font, and some room after it.</summary>

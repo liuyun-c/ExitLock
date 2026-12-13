@@ -440,7 +440,8 @@ namespace ExitLock
         void DrawDirect(LocalState l)
         {
             _directAdd.Enabled = CanSetDirect(l);
-            FillDirectList(_directList, _directCard.ContentWidth, l, ref _directShown);
+            int w = _directCard.ContentWidth - (_directScrolls ? SystemInformation.VerticalScrollBarWidth + Ui.Px(8) : 0);
+            FillDirectList(_directList, w, l, ref _directShown);
         }
 
         /// <summary>The direct list can be changed now (set up, the scripts at hand, no change running).</summary>
@@ -459,7 +460,7 @@ namespace ExitLock
             bool busy = RunBusy("direct");
             bool can = deployed && Paths.ScriptsDir != null && !busy;
             bool quit = l != null && l.VergeQuit;
-            string key = string.Join("|", apps) + "#" + deployed + on + quit + filters + busy + (Paths.ScriptsDir != null) + (l == null);
+            string key = string.Join("|", apps) + "#" + deployed + on + quit + filters + busy + (Paths.ScriptsDir != null) + (l == null) + "#" + w;
             if (key == shown) return;
             shown = key;
 

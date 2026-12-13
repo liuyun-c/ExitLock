@@ -59,6 +59,8 @@ namespace ExitLock
         HistoryView _recHistory;
         Section _recEventsCard;
         FlowLayoutPanel _recEvents;
+        ScrollPanel _recEventsView;       // _recEvents, scrolling on a busy day
+        bool _recEventsScroll;            // it does now (the rows leave room for the scroll bar)
         DateTime _recDay = DateTime.Today;
         string _recShown;
         string _diagZip, _diagError;
@@ -90,6 +92,8 @@ namespace ExitLock
         string _rtcTipShown;      // the WebRTC row's tooltip as last set (it holds the per-browser lines)
         Section _exitCard, _protCard;     // side by side when wide: the two columns end on one line
         Section _directCard;              // 直连程序: under 各网站看到的出口
+        ScrollPanel _directView;          // its list, scrolling when it would make the left column the longer one
+        bool _directScrolls;              // it does now (the rows leave room for the scroll bar)
         FlowLayoutPanel _directList;
         FlatButton _directAdd;
         string _directShown;              // what _directList shows (rebuilt when it changes)
