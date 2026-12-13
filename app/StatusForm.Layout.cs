@@ -682,12 +682,17 @@ namespace ExitLock
             // the tray's state colors, as text on the dark card
             _headline.ForeColor = hc == Icons.Green ? Theme.GoodText : hc == Icons.Amber ? Theme.WarnText : hc == Icons.Red ? Theme.BadText :
                                   hc == Icons.Brand ? Theme.Info : Theme.Text;
-            _advice.Text = M(v.Advice);
+            // The after-update banner above offers the watchdog update in its 一键补齐: one button for it, not two.
+            AfterUpdateView au = _afterView;
+            bool bannerHelpers = au != null && (au.Busy || (au.Needs != null && au.Needs.Helpers));
+            string advice = v.Advice ?? "";
+            if (bannerHelpers && v.UpdateHelpers) advice = advice.Replace(Probe.HelpersAdvice, "").Trim('\n');
+            _advice.Text = M(advice);
             _heroShown.Clear();
             if (v.VergeClosed) { _heroShown.Add(_heroVerge); if (!v.UpdateHelpers) _heroShown.Add(_heroOff); } // (updating the watchdog is the way to go direct then)
             if (v.VergeQuit) _heroShown.Add(_heroVerge);
             if (v.IsGated) _heroShown.Add(_heroGate);
-            if (v.UpdateHelpers) _heroShown.Add(_heroHelpers);
+            if (v.UpdateHelpers && !bannerHelpers) _heroShown.Add(_heroHelpers);
             _heroVerge.Text = L.T("打开 ", "Open ") + CoreHost.Current.Name;
             foreach (FlatButton b in new[] { _heroVerge, _heroOff, _heroHelpers, _heroGate }) b.Visible = _heroShown.Contains(b);
             DrawRoute(_l, _x);

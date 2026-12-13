@@ -314,6 +314,12 @@ namespace ExitLock
 
     static class Probe
     {
+        /// <summary>The advice line of an old watchdog, under the overview's 更新自愈任务 button (left out while the after-update banner offers it).</summary>
+        internal static string HelpersAdvice
+        {
+            get { return L.T("\n自愈任务仍在使用旧版本的脚本（更新 ExitLock 不会替换这些脚本），请点击「更新自愈任务」，将弹出管理员确认。", "\nThe watchdog still runs the scripts of an older version (updating ExitLock does not replace them): click Update the watchdog; Windows asks for administrator approval."); }
+        }
+
         public const int WatchdogStaleMinutes = 5;
 
         /// <summary>
@@ -1455,7 +1461,7 @@ namespace ExitLock
             {
                 v.Severity = Severity.Info;
                 v.UpdateHelpers = true;
-                v.Advice += L.T("\n自愈任务仍在使用旧版本的脚本（更新 ExitLock 不会替换这些脚本），请点击「更新自愈任务」，将弹出管理员确认。", "\nThe watchdog still runs the scripts of an older version (updating ExitLock does not replace them): click Update the watchdog; Windows asks for administrator approval.");
+                v.Advice += HelpersAdvice;
             }
             string others = OthersAdvice(l, "");
             if (others != null)

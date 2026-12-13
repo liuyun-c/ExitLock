@@ -584,7 +584,7 @@ namespace ExitLock
             }
             _next.Enabled = !_busy && (can || _preview);
             // the built-in core's install page goes on by itself (its own button starts it)
-            _next.Visible = _preview || !(Express && _page == 3);
+            _next.Visible = !(Express && _page == 3); // the page has its own button (安装并开启保护), the preview too
             if (Express && _page == 3) Render3Button();
             if (_next.Parent != null) LayoutBar((Panel)_next.Parent);
         }
