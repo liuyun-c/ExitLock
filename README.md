@@ -382,6 +382,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 
 `release.ps1` 先检查：已安装并登录 GitHub CLI（`gh`，`sign-release.ps1` 也用它）、当前在 main 分支、没有未提交的修改、与 origin/main 是同一个提交、标签 `v<Version>` 在本地和 GitHub 上都不存在且没有同名 Release、版本号高于最新发布的版本、签名私钥存在、这个提交在 main 上的 CI 已通过（仍在运行时等它结束，失败则停止）。然后推送标签，每 20 秒查看一次标签的 CI（最长 40 分钟，`-TimeoutMinutes` 可改），等草稿 Release 和 zip 出现后运行 `app\sign-release.ps1 -Tag v<Version>` 签名并上传 .sig，确认签名已在 Release 上，列出版本、文件和大小、链接，确认后把草稿发布为最新版本。标签推送之后任何一步失败，脚本都会说明此时的状态（标签、CI、草稿、zip 和签名）并给出继续的命令：排除问题后（CI 失败时在 GitHub 上重新运行失败的任务）运行 `app\release.ps1 -Resume -Tag v<Version>`，从等待 CI 处继续；在询问时回答 N 也可以之后用同一命令发布。
 
+发布前想在自己电脑上确认更新的回滚（复制失败或新版本启动即退出时还原旧版本）是否正常，不必发新版本，也不会动到已安装的程序：见 [`docs/update-rollback-test.md`](docs/update-rollback-test.md)。
+
 ## 文档
 
 | 文档 | 内容 |
@@ -392,6 +394,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 | [`docs/acceptance.md`](docs/acceptance.md) | 普通验收、破坏性验收与 DNS 泄漏检测的判定方法 |
 | [`docs/emergency.md`](docs/emergency.md) | 断网急救 |
 | [`docs/FAQ.md`](docs/FAQ.md) | 常见问题 |
+| [`docs/update-rollback-test.md`](docs/update-rollback-test.md) | 在自己电脑上测试更新回滚（不动已安装的程序，不需要新发布） |
 
 ## 已知限制
 

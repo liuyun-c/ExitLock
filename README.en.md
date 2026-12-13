@@ -382,6 +382,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 
 `release.ps1` checks first: the GitHub CLI (`gh`, which `sign-release.ps1` uses too) is installed and signed in; you are on main with nothing uncommitted, at the same commit as origin/main; the tag `v<Version>` exists neither here nor on GitHub and no release has it; the version is newer than the latest release; the signing key is there; CI passed for this commit on main (it waits while CI runs and stops if it failed). It then pushes the tag, looks at the tag's CI run every 20 s (40 minutes at most; `-TimeoutMinutes` changes that), waits for the draft release with the zip, runs `app\sign-release.ps1 -Tag v<Version>` to sign it and upload the .sig, checks that the signature is on the release, shows the version, files, sizes and link, and once you confirm publishes the draft as the latest release. If a step fails after the tag is pushed, it says where things are (tag, CI run, draft, zip and signature) and how to go on: fix the cause (for a failed CI run, re-run its failed jobs on GitHub), then `app\release.ps1 -Resume -Tag v<Version>` continues from waiting for CI. Answering N at the question leaves a draft that the same command publishes later.
 
+To check the update's rollback (the old version put back when the copy fails or the new version quits right after starting) on your own PC before a release, without publishing anything and without touching the installed program, see [`docs/update-rollback-test.en.md`](docs/update-rollback-test.en.md).
+
 ## Documentation
 
 | Document | Contents |
@@ -392,6 +394,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 | [`docs/acceptance.md`](docs/acceptance.md) | How the regular and disruptive tests and the DNS leak check decide (Chinese) |
 | [`docs/emergency.en.md`](docs/emergency.en.md) | Emergency guide |
 | [`docs/FAQ.en.md`](docs/FAQ.en.md) | Frequently asked questions |
+| [`docs/update-rollback-test.en.md`](docs/update-rollback-test.en.md) | Testing the update rollback on your own PC (installed program untouched, no new release needed) |
 
 ## Known limitations
 
