@@ -98,6 +98,21 @@ namespace ExitLock
             _notice.Controls.Add(noticeRow);
             _main.Controls.Add(_notice);
 
+            // 更新后补齐: what an update left to finish by hand (TrayApp.CheckAfterUpdate), done with one click
+            // (TrayApp.RunAfterUpdate): one administrator prompt, then the profile. Hidden when nothing is left.
+            _after = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Ui.Pad(0, 0, 0, 8), Visible = false };
+            _afterText = new Callout(w) { Margin = Ui.Pad(0, 0, 0, 4) };
+            var afterRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = Padding.Empty };
+            _afterRun = new FlatButton(L.T("一键补齐", "Finish it all"), ButtonKind.Primary, Theme.GlyphRepair) { Margin = Ui.Pad(0, 0, 8, 0) };
+            _afterRun.Click += (s, e) => { if (_app != null) _app.RunAfterUpdate(this); };
+            _afterLater = new FlatButton(L.T("稍后", "Later"), ButtonKind.Ghost, Theme.GlyphCancel) { Margin = Padding.Empty };
+            _afterLater.Click += (s, e) => { if (_app != null) _app.DismissAfterUpdate(); };
+            afterRow.Controls.Add(_afterRun);
+            afterRow.Controls.Add(_afterLater);
+            _after.Controls.Add(_afterText);
+            _after.Controls.Add(afterRow);
+            _main.Controls.Add(_after);
+
             // the verdict, with 隐藏 IP / 立即检查 and when it was checked (laid out in LayoutHero once the text is known)
             _hero = new HeroCard { Width = w, Height = Ui.Px(100), Margin = new Padding(0, 0, 0, Gap) };
             _icon = new PictureBox { Size = Ui.Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
@@ -534,10 +549,59 @@ namespace ExitLock
 
         // ------------------------------------------------------------ state
 
-        public void Render(LocalState l, ExitState x, Verdict v, bool busy, bool restricted, string exitNotice = null)
+        public void Render(LocalState l, ExitState x, Verdict v, bool busy, bool restricted, string exitNotice = null, AfterUpdateView after = null)
         {
-            _l = l; _x = x; _v = v; _busy = busy; _restricted = restricted; _exitNotice = exitNotice;
+            _l = l; _x = x; _v = v; _busy = busy; _restricted = restricted; _exitNotice = exitNotice; _afterView = after;
             Draw();
+        }
+
+        /// <summary>
+        /// 更新后补齐: the items an update left, and what 一键补齐 does about them (one administrator prompt for
+        /// the watchdog and the browsers; the profile drops the network for a few seconds); while it runs, the
+        /// step under way; after it, the result until dismissed.
+        /// </summary>
+        void DrawAfterUpdate()
+        {
+            AfterUpdateView a = _afterView;
+            bool shown = a != null && a.Shown;
+            _after.Visible = shown;
+            if (!shown) return;
+            AfterUpdateNeeds n = a.Needs;
+            if (a.Busy)
+            {
+                _afterText.Set(Mark.Wait, L.T("正在补齐更新后的设置：", "Finishing the update's settings: ") + a.Status);
+                _afterRun.Visible = _afterLater.Visible = false;
+                return;
+            }
+            _afterRun.Visible = n != null;
+            _afterLater.Visible = true;
+            _afterLater.Text = n != null ? L.T("稍后", "Later") : L.T("知道了", "Got it");
+            _afterLater.Glyph = n != null ? Theme.GlyphCancel : Theme.GlyphCheck;
+            if (n == null)
+            {
+                _afterText.Set(a.ResultOk ? Mark.Ok : Mark.Warn, a.Result);
+                return;
+            }
+            string head = a.Updated != null
+                ? L.T("已更新到 " + a.Updated + "，还有 " + n.Count + " 项设置要补齐：", "Updated to " + a.Updated + ". " + n.Count + (n.Count == 1 ? " setting is" : " settings are") + " left to finish:")
+                : L.T("更新后还有 " + n.Count + " 项设置要补齐：", n.Count + (n.Count == 1 ? " setting is" : " settings are") + " left to finish after the update:");
+            string note = AfterNote(n);
+            _afterText.Set(a.Result != null ? Mark.Warn : Mark.Info,
+                (a.Result != null ? a.Result + "\n\n" : "") + head + "\n• " + string.Join("\n• ", n.Lines()) + "\n" + note);
+            _pageTips.SetToolTip(_afterRun, note);
+        }
+
+        /// <summary>What 一键补齐 will ask and drop: the administrator prompt, and the few seconds without network.</summary>
+        static string AfterNote(AfterUpdateNeeds n)
+        {
+            string s = n.NeedsAdmin
+                ? L.T("点击「一键补齐」，确认一次管理员权限（UAC）即可全部完成，断网保护不中断。", "Click Finish it all and approve one administrator prompt (UAC); protection stays on throughout.")
+                : L.T("点击「一键补齐」即可完成，无需管理员权限。", "Click Finish it all; no administrator approval is needed.");
+            if (n.ProfileStep)
+                s += CoreHost.Current.IsBuiltin
+                    ? L.T("应用新配置时内置内核会重建虚拟网卡，网络会中断几秒。", " Applying the new profile rebuilds the built-in core's virtual adapter: the network drops for a few seconds.")
+                    : CoreHost.For(L.T("应用新配置时 Clash Verge 会重启，网络会中断几秒。", " Applying the new profile restarts Clash Verge: the network drops for a few seconds."));
+            return s;
         }
 
         void Draw()
@@ -551,6 +615,7 @@ namespace ExitLock
             bool notice = !string.IsNullOrEmpty(_exitNotice); // (Visible reads false until the window is shown)
             _notice.Visible = notice;
             if (notice) _noticeText.Set(Mark.Warn, M(_exitNotice));
+            DrawAfterUpdate();
 
             _refresh.Enabled = !busy;
             _checked.Text = busy ? L.T("正在检查…", "Checking…") : x != null ? L.T("上次检查 ", "Last check ") + x.Time.ToString("HH:mm:ss") : "";

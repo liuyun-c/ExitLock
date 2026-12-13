@@ -928,6 +928,7 @@ namespace ExitLock
             UpdateChecks(check); // Program.UpdateChecks.cs
             AcceptanceChecks(check); // Program.AcceptanceChecks.cs
             WizardChecks(check); // Program.WizardChecks.cs
+            AfterUpdateChecks(check); // Program.AfterUpdateChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 

@@ -291,13 +291,14 @@ namespace ExitLock
             });
         }
 
-        sealed class Outcome
+        /// <summary>What <see cref="WaitLive"/> saw (also for 一键补齐, AfterUpdate.ApplyProfile).</summary>
+        internal sealed class Outcome
         {
             public bool Loaded, Egress;
             public string Detail = "";
         }
 
-        static Outcome WaitLive(DateTime since, List<string> needles, Dictionary<string, List<string>> expect)
+        internal static Outcome WaitLive(DateTime since, List<string> needles, Dictionary<string, List<string>> expect)
         {
             var o = new Outcome();
             var sw = Stopwatch.StartNew();

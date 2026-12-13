@@ -1808,6 +1808,57 @@ $bfOk = $bf -match "Join-Path \`$PSScriptRoot 'browsers\.ps1'" -and $bf -match '
     [IO.File]::ReadAllText((Join-Path $app 'Runner.cs')).Contains('RepoScript("browsers_fix.ps1")')
 if ($bfOk) { Write-Host 'PASS browsers_fix.ps1 uses Set-BrowserWebRtc' } else { Write-Host 'FAIL browsers_fix.ps1'; $fail++ }
 
+# Finish it all after an update (scripts\post_update.ps1): one elevated run of the two existing steps,
+# each in its own powershell.exe, the watchdog first, both run when one fails; the app starts it with only
+# the steps that are due and applies the profile itself afterwards (AfterUpdate.ApplyProfile, no admin).
+$puPath = Join-Path (Split-Path $app -Parent) 'scripts\post_update.ps1'
+$pu = [IO.File]::ReadAllText($puPath)
+$puRunner = [IO.File]::ReadAllText((Join-Path $app 'Runner.cs'))
+$puTray = [IO.File]::ReadAllText((Join-Path $app 'TrayApp.cs'))
+$puHelp = $pu.IndexOf("Invoke-Step -Name 'watchdog' -Script 'pause.ps1' -StepArgs @('-Helpers')")
+$puBrow = $pu.IndexOf("Invoke-Step -Name 'browsers' -Script 'browsers_fix.ps1' -StepArgs @('-AppData', `$AppData)")
+$puStatic = $pu.StartsWith('#Requires -RunAsAdministrator') -and $puHelp -gt 0 -and $puBrow -gt $puHelp -and
+    @([IO.File]::ReadAllBytes($puPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
+    $pu.Contains('& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @StepArgs 2>&1') -and
+    $puRunner.Contains('RepoScript("post_update.ps1")') -and $puRunner.Contains('(helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + "-AppData "') -and
+    $puTray.Contains('RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers,') -and $puTray.Contains('AfterUpdate.ApplyProfile(')
+# Run here (without its #Requires line) next to stand-ins for the two steps: their arguments, a step's
+# stderr, a failed first step that does not stop the second, and the exit codes.
+$puDir = Join-Path $work 'post-update'
+New-Item -ItemType Directory -Force -Path $puDir | Out-Null
+$puCopy = Join-Path $puDir 'post_update.ps1'
+Set-Content -LiteralPath $puCopy -Encoding ASCII -Value ($pu -replace '(?m)^#Requires -RunAsAdministrator\r?\n', '')
+Set-Content -LiteralPath (Join-Path $puDir 'pause.ps1') -Encoding ASCII -Value @'
+param([switch]$Helpers)
+Write-Host ('stub pause helpers=' + $Helpers)
+exit [int]$env:EXITLOCK_TEST_PAUSE_EXIT
+'@
+Set-Content -LiteralPath (Join-Path $puDir 'browsers_fix.ps1') -Encoding ASCII -Value @'
+param([string]$AppData = 'none', [string]$LogFile = '')
+Write-Host ('stub browsers appdata=[' + $AppData + ']')
+[Console]::Error.WriteLine('stub browsers: a line on stderr')
+exit 0
+'@
+function Invoke-PostUpdate([string[]]$PuArgs, [int]$PauseExit) {
+    $env:EXITLOCK_TEST_PAUSE_EXIT = [string]$PauseExit
+    $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $puCopy @PuArgs 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    $c = $LASTEXITCODE
+    Remove-Item Env:\EXITLOCK_TEST_PAUSE_EXIT -ErrorAction SilentlyContinue
+    return @{ Out = $o; Code = $c }
+}
+$puAll = Invoke-PostUpdate @('-Helpers', '-Browsers', '-AppData', 'C:\Users\A B\AppData\Roaming') 0
+$puFirstFails = Invoke-PostUpdate @('-Helpers', '-Browsers', '-AppData', 'C:\x') 1
+$puBrowsersOnly = Invoke-PostUpdate @('-Browsers', '-AppData', 'C:\x') 1
+$puNone = Invoke-PostUpdate @() 0
+$puRun = $puAll.Code -eq 0 -and $puAll.Out.Contains('stub pause helpers=True') -and $puAll.Out.Contains('stub browsers appdata=[C:\Users\A B\AppData\Roaming]') -and
+    $puAll.Out.Contains('stub browsers: a line on stderr') -and $puAll.Out.IndexOf('post-update: watchdog OK') -lt $puAll.Out.IndexOf('post-update: browsers OK') -and
+    $puAll.Out.Contains('post-update OK') -and
+    $puFirstFails.Code -eq 1 -and $puFirstFails.Out.Contains('FAIL: watchdog (exit code 1)') -and $puFirstFails.Out.Contains('post-update: browsers OK') -and
+    $puFirstFails.Out.Contains('FAIL: not done: watchdog') -and
+    $puBrowsersOnly.Code -eq 0 -and -not $puBrowsersOnly.Out.Contains('stub pause') -and $puNone.Code -eq 2
+if ($puStatic -and $puRun) { Write-Host 'PASS post_update.ps1 runs the watchdog update and the browser fix in one elevated run' }
+else { Write-Host ("FAIL post_update.ps1 : static=$puStatic run=$puRun all=" + $puAll.Code + ' firstFails=' + $puFirstFails.Code + ' browsersOnly=' + $puBrowsersOnly.Code + ' none=' + $puNone.Code); $fail++ }
+
 # QUIC off in Chrome and Edge (QuicAllowed=0, DWORD): set with the WebRTC policies, read back by the
 # fix, checked by acceptance test 12, recorded by the backup and put back (or removed) by restore.ps1.
 $qScr = Join-Path (Split-Path $app -Parent) 'scripts'

@@ -222,7 +222,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|vergeclosed|vergestrict|vergeold|vergequit|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|location|browsersmissing|quicmissing|builtin|builtindown|client|clientquit]
+        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|vergeclosed|vergestrict|vergeold|vergequit|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|location|browsersmissing|quicmissing|afterupdate|builtin|builtindown|client|clientquit]
         /// [WxH] [page] [arg]: the window at that client size in 96-DPI pixels (default 1140x800; narrower than 940
         /// shrinks the side bar to icons, and a narrow overview stacks in one column), showing page:
         /// overview (default), ipsuper|ippure|netcoffee (loads the real site; arg = milliseconds to wait,
@@ -370,6 +370,12 @@ namespace ExitLock
                 // Clash Verge was quit (or did not start at login) while protection is on: nothing gets online.
                 // After an update: the watchdog in the guard dir is still the old version's.
                 case "helpers": l.HelpersOutdated = true; break;
+                // The first start after an update: the watchdog's scripts, Chrome's and Edge's QUIC policy and the
+                // profile's subscription rules are left to finish (更新后补齐, 一键补齐 on the overview)
+                case "afterupdate":
+                    l.HelpersOutdated = true; l.ChromeQuic = l.EdgeQuic = null;
+                    l.PendingProfile = new System.Collections.Generic.List<string> { L.T("订阅地址只经过跳板，不经过住宅（sub.example.com）", "Subscription addresses go through the jump only, not the residential (sub.example.com)") };
+                    break;
                 case "vergeclosed":
                 case "vergestrict":
                 case "vergeold":
@@ -448,7 +454,10 @@ namespace ExitLock
             string notice = state == "ipchange"
                 ? "14:05 海外出口 IP 变了：203.0.113.12（US）→ 203.0.113.45（US）\n不是你切换的话，先别登录重要账号：可能是住宅服务商换了 IP，或者在 Clash Verge 里选了别的节点。"
                 : null;
-            f.Render(l, x, v, false, state == "restricted", notice);
+            AfterUpdateView after = state == "afterupdate"
+                ? new AfterUpdateView { Updated = "v0.14.1", Needs = AfterUpdate.Decide(l, true, true, CoreHost.Current.IsBuiltin) }
+                : null;
+            f.Render(l, x, v, false, state == "restricted", notice, after);
             Action open = () => { };
             switch (page ?? "")
             {

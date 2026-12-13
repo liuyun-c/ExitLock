@@ -36,6 +36,7 @@ namespace ExitLock
         readonly List<SubscriptionEntry> _subsPending = new List<SubscriptionEntry>();
         static DateTime _subsRefreshed = DateTime.MinValue;
         bool _subsRefreshing;
+        int _autoChanges;   // of the profile's pending changes, the ones Reload added itself (before any by hand)
 
         // The exit group as the running core sees it (which residential is in use), read in the background.
         string _liveNow;
@@ -633,30 +634,14 @@ namespace ExitLock
                 }
                 catch (Exception e) { SetHint(_hintMode, false, e.Message); }
             }
-            // A profile made before the templates had UDP rules: UDP to overseas sites (QUIC, WebRTC)
-            // leaves DIRECT with the real IP. Add the rules the same way (pending, listed in the
-            // status below, saved with 保存并生效).
-            if (_ed != null && _ed.Problem == null && _ed.UdpGuardMissing)
-            {
-                try { _ed.AddUdpGuard(); }
-                catch (Exception e) { App.Log("udp guard: " + e.Message); }
-            }
-            // A profile made before the templates had a sniffer block: add it the same way (pending).
-            if (_ed != null && _ed.Problem == null && _ed.SnifferMissing)
-            {
-                try { _ed.AddSniffer(); }
-                catch (Exception e) { App.Log("sniffer: " + e.Message); }
-            }
-            // AI 闸门 is on but a service's rules go straight to the exit group, or it has none yet: add
-            // the groups it switches (pending too; the services keep going through the same exit until it acts).
-            if (_ed != null && _ed.Problem == null && AiGate.Enabled && _ed.AiGateMissing)
-            {
-                try { _ed.AddAiGates(); }
-                catch (Exception e) { App.Log("ai gate groups: " + e.Message); }
-            }
+            // What a profile made by an earlier version lacks (the UDP rules, the sniffer, the AI gate's
+            // groups): added the same way, pending, listed in the status below, saved with 保存并生效.
+            // 一键补齐 (after an update) applies the same ones without this page.
+            if (_ed != null) AfterUpdate.AddPendingFixes(_ed);
             // A profile saved before the subscription rules (or with other subscriptions): their hosts
             // through the jump only (pending too, saved with 保存并生效).
             SyncSubscriptionRoutes();
+            _autoChanges = _ed != null ? _ed.Changes.Count : 0;
             SetHint(_hintJump, null, "");
             SetHint(_hintExit, null, "");
             SetHint(_hintRoute, null, "");
@@ -814,6 +799,21 @@ namespace ExitLock
         string ExitLabel(string name)
         {
             return IsJumpOnly(name) ? L.T("「直连」", "\"Direct\"") : L.T("住宅「", "residential \"") + name + L.T("」", "\"");
+        }
+
+        /// <summary>
+        /// Nothing here is the user's own: no change made by hand (only the ones the page added when it
+        /// read the profile), nothing picked, typed or under way. 一键补齐 may then write the profile and
+        /// drop this page (StatusForm.DropIdleNodes); it reads the new file when opened again.
+        /// </summary>
+        public bool Untouched
+        {
+            get
+            {
+                return !_busy && !_subsRefreshing && _testsRunning == 0 && !PendingSwitch && _subsPending.Count == 0 &&
+                       _addedJumps.Count == 0 && _addedExits.Count == 0 && (_ed == null || _ed.Changes.Count <= _autoChanges) &&
+                       _tbJump.Text.Length == 0 && _tbExit.Text.Length == 0 && _tbRoute.Text.Length == 0;
+            }
         }
 
         /// <summary>A jump or exit picked, waiting for 保存并生效.</summary>
