@@ -54,13 +54,21 @@ namespace ExitLock
             col.Controls.Add(blocked);
             _dpBlockedWidth = blocked.ContentWidth;
             _dpBlockedShown = null;
-            DrawDirectPage();
+            // Filled now, not through DrawDirectPage: coming from another page, the page is built
+            // before it is the current one (OpenDirectPage rebuilds it, then shows it).
+            FillDirectPageNow();
         }
 
         /// <summary>直连程序 follows new states and runs while it is shown.</summary>
         void DrawDirectPage()
         {
-            if (_directPage == null || _current != _directPage || _dpList == null || _dpList.IsDisposed) return;
+            if (_directPage == null || _current != _directPage) return;
+            FillDirectPageNow();
+        }
+
+        void FillDirectPageNow()
+        {
+            if (_dpList == null || _dpList.IsDisposed) return;
             _dpAdd.Enabled = _app != null && CanSetDirect(_l);
             FillDirectList(_dpList, _dpListWidth, _l, ref _dpListShown);
             FillStoppedPrograms();

@@ -406,8 +406,16 @@ namespace ExitLock
                 case "settings": open = () => { f.OpenSettings(); if (arg == "core") f.PreviewSettingsAt(L.T("代理内核", "Proxy core")); }; break;
                 case "accept": open = () => f.OpenAcceptancePage(); break;
                 case "records": open = () => f.OpenRecords(arg == "yesterday" ? DateTime.Today.AddDays(-1) : (DateTime?)null); break;
-                // again: built twice, as when the folder walk finishes (the first rows' pictures are disposed then)
-                case "direct": open = () => { f.OpenDirectPage(); if (arg == "again") f.OpenDirectPage(); }; break;
+                // again: built twice, as when the folder walk finishes (the first rows' pictures are disposed then);
+                // back: opened, left for the overview, opened again (it is rebuilt before it is the current page)
+                case "direct":
+                    open = () =>
+                    {
+                        f.OpenDirectPage();
+                        if (arg == "again") f.OpenDirectPage();
+                        if (arg == "back") { f.ShowOverview(); f.OpenDirectPage(); }
+                    };
+                    break;
                 case "conns": Conns.Preview = SampleConns(state, arg); open = () => { f.OpenConnections(); if (arg == "trace" || arg == "leak") f.PreviewTrace("claude.ai"); }; break;
                 case "end": open = f.PreviewScrollToEnd; break;
             }
