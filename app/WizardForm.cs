@@ -1660,17 +1660,27 @@ namespace ExitLock
                     "The first download takes some tens of seconds. If it fails, ExitLock has the core download them again every 30 seconds and shows the reason above; you can also update them on Clash Verge's Rules page."),
             };
             if (_core == Core.Builtin)
+            {
+                // 重新安装 is there only for nodes in the boxes: picked up after an earlier run, they are pasted again
+                string reinstall = _resume != null
+                    ? L.T("请点击「上一步」，重新粘贴节点后再次安装", "click Back, paste the nodes again and install once more")
+                    : _setupStage != null
+                    ? L.T("请点击「停止等待，修改链接」，然后在「安装并保护」一步点击「重新安装」", "click Stop waiting, change links, then Install again on the Install and protect step")
+                    : L.T("请在「安装并保护」一步点击「重新安装」", "click Install again on the Install and protect step");
                 fix = new[]
                 {
-                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, click Install again on the Install and protect step."),
+                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，" + reinstall + "。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, " + reinstall + "."),
                     L.T("内置内核尚未开启虚拟网卡，通常数秒内完成；如持续未连接，请导出诊断包。", "The built-in core has not brought up its virtual adapter yet; this usually takes seconds. If it stays so, export diagnostics."),
                     L.T("内置内核尚未启动完成，请稍候。", "The built-in core is still starting; please wait."),
-                    L.T("内置内核未使用写入的配置，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running the profile written for it; click Install again on the Install and protect step."),
+                    L.T("内置内核未使用写入的配置，" + reinstall + "。", "The built-in core is not running the profile written for it; " + reinstall + "."),
                     UsesJumps
-                        ? L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Paste links, then install again.")
+                        ? (_setupStage != null
+                            ? L.T("通常是节点信息有误：如需修改节点，点击「停止等待，修改链接」，再点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Stop waiting, change links, then Back to return to Paste links, and install again.")
+                            : L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Paste links, then install again."))
                         : L.T("如住宅始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「粘贴链接」填写跳板改用链式代理。", "If the residential never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Paste links and add a jump to use Chained."),
                     L.T("首次下载需要几十秒，请稍候。下载失败时，ExitLock 每 30 秒让内核重新下载一次，失败原因显示在上方。", "The first download takes some tens of seconds. If it fails, ExitLock has the core download them again every 30 seconds and shows the reason above."),
                 };
+            }
             else if (_core == Core.Client)
             {
                 string n = CoreHost.Current.Name;

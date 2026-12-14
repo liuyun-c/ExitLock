@@ -1697,6 +1697,17 @@ namespace ExitLock
             _form.OpenWizard();
         }
 
+        /// <summary>
+        /// For the setup wizard's one administrator run: its own page (<paramref name="runner"/> false) or the
+        /// run's page in front again, while the main window is open (it is not restored or activated).
+        /// </summary>
+        public void BringForward(bool runner)
+        {
+            if (_form == null || _form.IsDisposed || !_form.Visible) return;
+            if (!runner) _form.OpenWizard();
+            else if (_runner != null && !_runner.IsDisposed) _form.OpenRunner(_runner);
+        }
+
         public void ShowNodes()
         {
             ShowStatus();
