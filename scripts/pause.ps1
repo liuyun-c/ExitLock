@@ -118,10 +118,18 @@ $until = [datetime]::UtcNow.AddMinutes($Minutes)
 Log ('pause start: ' + $Minutes + ' min, until ' + $until.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss'))
 # 1. The end time first: a watchdog that starts from now on sees it and leaves the filters alone.
 [System.IO.File]::WriteAllText($pauseFile, $until.ToString('o'), (New-Object System.Text.UTF8Encoding($false)))
-# 2. One that is running already may be about to put filters back: stop it.
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match 'ExitLock\\watchdog\.ps1' } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# 2. One that is running already may be about to put filters back: stop it. Not halfway through
+#    starting ExitLock's own core again (it holds the core-start mutex then, at most about a minute):
+#    that is waited for, and the mutex kept while the runs are stopped, so none starts one meanwhile.
+$coreStart = $null
+if (Get-Command Enter-CoreStartMutex -ErrorAction SilentlyContinue) { $coreStart = Enter-CoreStartMutex 90000 }
+try {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'ExitLock\\watchdog\.ps1' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+} finally {
+    if ($coreStart) { try { $coreStart.ReleaseMutex() } catch { }; $coreStart.Dispose() }
+}
 # 3. Remove the filters (all or none, in one transaction).
 try {
     $n = [ExitLockWfp.Guard]::Remove()

@@ -742,11 +742,25 @@ namespace ExitLock
             string tip = "ExitLock · " + _verdict.Headline;
             _tray.Text = tip.Length > 63 ? tip.Substring(0, 62) + "…" : tip;
             if (!Notify()) NotifyOnce();
+            NotifyCoreCrash();
             CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
             CheckAfterUpdate();
             if (_form != null && _form.Visible) Render();
+        }
+
+        bool _coreCrashTold; // told about the built-in core that keeps quitting (once, until it keeps running again)
+
+        /// <summary>The watchdog keeps starting the built-in core again (core-crashing.txt): a balloon, once per series.</summary>
+        void NotifyCoreCrash()
+        {
+            string text = Probe.CoreCrashText(_local);
+            if (text == null) { _coreCrashTold = false; return; }
+            if (_coreCrashTold) return;
+            _coreCrashTold = true;
+            App.Log("the built-in core keeps quitting (core-crashing.txt): told");
+            Balloon(15000, L.T("内置内核反复退出", "The built-in core keeps quitting"), FirstLine(text), ToolTipIcon.Warning);
         }
 
         // ------------------------------------------------------------ Clash Verge updates

@@ -306,7 +306,7 @@ if ($wfpSrc) {
 # ExitLock's own core or another client's: nothing of Clash Verge or v2rayN to put back. The
 # helpers and the choice of core go; ExitLock's core program too (its profile stays).
 if ($coreHost) {
-    foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt') {
+    foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt', 'core-crash.txt', 'core-crashing.txt') {
         $p = Join-Path $guardDir $f
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
     }

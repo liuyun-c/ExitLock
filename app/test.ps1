@@ -1015,9 +1015,41 @@ $taskCase = Join-Path $work 'core-task-step.ps1'
 [IO.File]::WriteAllText($taskCase, $fn + "`r`nWrite-Host ('TASK ' + (Get-CoreTaskStep 'Running' `$false) + ' ' + (Get-CoreTaskStep 'Stopped' `$false) + ' ' + (Get-CoreTaskStep 'Stopped' `$true))", (New-Object Text.UTF8Encoding($true)))
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $taskCase 2>&1 | Out-String)
 $got = $(if ($o -match 'TASK (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$branch = ($wd -match '(?s)if \(\$coreHost -and \$coreHost\.task\) \{.{0,600}Get-CoreTaskStep \$status \(\$status -eq ''Stopped'' -and \(Test-CoreInstalling\)\).{0,400}Enter-CoreStart.{0,200}Start-ScheduledTask') -and
+$repair = [regex]::Match($wd, '(?s)function Repair-CoreTask \{.*?\r?\n\}\r?\n').Value
+$branch = ($wd -match '(?s)if \(\$coreHost -and \$coreHost\.task\) \{.{0,200}\$status = \[string\]\(Repair-CoreTask') -and
+    ($repair -match '(?s)Get-CoreTaskStep \$status \(\$status -eq ''Stopped'' -and \(Test-CoreInstalling\)\).{0,1200}Get-CoreCrashStep \$count \$last \$now.{0,900}Enter-CoreStart.{0,1800}Start-ScheduledTask -TaskName \$coreHost\.task') -and
     ($wd -match "Where-Object \{ \[string\]\`$_\.CommandLine -match '\(core_install\|deploy\)\\\.ps1' \}")
 if ($got -eq 'clear start setup' -and $branch) { Write-Host 'PASS watchdog starts an ended built-in core at once' } else { Write-Host "FAIL watchdog core task : $got branch=$branch"; $fail++ }
+
+# A built-in core that keeps ending: started again at once the first 3 times in a row, then every 5
+# minutes (the watchdog's Get-CoreCrashStep); what it says logged once per series and core-crashing.txt
+# written for the app, removed once it keeps running; also while paused (before Stop-IfPaused).
+$fn = [regex]::Match($wd, '(?s)function Get-CoreCrashStep.*?\r?\n\}\r?\n').Value
+$crashCase = Join-Path $work 'core-crash-step.ps1'
+$body = $fn + @'
+$now = [datetime]::UtcNow
+$cases = [ordered]@{
+    first   = @(0, $null)
+    second  = @(1, $now.AddSeconds(-50))
+    third   = @(2, $now.AddSeconds(-50))
+    fourth  = @(3, $now.AddMinutes(-1))
+    four4m  = @(3, $now.AddMinutes(-4))
+    four5m  = @(3, $now.AddMinutes(-5))
+    many1m  = @(12, $now.AddMinutes(-1))
+    nolast  = @(5, $null)
+    future  = @(5, $now.AddMinutes(3))
+}
+$out = foreach ($k in $cases.Keys) { $c = $cases[$k]; $k + ':' + (Get-CoreCrashStep $c[0] $c[1] $now) }
+Write-Host ('STEPS ' + ($out -join ' '))
+'@
+[IO.File]::WriteAllText($crashCase, $body, (New-Object Text.UTF8Encoding($true)))
+$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $crashCase 2>&1 | Out-String)
+$got = $(if ($o -match 'STEPS (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
+$want = 'first:start second:start third:start fourth:wait four4m:wait four5m:start many1m:wait nolast:start future:start'
+$wired = ($repair -match "(?s)Get-BuiltinCoreSays 8.{0,1200}\`$st\['said'\] = '1'") -and ($repair -match "(?s)core-crashing\.txt.{0,3000}WriteAllText\(\`$flagFile") -and
+    ($repair -match "(?s)if \(\`$status -eq 'Running'\) \{.{0,300}Remove-Item -LiteralPath \`$crashFile, \`$flagFile") -and
+    ($wd -match '(?s)Stop-IfOff\r?\n[^\r\n]*\r?\n\s*if \(\$coreHost -and \$coreHost\.task -and \(Test-PauseActive\)\) \{ \[void\]\(Repair-CoreTask\) \}\r?\n\s*Stop-IfPaused')
+if ($got -eq $want -and $wired) { Write-Host 'PASS watchdog backs off from a built-in core that keeps ending' } else { Write-Host "FAIL watchdog core crash loop wired=$wired : $got"; $fail++ }
 
 # One watchdog run at a time (both tasks start at boot; pause.ps1 runs it as the administrator):
 # a machine-wide mutex an administrator can open even when SYSTEM made it, the core start and the
