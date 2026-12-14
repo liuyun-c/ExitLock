@@ -189,7 +189,7 @@ ExitLock 是 Windows 上的防泄漏工具，配合 [Mihomo](https://github.com/
 
 | 内核 | 说明 |
 |---|---|
-| 内置内核（默认） | 无需安装其他代理软件。发布包附带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核（`core\exitlock-mihomo.exe`，ARM 版 Windows 使用 `core\arm64\` 中的 arm64 版本，GPL-3.0），部署时安装到 `C:\Program Files\ExitLock\core`，由计划任务 ExitLockCore 在开机时以系统身份运行，虚拟网卡名为 ExitLock，配置在 `C:\ProgramData\ExitLock\core`。节点在「管理节点」中维护。内核配置另加 `tcp-concurrent: true`（同时连接域名解析出的各个地址，用最先连上的）和虚拟网卡的 `mtu: 1500`（与 Clash Verge 相同；Mihomo 默认为 9000），节点配置中自己设置了的以其为准。「设置 → 代理内核」中可以重启内核、检查内核更新：新版本从 MetaCubeX/mihomo 的 GitHub 发布页下载，核对 SHA-256 并用新内核校验配置后才替换，失败时保留原内核。破坏性验收的第 3 项为强制结束内核（模拟意外退出）：期间不得联网，并由自愈任务自动恢复。|
+| 内置内核（默认） | 无需安装其他代理软件。发布包附带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核（`core\exitlock-mihomo.exe`，ARM 版 Windows 使用 `core\arm64\` 中的 arm64 版本，GPL-3.0），部署时安装到 `C:\Program Files\ExitLock\core`，由计划任务 ExitLockCore 在开机时以系统身份运行，虚拟网卡名为 ExitLock，配置在 `C:\ProgramData\ExitLock\core`。节点在「管理节点」中维护。内核配置另加 `tcp-concurrent: true`（同时连接域名解析出的各个地址，用最先连上的）和虚拟网卡的 `mtu: 1500`（与 Clash Verge 相同；Mihomo 默认为 9000），节点配置中自己设置了的以其为准。「设置 → 代理内核」中可以重启内核、检查内核更新：只提供 ExitLock 测试过的版本（版本号和 SHA-256 写在程序里，与发布包附带的内核一致），从 MetaCubeX/mihomo 的 GitHub 发布页下载，核对 SHA-256 并用新内核校验配置后才替换，失败时保留原内核；GitHub 上更新、尚未测试的版本不会安装，会随 ExitLock 的新版本提供。破坏性验收的第 3 项为强制结束内核（模拟意外退出）：期间不得联网，并由自愈任务自动恢复。|
 | Clash Verge Rev | ExitLock 把分流配置写入 Clash Verge，由 Clash Verge 服务运行内核。支持全部功能，包括破坏性验收和 Clash Verge 更新后的自动验收。 |
 | 其他客户端 | Mihomo Party、FlClash、Clash Nyanpasu 等使用 Mihomo 内核的客户端。部署前打开该客户端并开启虚拟网卡（TUN）模式，向导识别其内核后，断网保护只放行这个内核。节点和分流规则在该客户端中管理，ExitLock 不修改其配置，向导跳过「连接方式」和「节点信息」。破坏性验收支持 Clash Verge Rev 和内置内核。 |
 

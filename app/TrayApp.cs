@@ -1871,7 +1871,7 @@ namespace ExitLock
                     if (!CoreUpdate.IsNewer(b, now))
                     {
                         _coreChecking = false;
-                        Dialog.Show(owner, L.T("内置内核已是最新版本（", "The built-in core is up to date (") + now + L.T("）。", ")."), "ExitLock");
+                        Dialog.Show(owner, CoreUpdate.UpToDateText(b, now), "ExitLock");
                         return;
                     }
                     DialogResult r = Dialog.Show(owner,

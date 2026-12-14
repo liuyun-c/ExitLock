@@ -73,7 +73,8 @@ namespace ExitLock
                 return r.StartsWith("PASS", StringComparison.Ordinal) ? 0 : 1;
             }
 
-            // ExitLock.exe --core-latest <out.txt>: what 设置 → 代理内核 → 检查更新 finds on GitHub (no download).
+            // ExitLock.exe --core-latest <out.txt>: what 设置 → 代理内核 → 检查更新 offers (a tested core; upstream= is
+            // GitHub's latest), no download.
             if (args.Length >= 2 && args[0] == "--core-latest")
             {
                 string r;
@@ -82,7 +83,8 @@ namespace ExitLock
                     CoreUpdate.Build b = CoreUpdate.Latest();
                     string bundled = CoreHost.BundledCore();
                     string have = bundled != null ? CoreHost.CoreVersion(bundled) : "";
-                    r = "tag=" + b.Tag + " name=" + b.Name + " size=" + b.Size + " sha256=" + b.Sha256 + " url=" + b.Url + " bundled=" + have + " newer=" + CoreUpdate.IsNewer(b, have);
+                    r = "tag=" + b.Tag + " name=" + b.Name + " size=" + b.Size + " sha256=" + b.Sha256 + " url=" + b.Url + " bundled=" + have + " newer=" + CoreUpdate.IsNewer(b, have) +
+                        " upstream=" + b.Upstream;
                 }
                 catch (Exception e) { r = "error " + e.GetType().Name + ": " + e.Message; }
                 File.WriteAllText(args[1], r, new UTF8Encoding(false));

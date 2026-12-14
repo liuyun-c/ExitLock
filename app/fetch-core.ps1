@@ -11,6 +11,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+# Moving to another version: put its zips' names and hashes into CoreUpdate.Tested (app\CoreUpdate.cs)
+# too, the cores the in-app core update may install (test.ps1 checks that they agree).
 $Version = 'v1.19.34'
 $Build = @{ amd64 = 'windows-amd64-compatible'; arm64 = 'windows-arm64' }[$Arch]
 $ZipName = "mihomo-$Build-$Version.zip"

@@ -925,6 +925,24 @@ $loose = @($uses | Where-Object { $_ -notmatch '^[\w.-]+/[\w.-]+@[0-9a-f]{40} # 
 if ($wfOk -and $clobber -and $uses.Count -gt 0 -and $loose.Count -eq 0) { Write-Host 'PASS build.yml signs tags with the secret in one step only, in the release environment' }
 else { Write-Host "FAIL build.yml release signing (secrets.=$secretRefs ok=$wfOk clobber=$clobber unpinned=$($loose -join ', '))"; $fail++ }
 
+# The core update installs only tested cores (CoreUpdate.Tested, zip name and SHA-256): the core the
+# release bundles, app\fetch-core.ps1's pinned version and hash for each CPU, must be one of them, and
+# the newest for its CPU (so the core update never offers an older core than the release brings).
+$fc = [IO.File]::ReadAllText((Join-Path $app 'fetch-core.ps1'))
+$cu = [IO.File]::ReadAllText((Join-Path $app 'CoreUpdate.cs'))
+$fcVer = [regex]::Match($fc, "(?m)^\`$Version = '(v\d+\.\d+\.\d+)'").Groups[1].Value
+$coreBad = @()
+foreach ($arch in 'amd64', 'arm64') {
+    $prefix = $(if ($arch -eq 'arm64') { 'mihomo-windows-arm64-' } else { 'mihomo-windows-amd64-compatible-' })
+    $hash = [regex]::Match($fc, "(?m)^\s+$arch = '([0-9a-f]{64})'").Groups[1].Value
+    $entry = '{ "' + $prefix + $fcVer + '.zip", "' + $hash + '" }'
+    $newer = @([regex]::Matches($cu, '\{ "' + [regex]::Escape($prefix) + '(v\d+\.\d+\.\d+)\.zip", "[0-9a-f]{64}" \}') |
+        Where-Object { $fcVer -and ([version]($_.Groups[1].Value.TrimStart('v')) -gt [version]($fcVer.TrimStart('v'))) })
+    if (-not $fcVer -or -not $hash -or -not $cu.Contains($entry) -or $newer.Count -gt 0) { $coreBad += $arch }
+}
+if ($coreBad.Count -eq 0) { Write-Host "PASS the core update's tested cores hold fetch-core.ps1's $fcVer" }
+else { Write-Host ("FAIL CoreUpdate.Tested and fetch-core.ps1 ($fcVer) disagree for " + ($coreBad -join ', ')); $fail++ }
+
 # Program folder permissions: a release-like folder that Authenticated Users may change. The app's
 # check and harden_appdir.ps1 must agree; the fix runs without admin rights here (we own the folder).
 $aclDir = Join-Path $work 'ExitLock-acl'
