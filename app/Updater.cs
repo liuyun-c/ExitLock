@@ -313,16 +313,31 @@ namespace ExitLock
         /// <summary>The single-instance mutex ExitLock holds while it runs (Program.Main); the update waits for it.</summary>
         public const string InstanceMutex = @"Local\ExitLockTray";
 
-        /// <summary>How long the new ExitLock must keep running (or exit with 0) before the update counts as done.</summary>
-        public const int StartGraceSeconds = 20;
+        /// <summary>
+        /// How long the new ExitLock has to finish starting: to write <see cref="StartedMarker"/> with its
+        /// version (Program.Main, once the tray is up) or to exit with 0. A non-zero exit before that,
+        /// or neither within this time, rolls the update back.
+        /// </summary>
+        public const int StartGraceSeconds = 60;
+
+        /// <summary>
+        /// The switch apply.ps1 starts the new ExitLock with: <c>--after-update "&lt;dataDir&gt;\update-started.txt"</c>.
+        /// That start writes its version into the file once the tray is up, and until then a crash
+        /// exits with a non-zero code instead of showing its dialog (which would keep the process
+        /// alive, so the update would count as done).
+        /// </summary>
+        public const string AfterUpdateSwitch = "--after-update";
+
+        /// <summary>The file the new ExitLock writes its version into once it is up (see <see cref="AfterUpdateSwitch"/>).</summary>
+        public const string StartedMarker = "update-started.txt";
 
         /// <summary>
         /// Starts the script that waits for this process to exit (its single-instance mutex let go,
         /// 3 minutes at most), backs this folder up, copies <paramref name="src"/> over it and starts
-        /// the new ExitLock; when the copy fails or the new ExitLock quits with an error right away,
-        /// it puts the backup back and starts this version again. It writes what came of it to
-        /// update.log, which the next start reports (<see cref="TakeLastResult"/>). The caller makes
-        /// sure it can exit, then exits right after.
+        /// the new ExitLock; when the copy fails or the new ExitLock quits with an error or does not
+        /// finish starting, it puts the backup back and starts this version again. It writes what came
+        /// of it to update.log, which the next start reports (<see cref="TakeLastResult"/>). The caller
+        /// makes sure it can exit, then exits right after.
         /// </summary>
         public static void Apply(string src, Release r, string startArgs = null)
         {
@@ -343,17 +358,23 @@ namespace ExitLock
         /// to exit, backs up <paramref name="dst"/> (without its data\ folder) to
         /// &lt;<paramref name="dataDir"/>&gt;\update-backup\v&lt;from&gt;, copies <paramref name="src"/> over
         /// <paramref name="dst"/> and starts the new ExitLock; rolls back to the backup when the copy
-        /// fails or the new ExitLock exits with a non-zero code within <see cref="StartGraceSeconds"/>.
+        /// fails, or the new ExitLock exits with a non-zero code before it is up, or within
+        /// <paramref name="startSeconds"/> neither writes its version into
+        /// &lt;<paramref name="dataDir"/>&gt;\<see cref="StartedMarker"/> nor exits with 0 (it is ended then).
+        /// Without <paramref name="startArgs"/> (the tray's update) the new ExitLock gets
+        /// <see cref="AfterUpdateSwitch"/>; with them (one-off jobs, tests) both starts get them instead.
         /// Logs to &lt;<paramref name="dataDir"/>&gt;\update.log.
         /// </summary>
-        internal static string ApplyScript(string src, string dst, string dataDir, string fromVersion, string tag, int pid, string startArgs)
+        internal static string ApplyScript(string src, string dst, string dataDir, string fromVersion, string tag, int pid, string startArgs, int startSeconds = StartGraceSeconds)
         {
             string step = "update " + fromVersion + " -> " + tag;
             string old = "v" + fromVersion;
+            string marker = Path.Combine(dataDir, StartedMarker);
             string args = string.IsNullOrEmpty(startArgs) ? "" : " -ArgumentList " + Q(startArgs);
+            string newArgs = string.IsNullOrEmpty(startArgs) ? " -ArgumentList " + Q(AfterUpdateSwitch + " \"" + marker + "\"") : args;
             var sb = new StringBuilder();
             sb.AppendLine("# ExitLock " + fromVersion + " -> " + tag + ": waits for ExitLock to exit, backs up the program folder, copies the new release over it");
-            sb.AppendLine("# and starts it; puts the backup back when the copy fails or the new version quits with an error right away.");
+            sb.AppendLine("# and starts it; puts the backup back when the copy fails or the new version quits with an error or does not finish starting.");
             sb.AppendLine("$ErrorActionPreference = 'Continue'");
             sb.AppendLine("$log = " + Q(Path.Combine(dataDir, "update.log")));
             sb.AppendLine("function Write-UpdateLog($m) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 }");
@@ -364,6 +385,8 @@ namespace ExitLock
             sb.AppendLine("$bakRoot = " + Q(Path.Combine(dataDir, "update-backup")));
             sb.AppendLine("$bak = Join-Path $bakRoot $old");
             sb.AppendLine("$exe = Join-Path $dst 'ExitLock.exe'");
+            sb.AppendLine("$started = " + Q(marker));
+            sb.AppendLine("$want = " + Q(tag.TrimStart('v', 'V')));
             sb.AppendLine("function Start-ExitLock {");
             sb.AppendLine("    try { Start-Process -FilePath $exe -WorkingDirectory $dst" + args + " -ErrorAction Stop }");
             sb.AppendLine("    catch { Write-UpdateLog ('could not start ExitLock: ' + $_.Exception.Message) }");
@@ -412,14 +435,33 @@ namespace ExitLock
             sb.AppendLine("$code = $LASTEXITCODE");
             sb.AppendLine("if ($null -ne $code -and $code -lt 8) { Write-UpdateLog ($step + ': OK (robocopy ' + $code + ')') }");
             sb.AppendLine("else { $why = 'robocopy ' + $code }");
-            // 3. It must start, and not quit with an error within the grace time. (Exit code 0 is fine:
-            // another ExitLock was already running, or startArgs asked for a one-off job.)
+            // 3. It must finish starting: write its version into $started once the tray is up (until then
+            // a crash exits with an error instead of showing a dialog), or exit with 0 (another ExitLock
+            // was already running, or startArgs asked for a one-off job). An error exit before that, or
+            // neither within startSeconds, is a failure; a new ExitLock that hangs is ended.
+            // Only updates from a version with this script are guarded so: the update from 0.14.0 to
+            // 0.15.0 still runs 0.14.0's apply.ps1, which rolls back only an error exit within 20 s.
             sb.AppendLine("if ($null -eq $why) {");
+            sb.AppendLine("    Remove-Item -LiteralPath $started -Force -ErrorAction SilentlyContinue");
             sb.AppendLine("    $p = $null");
-            sb.AppendLine("    try { $p = Start-Process -FilePath $exe -WorkingDirectory $dst" + args + " -PassThru -ErrorAction Stop; $null = $p.Handle }");
+            sb.AppendLine("    try { $p = Start-Process -FilePath $exe -WorkingDirectory $dst" + newArgs + " -PassThru -ErrorAction Stop; $null = $p.Handle }");
             sb.AppendLine("    catch { $why = 'could not start: ' + ($_.Exception.Message -replace '[\\r\\n]+', ' ') }");
-            sb.AppendLine("    if ($null -ne $p -and $p.WaitForExit(" + (StartGraceSeconds * 1000) + ")) {");
-            sb.AppendLine("        if ($p.ExitCode -ne 0) { $why = 'exited with code ' + $p.ExitCode + ' within " + StartGraceSeconds + " s' }");
+            sb.AppendLine("    if ($null -ne $p) {");
+            sb.AppendLine("        $until = (Get-Date).AddSeconds(" + startSeconds + ")");
+            sb.AppendLine("        while ($true) {");
+            sb.AppendLine("            if ($p.WaitForExit(500)) {");
+            sb.AppendLine("                if ($p.ExitCode -ne 0) { $why = 'exited with code ' + $p.ExitCode + ' within " + startSeconds + " s' }");
+            sb.AppendLine("                break");
+            sb.AppendLine("            }");
+            sb.AppendLine("            $seen = ''");
+            sb.AppendLine("            try { $seen = ([System.IO.File]::ReadAllText($started)).Trim() } catch { }");
+            sb.AppendLine("            if ($seen -eq $want) { Write-UpdateLog ($step + ': started'); break }");
+            sb.AppendLine("            if ((Get-Date) -gt $until) {");
+            sb.AppendLine("                $why = 'did not finish starting within " + startSeconds + " s'");
+            sb.AppendLine("                try { $p.Kill(); $null = $p.WaitForExit(10000) } catch { }");
+            sb.AppendLine("                break");
+            sb.AppendLine("            }");
+            sb.AppendLine("        }");
             sb.AppendLine("    }");
             sb.AppendLine("}");
             // 4. Roll back: the backup over the folder, then the old version started again.
@@ -486,6 +528,8 @@ namespace ExitLock
                         why = L.T("部分文件未能复制（robocopy " + m.Groups[1].Value + "），可能正被其他程序占用。", "Some files could not be copied (robocopy " + m.Groups[1].Value + "); another program may have had them open.");
                     else if (exited.Success)
                         why = L.T("新版本启动后很快退出（退出代码 " + exited.Groups[1].Value + "）。", "The new version quit right after it started (exit code " + exited.Groups[1].Value + ").");
+                    else if (Detail.StartsWith("did not finish starting", StringComparison.Ordinal))
+                        why = L.T("新版本启动后没能正常运行起来（可能停在了错误上），已被结束。", "The new version did not finish starting (it may have stopped on an error) and was ended.");
                     else if (Detail.StartsWith("could not start", StringComparison.Ordinal))
                         why = L.T("新版本无法启动。", "The new version could not be started.");
                     else if (RolledBack) why = L.T("新版本未能正常运行。", "The new version did not run properly.");
@@ -500,7 +544,8 @@ namespace ExitLock
         }
 
         // update 0.9.1 -> v0.9.2: OK (robocopy 1)   /   ...: FAILED (robocopy 8)   (apply.ps1 since 0.9.2)
-        // update 0.13.1 -> v0.13.2: ROLLED BACK to v0.13.1 (exited with code 3 within 20 s)   (since 0.13.2)
+        // update 0.13.1 -> v0.13.2: ROLLED BACK to v0.13.1 (exited with code 3 within 20 s)   (since 0.13.2; since 0.15.0
+        // "within 60 s", or "did not finish starting within 60 s")
         static readonly Regex ResultLine = new Regex(@"^\S+ \S+ update (\S+) -> (\S+): (OK|FAILED|ROLLED BACK to (\S+))(?: \((.*)\))?\s*$");
         // updated 0.9.0 -> v0.9.1 (robocopy 1)   /   update 0.9.0 -> v0.9.1 FAILED (robocopy 8)   (earlier versions' apply.ps1)
         static readonly Regex OldResultLine = new Regex(@"^\S+ \S+ (updated|update) (\S+) -> (\S+) (FAILED )?\((robocopy \d+)\)\s*$");

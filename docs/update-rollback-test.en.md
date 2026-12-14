@@ -2,7 +2,7 @@
 
 [中文](update-rollback-test.md)
 
-Since 0.14.0, the tray's "Update to vX" puts the old version back when the copy fails or the new version quits with an error right after it starts. This page shows how to run that logic for real on your own PC:
+Since 0.14.0, the tray's "Update to vX" puts the old version back when the copy fails or the new version quits with an error right after it starts; since 0.15.0 also when the new version stops on an error while starting (on an error dialog, say) or does not finish starting within 60 seconds. This page shows how to run that logic for real on your own PC:
 
 - **your real install is not touched**: the program folder (such as `D:\ExitLock`), the data in `%APPDATA%\ExitLock` and the real `update.log` stay as they are;
 - **no new GitHub release is needed**: nothing is downloaded;
@@ -15,7 +15,7 @@ When you click Update, ExitLock writes an `apply.ps1`, hands it to PowerShell an
 1. waits for ExitLock to exit (for it to let go of its single-instance mutex `Local\ExitLockTray`; 3 minutes at most);
 2. backs the program folder up (without its `data\`) to `<data folder>\update-backup\v<old version>`; only the latest backup is kept;
 3. copies the new version over the program folder with robocopy;
-4. starts the new `ExitLock.exe`; if it ends with a non-zero exit code within 20 seconds, that counts as a failure;
+4. starts the new `ExitLock.exe` (the tray's update adds `--after-update "<data folder>\update-started.txt"`). Once its tray is fully up, the new version writes its version into that file; before that, an error makes it exit with a non-zero code instead of showing an error window. Writing its version, or exiting with code 0, within 60 seconds counts as success; a non-zero exit before that, or neither within 60 seconds (its process is then ended), counts as a failure. (A script written by 0.14.x only checks for a non-zero exit within 20 seconds; the update from 0.14.0 to 0.15.0 still runs such a script.)
 5. when step 3 or 4 fails, copies the backup back and starts the old version;
 6. writes one line per step to `<data folder>\update.log`; the next ExitLock to start reads the last result and shows a balloon.
 
@@ -23,12 +23,12 @@ When you click Update, ExitLock writes an `apply.ps1`, hands it to PowerShell an
 
 | Switch | What it does |
 |---|---|
-| `--apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs]` | Writes the same `apply.ps1` a real update runs, with your paths: `src` the new version's folder, `dst` the program folder, `dataDir` the data folder (`update.log` and `update-backup` go there), `from` the old version (no v, such as `0.14.0`), `tag` the new one (with v, such as `v0.14.1`), `pid` the process to wait for, `startArgs` the arguments both the new and the old ExitLock are started with |
+| `--apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs [startSeconds]]` | Writes the same `apply.ps1` a real update runs, with your paths: `src` the new version's folder, `dst` the program folder, `dataDir` the data folder (`update.log` and `update-backup` go there), `from` the old version (no v, such as `0.14.0`), `tag` the new one (with v, such as `v0.14.1`), `pid` the process to wait for, `startArgs` the arguments both the new and the old ExitLock are started with, `startSeconds` how long the new version has to finish starting (since 0.15.0; default 60) |
 | `--update-result <update.log> <out>` | Writes to `out` what the next start would report about the update (it does not mark the log as seen); exit code 0 with a result, 1 without |
 
 Both only write a file and exit: no window, and no clash with the tray if it is running.
 
-In the test, `src` and `dst` are scratch folders whose `ExitLock.exe` is **a copy of `cmd.exe`**: `apply.ps1` starts it with `startArgs`, so `/c exit 0` is "started fine" and `/c exit 3` is "quit with code 3 right after starting".
+In the test, `src` and `dst` are scratch folders whose `ExitLock.exe` is **a copy of `cmd.exe`**: `apply.ps1` starts it with `startArgs`, so `/c exit 0` is "started fine" and `/c exit 3` is "quit with code 3 right after starting". `cmd.exe` never writes `update-started.txt`, so here "started fine" is its exit with code 0.
 
 > Do not copy the real `ExitLock.exe` into the test folders instead of `cmd.exe`: after a rollback `apply.ps1` starts the "old version" again, and with the wrong arguments it would run as a tray app from the scratch folder and point Start at login at that folder.
 
@@ -60,7 +60,7 @@ function Invoke-ExitLock([string]$arguments) {
     return $p.ExitCode
 }
 
-function New-UpdateCase([string]$name, [string]$startArgs) {
+function New-UpdateCase([string]$name, [string]$startArgs, [string]$startSeconds) {
     $d = Join-Path $root $name
     $c = @{
         Dir  = $d
@@ -80,6 +80,7 @@ function New-UpdateCase([string]$name, [string]$startArgs) {
     Set-Content -LiteralPath (Join-Path $c.Src 'only-in-new.txt') -Value 'added by the new version' -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $c.Dst 'data\mine.txt') -Value 'mine' -Encoding ASCII
     $a = '--apply-script "' + $c.Ps + '" "' + $c.Src + '" "' + $c.Dst + '" "' + $c.Data + '" 0.14.0 v0.14.1 ' + $deadPid + ' "' + $startArgs + '"'
+    if ($startSeconds) { $a += ' ' + $startSeconds }
     $c.Gen = Invoke-ExitLock $a
     return $c
 }
@@ -131,7 +132,7 @@ try { ([Threading.Mutex]::OpenExisting('Local\ExitLockTray')).Dispose(); 'ExitLo
 
 It should say `ExitLock has exited`. (Only running `apply.ps1` needs the tray closed; `ExitLock.exe --apply-script` and `--update-result` work with it open.)
 
-The three cases below take under a minute together. Black console windows may flash: that is `cmd.exe` standing in for ExitLock.exe.
+The four cases below take about a minute together. Black console windows may flash: that is `cmd.exe` standing in for ExitLock.exe.
 
 ## Case 1: a good update
 
@@ -197,12 +198,14 @@ apply.ps1 exit code: 1
   ... update 0.14.0 -> v0.14.1: waiting for ExitLock to exit
   ... update 0.14.0 -> v0.14.1: backed up v0.14.0 to ...\crash\AppData-ExitLock\update-backup\v0.14.0
   ... update 0.14.0 -> v0.14.1: OK (robocopy 3)
-  ... update 0.14.0 -> v0.14.1: ROLLED BACK to v0.14.0 (exited with code 3 within 20 s)
+  ... update 0.14.0 -> v0.14.1: ROLLED BACK to v0.14.0 (exited with code 3 within 60 s)
 == --update-result (exit 0)
-  ok=False rolledBack=True to=v0.14.0 from=0.14.0 target=v0.14.1 detail=exited with code 3 within 20 s named=True
+  ok=False rolledBack=True to=v0.14.0 from=0.14.0 target=v0.14.1 detail=exited with code 3 within 60 s named=True
 ```
 
-The copy itself worked (the `OK` line), but the new version exited with code 3 within 20 seconds, so the backup was copied back (`version.txt` and `deploy.ps1` are the old ones again) and the last line is `ROLLED BACK to v0.14.0 (...)`. `only-in-new.txt` is still there, as expected: the rollback copies the old files back and does not delete what the new version added.
+(With a script written by a 0.14.x ExitLock.exe, both say `within 20 s`.)
+
+The copy itself worked (the `OK` line), but the new version exited with code 3 before it had finished starting, so the backup was copied back (`version.txt` and `deploy.ps1` are the old ones again) and the last line is `ROLLED BACK to v0.14.0 (...)`. `only-in-new.txt` is still there, as expected: the rollback copies the old files back and does not delete what the new version added.
 
 For real, the next start of 0.14.0 would show the balloon:
 
@@ -249,6 +252,23 @@ There is no `OK` line and the new version was never started; a robocopy number o
 
 - Title: **The update did not succeed; restored v0.14.0**
 - Text: Some files could not be copied (robocopy 11); another program may have had them open. v0.14.0 was put back; nodes and settings are kept. Click to open the release page to read more or download the new version yourself.
+
+## Case 4: the new version stops while starting (since 0.15.0)
+
+This stands in for a new version that neither finishes starting nor exits (stopped on an error dialog, say): `cmd.exe` waits 30 seconds, and the start limit here is 10 seconds (the third argument; a real update allows 60). The script must be written by ExitLock.exe 0.15.0 or later.
+
+```powershell
+$c4 = New-UpdateCase 'hang' '/c ping -n 30 127.0.0.1 >nul' 10
+'generated: ' + $c4.Gen
+& $ps51 -NoProfile -ExecutionPolicy Bypass -File $c4.Ps
+'apply.ps1 exit code: ' + $LASTEXITCODE
+Show-UpdateCase $c4
+```
+
+After about 10 seconds, expect the same as case 2, except that the reason in `update.log` and `--update-result` is `did not finish starting within 10 s`: the new version's process was ended and the backup copied back. (The "old version" started after the rollback is the same 30-second `cmd.exe`, and ends by itself.) The balloon for real:
+
+- Title: **The update did not succeed; restored v0.14.0**
+- Text: The new version did not finish starting (it may have stopped on an error) and was ended. v0.14.0 was put back; nodes and settings are kept. Click to open the release page to read more or download the new version yourself.
 
 ## Step 2: open ExitLock again and clean up
 
@@ -307,11 +327,12 @@ Once 0.14.1 is published:
 
 | Last result line in update.log | Balloon text starts with |
 |---|---|
-| `ROLLED BACK to v0.14.0 (exited with code N within 20 s)` | The new version quit right after it started (exit code N). |
+| `ROLLED BACK to v0.14.0 (exited with code N within 60 s)` (0.14.x's script: `within 20 s`) | The new version quit right after it started (exit code N). |
+| `ROLLED BACK to v0.14.0 (did not finish starting within 60 s)` (since 0.15.0) | The new version did not finish starting (it may have stopped on an error) and was ended. |
 | `ROLLED BACK to v0.14.0 (robocopy N)` | Some files could not be copied (robocopy N); another program may have had them open. |
 | `ROLLED BACK to v0.14.0 (could not start: ...)` | The new version could not be started. |
 
-followed by "v0.14.0 was put back; nodes and settings are kept. Click to open the release page to read more or download the new version yourself." The line after it is `result seen by 0.14.0`. If the new version reported success first and then quit within 20 seconds, you see "Updated to" and then "The update did not succeed"; the second one counts.
+followed by "v0.14.0 was put back; nodes and settings are kept. Click to open the release page to read more or download the new version yourself." The line after it is `result seen by 0.14.0`. If the new version reported success first and then did not finish starting (within 60 seconds; with 0.14.x's script, quit with an error within 20 seconds), you see "Updated to" and then "The update did not succeed"; the second one counts.
 
 **Not finished** (nothing was copied): the title is "The update did not finish; still v0.14.0", for instance `FAILED (backup robocopy N; nothing was copied)` → "The current version could not be backed up, so nothing was copied."
 
@@ -323,7 +344,7 @@ Get-Content -LiteralPath (Join-Path $env:APPDATA 'ExitLock\update.log') -Tail 6
 
 If `%APPDATA%\ExitLock` cannot be written to, ExitLock uses the `data\` folder in the program folder instead; the log and the backup are then under `D:\ExitLock\data\`.
 
-**The new version goes wrong later** (after 20 seconds the automatic rollback no longer applies): the backup is still in `%APPDATA%\ExitLock\update-backup\v0.14.0`, and you can put it back by hand. Quit the tray as in step 1 (keep protection on), then:
+**The new version goes wrong later** (once it has finished starting and written `update-started.txt`, or with 0.14.x's script after 20 seconds, the automatic rollback no longer applies): the backup is still in `%APPDATA%\ExitLock\update-backup\v0.14.0`, and you can put it back by hand. Quit the tray as in step 1 (keep protection on), then:
 
 ```powershell
 robocopy (Join-Path $env:APPDATA 'ExitLock\update-backup\v0.14.0') 'D:\ExitLock' /E

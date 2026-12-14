@@ -2,7 +2,7 @@
 
 [English](update-rollback-test.en.md)
 
-0.14.0 起，托盘里的「更新到 vX」在复制失败、或新版本启动后立即出错退出时，会自动还原到原来的版本。这篇说明怎样在自己的电脑上把这套逻辑真实跑一遍：
+0.14.0 起，托盘里的「更新到 vX」在复制失败、或新版本启动后立即出错退出时，会自动还原到原来的版本；0.15.0 起，新版本启动时出错停住（例如停在错误对话框上）、60 秒内没能启动完成，也会还原。这篇说明怎样在自己的电脑上把这套逻辑真实跑一遍：
 
 - **不动真实安装**：程序文件夹（如 `D:\ExitLock`）、`%APPDATA%\ExitLock` 里的数据、真实的 `update.log` 都不会被改；
 - **不需要新的 GitHub 发布**：不下载任何东西；
@@ -15,7 +15,7 @@
 1. 等 ExitLock 退出（等它释放单实例互斥体 `Local\ExitLockTray`，最多 3 分钟）；
 2. 把程序文件夹（不含其中的 `data\`）备份到 `<数据文件夹>\update-backup\v<旧版本>`，只保留最近一份；
 3. 用 robocopy 把新版本复制到程序文件夹；
-4. 启动新的 `ExitLock.exe`，如果它在 20 秒内以非 0 的退出代码结束，算作失败；
+4. 启动新的 `ExitLock.exe`（托盘里的更新带上参数 `--after-update "<数据文件夹>\update-started.txt"`）。新版本在托盘完全启动后把自己的版本号写进这个文件；在此之前出错时直接以非 0 代码退出，不弹出错误窗口。60 秒内写入了版本号、或以代码 0 退出，算成功；在此之前以非 0 代码退出、或 60 秒内两者都没有（这时结束新版本的进程），算作失败。（0.14.x 写出的脚本只看新版本是否在 20 秒内以非 0 代码退出；从 0.14.0 更新到 0.15.0 时用的还是这种脚本。）
 5. 第 3 步或第 4 步失败时，把备份复制回去，再启动旧版本；
 6. 每一步写一行到 `<数据文件夹>\update.log`，下次启动的 ExitLock 读最后一条结果，弹出气泡提示。
 
@@ -23,12 +23,12 @@
 
 | 开关 | 作用 |
 |---|---|
-| `--apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs]` | 写出与真实更新完全相同的 `apply.ps1`，但路径换成你给的：`src` 新版本文件夹，`dst` 程序文件夹，`dataDir` 数据文件夹（`update.log` 和 `update-backup` 写在这里），`from` 旧版本（不带 v，如 `0.14.0`），`tag` 新版本（带 v，如 `v0.14.1`），`pid` 要等它退出的进程号，`startArgs` 启动新旧 ExitLock 时附加的参数 |
+| `--apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs [startSeconds]]` | 写出与真实更新完全相同的 `apply.ps1`，但路径换成你给的：`src` 新版本文件夹，`dst` 程序文件夹，`dataDir` 数据文件夹（`update.log` 和 `update-backup` 写在这里），`from` 旧版本（不带 v，如 `0.14.0`），`tag` 新版本（带 v，如 `v0.14.1`），`pid` 要等它退出的进程号，`startArgs` 启动新旧 ExitLock 时附加的参数，`startSeconds` 新版本最多可用多少秒完成启动（0.15.0 起；默认 60） |
 | `--update-result <update.log> <out>` | 把「下次启动会怎样报告这次更新」写到 `out`（不会在日志里标记“已读”）；有结果时退出代码 0，没有时 1 |
 
 这两个开关只写文件就退出，不显示界面，也不会和正在运行的托盘冲突。
 
-测试里的 `src` 和 `dst` 都是临时文件夹，其中的 `ExitLock.exe` 是 **`cmd.exe` 的副本**：`apply.ps1` 用 `startArgs` 启动它，`/c exit 0` 就是“正常启动”，`/c exit 3` 就是“启动后立即以代码 3 退出”。
+测试里的 `src` 和 `dst` 都是临时文件夹，其中的 `ExitLock.exe` 是 **`cmd.exe` 的副本**：`apply.ps1` 用 `startArgs` 启动它，`/c exit 0` 就是“正常启动”，`/c exit 3` 就是“启动后立即以代码 3 退出”。`cmd.exe` 不会写 `update-started.txt`，所以这里的“正常启动”靠的是以代码 0 退出。
 
 > 不要把真正的 `ExitLock.exe` 复制进测试文件夹来代替 `cmd.exe`：回滚后 `apply.ps1` 会再启动一次“旧版本”，参数不对时它会以托盘方式从临时文件夹运行，并把「开机自动启动」改指向那个临时文件夹。
 
@@ -60,7 +60,7 @@ function Invoke-ExitLock([string]$arguments) {
     return $p.ExitCode
 }
 
-function New-UpdateCase([string]$name, [string]$startArgs) {
+function New-UpdateCase([string]$name, [string]$startArgs, [string]$startSeconds) {
     $d = Join-Path $root $name
     $c = @{
         Dir  = $d
@@ -80,6 +80,7 @@ function New-UpdateCase([string]$name, [string]$startArgs) {
     Set-Content -LiteralPath (Join-Path $c.Src 'only-in-new.txt') -Value 'added by the new version' -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $c.Dst 'data\mine.txt') -Value 'mine' -Encoding ASCII
     $a = '--apply-script "' + $c.Ps + '" "' + $c.Src + '" "' + $c.Dst + '" "' + $c.Data + '" 0.14.0 v0.14.1 ' + $deadPid + ' "' + $startArgs + '"'
+    if ($startSeconds) { $a += ' ' + $startSeconds }
     $c.Gen = Invoke-ExitLock $a
     return $c
 }
@@ -131,7 +132,7 @@ try { ([Threading.Mutex]::OpenExisting('Local\ExitLockTray')).Dispose(); 'ExitLo
 
 应显示 `ExitLock has exited`。（只有运行 `apply.ps1` 需要托盘已退出；`ExitLock.exe --apply-script` 和 `--update-result` 不受托盘影响，开着时也能用。）
 
-下面三种情况一共不到 1 分钟；运行时可能会闪过黑色的命令行窗口，那是代替 ExitLock.exe 的 `cmd.exe`。
+下面四种情况一共约 1 分钟；运行时可能会闪过黑色的命令行窗口，那是代替 ExitLock.exe 的 `cmd.exe`。
 
 ## 情况 1：正常更新
 
@@ -197,12 +198,14 @@ apply.ps1 exit code: 1
   ... update 0.14.0 -> v0.14.1: waiting for ExitLock to exit
   ... update 0.14.0 -> v0.14.1: backed up v0.14.0 to ...\crash\AppData-ExitLock\update-backup\v0.14.0
   ... update 0.14.0 -> v0.14.1: OK (robocopy 3)
-  ... update 0.14.0 -> v0.14.1: ROLLED BACK to v0.14.0 (exited with code 3 within 20 s)
+  ... update 0.14.0 -> v0.14.1: ROLLED BACK to v0.14.0 (exited with code 3 within 60 s)
 == --update-result (exit 0)
-  ok=False rolledBack=True to=v0.14.0 from=0.14.0 target=v0.14.1 detail=exited with code 3 within 20 s named=True
+  ok=False rolledBack=True to=v0.14.0 from=0.14.0 target=v0.14.1 detail=exited with code 3 within 60 s named=True
 ```
 
-要点：复制本身成功了（`OK` 行），但新版本 20 秒内以代码 3 退出，于是备份被复制回去（`version.txt`、`deploy.ps1` 又是旧的），日志最后一行是 `ROLLED BACK to v0.14.0 (...)`。`only-in-new.txt` 还在，这是预期的：回滚只把旧文件复制回去，不删除新版本多出来的文件。
+（用 0.14.x 的 ExitLock.exe 生成脚本时，这两处是 `within 20 s`。）
+
+要点：复制本身成功了（`OK` 行），但新版本在完成启动之前以代码 3 退出，于是备份被复制回去（`version.txt`、`deploy.ps1` 又是旧的），日志最后一行是 `ROLLED BACK to v0.14.0 (...)`。`only-in-new.txt` 还在，这是预期的：回滚只把旧文件复制回去，不删除新版本多出来的文件。
 
 真实情况下，下次启动的 0.14.0 会弹出气泡：
 
@@ -247,6 +250,23 @@ apply.ps1 exit code: 1
 
 - 标题：**更新未成功，已还原到 v0.14.0**
 - 内容：部分文件未能复制（robocopy 11），可能正被其他程序占用。已还原到 v0.14.0，节点和设置均已保留。点击打开发布页，可查看说明或手动下载新版本。
+
+## 情况 4：新版本启动后停住（0.15.0 起）
+
+模拟新版本既没有完成启动、也不退出（例如停在错误对话框上）：`cmd.exe` 等 30 秒，而这里把启动时限设为 10 秒（第三个参数；真实更新是 60 秒）。需要 0.15.0 或更高版本的 ExitLock.exe 生成脚本。
+
+```powershell
+$c4 = New-UpdateCase 'hang' '/c ping -n 30 127.0.0.1 >nul' 10
+'generated: ' + $c4.Gen
+& $ps51 -NoProfile -ExecutionPolicy Bypass -File $c4.Ps
+'apply.ps1 exit code: ' + $LASTEXITCODE
+Show-UpdateCase $c4
+```
+
+约 10 秒后，预期与情况 2 相同，只是 `update.log` 和 `--update-result` 中的原因是 `did not finish starting within 10 s`：新版本的进程被结束，备份被复制回去。（回滚后再启动的“旧版本”同样是等 30 秒的 `cmd.exe`，它会自己结束。）真实情况下的气泡：
+
+- 标题：**更新未成功，已还原到 v0.14.0**
+- 内容：新版本启动后没能正常运行起来（可能停在了错误上），已被结束。已还原到 v0.14.0，节点和设置均已保留。点击打开发布页，可查看说明或手动下载新版本。
 
 ## 第 2 步：重新打开 ExitLock，清理
 
@@ -305,11 +325,12 @@ if (Test-Path -LiteralPath (Join-Path $env:APPDATA 'ExitLock\update.log')) { Get
 
 | update.log 最后的结果行 | 气泡内容开头 |
 |---|---|
-| `ROLLED BACK to v0.14.0 (exited with code N within 20 s)` | 新版本启动后很快退出（退出代码 N）。 |
+| `ROLLED BACK to v0.14.0 (exited with code N within 60 s)`（0.14.x 的脚本：`within 20 s`） | 新版本启动后很快退出（退出代码 N）。 |
+| `ROLLED BACK to v0.14.0 (did not finish starting within 60 s)`（0.15.0 起） | 新版本启动后没能正常运行起来（可能停在了错误上），已被结束。 |
 | `ROLLED BACK to v0.14.0 (robocopy N)` | 部分文件未能复制（robocopy N），可能正被其他程序占用。 |
 | `ROLLED BACK to v0.14.0 (could not start: ...)` | 新版本无法启动。 |
 
-之后都接「已还原到 v0.14.0，节点和设置均已保留。点击打开发布页，可查看说明或手动下载新版本。」其后一行是 `result seen by 0.14.0`。如果新版本先报告了成功、又在 20 秒内退出，会先后看到「已更新到」和「更新未成功」两个气泡，以后一个为准。
+之后都接「已还原到 v0.14.0，节点和设置均已保留。点击打开发布页，可查看说明或手动下载新版本。」其后一行是 `result seen by 0.14.0`。如果新版本先报告了成功、随后又没能完成启动（60 秒内；0.14.x 的脚本：20 秒内以错误退出），会先后看到「已更新到」和「更新未成功」两个气泡，以后一个为准。
 
 **未完成**（没有复制任何文件）：标题「更新未完成，仍为 v0.14.0」，例如 `FAILED (backup robocopy N; nothing was copied)` →「无法备份当前版本，没有复制任何文件。」
 
@@ -321,7 +342,7 @@ Get-Content -LiteralPath (Join-Path $env:APPDATA 'ExitLock\update.log') -Tail 6
 
 如果 `%APPDATA%\ExitLock` 不可写，ExitLock 会改用程序文件夹里的 `data\`，这时日志和备份在 `D:\ExitLock\data\` 下。
 
-**新版本运行一段时间后才出问题**（超过 20 秒，自动回滚不会触发）：备份仍在 `%APPDATA%\ExitLock\update-backup\v0.14.0`，可以手动退回——先按第 1 步退出托盘（保持保护），再：
+**新版本运行一段时间后才出问题**（它已完成启动、写入了 `update-started.txt` 之后；0.14.x 的脚本：超过 20 秒之后，自动回滚不会触发）：备份仍在 `%APPDATA%\ExitLock\update-backup\v0.14.0`，可以手动退回——先按第 1 步退出托盘（保持保护），再：
 
 ```powershell
 robocopy (Join-Path $env:APPDATA 'ExitLock\update-backup\v0.14.0') 'D:\ExitLock' /E

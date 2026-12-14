@@ -39,6 +39,19 @@ namespace ExitLock
             }, false);
             check(r != null && r.RolledBack, "update result: a rollback after the new version's seen mark");
 
+            // the new version did not come up (no started mark within the time) and was ended (since 0.15.0)
+            r = parse(new[]
+            {
+                t + "2 update 0.15.0 -> v0.15.1: OK (robocopy 1)",
+                t + "4 result seen by 0.15.1",
+                t + "5 update 0.15.0 -> v0.15.1: ROLLED BACK to v0.15.0 (did not finish starting within 60 s)",
+            }, false);
+            check(r != null && r.RolledBack && r.RolledBackTo == "v0.15.0" && r.Detail == "did not finish starting within 60 s" && r.Text.Contains("v0.15.0"),
+                "update result: rolled back when the new version did not finish starting");
+            // ... and its started line after the OK is no result of its own
+            r = parse(new[] { t + "2 update 0.15.0 -> v0.15.1: OK (robocopy 1)", t + "4 update 0.15.0 -> v0.15.1: started" }, false);
+            check(r != null && r.Ok && !r.RolledBack, "update result: the started line keeps the OK");
+
             r = parse(new[] { t + "2 update 0.13.1 -> v0.13.2: OK (robocopy 1)" }, false);
             check(r != null && r.Ok && !r.RolledBack && r.RolledBackTo == "" && r.Detail == "robocopy 1", "update result: ok");
 
@@ -60,7 +73,7 @@ namespace ExitLock
             int clear = s.IndexOf("Remove-Item -LiteralPath $bakRoot -Recurse", StringComparison.Ordinal);
             int backup = s.IndexOf("& robocopy.exe $dst $bak /E /XD (Join-Path $dst 'data') $bakRoot", StringComparison.Ordinal);
             int copy = s.IndexOf("& robocopy.exe $src $dst /E", StringComparison.Ordinal);
-            int wait = s.IndexOf(".WaitForExit(" + Updater.StartGraceSeconds * 1000 + ")", StringComparison.Ordinal);
+            int wait = s.IndexOf("$until = (Get-Date).AddSeconds(" + Updater.StartGraceSeconds + ")", StringComparison.Ordinal);
             int restore = s.IndexOf("& robocopy.exe $bak $dst /E", StringComparison.Ordinal);
             int rolled = s.IndexOf("': ROLLED BACK to ' + $old", StringComparison.Ordinal);
             check(s.IndexOf("Wait-Process -Id 1234", StringComparison.Ordinal) < clear && clear < backup && backup < copy && copy < wait && wait < restore && restore < rolled &&
@@ -69,15 +82,28 @@ namespace ExitLock
                   s.Contains("$log = 'C:\\Users\\x\\AppData\\Roaming\\ExitLock\\update.log'"), "apply.ps1: backup folder, old version and log");
             check(s.Split(new[] { "-ArgumentList '--preview-glyphs \"C:\\o\\started.png\"'" }, StringSplitOptions.None).Length == 3, "apply.ps1: both starts pass the start arguments");
             check(s.All(c => c < 128), "apply.ps1 is ASCII");
-            check(!Updater.ApplyScript("a", "b", "c", "1.0.0", "v1.0.1", 1, null).Contains("-ArgumentList"), "apply.ps1: no start arguments");
+            // the tray's update: only the new version gets --after-update with the started mark's path, and
+            // the script waits for that version in it; one that does not come up is ended and rolled back
+            string tray = Updater.ApplyScript("a", "b", @"C:\d", "1.0.0", "v1.0.1", 1, null);
+            check(tray.Split(new[] { "-ArgumentList " }, StringSplitOptions.None).Length == 2 &&
+                  tray.Contains("-ArgumentList '" + Updater.AfterUpdateSwitch + " \"C:\\d\\" + Updater.StartedMarker + "\"' -PassThru") &&
+                  tray.Contains("$started = 'C:\\d\\" + Updater.StartedMarker + "'") && tray.Contains("$want = '1.0.1'"),
+                "apply.ps1: the tray's update starts the new version with --after-update and waits for its version");
+            check(tray.Contains("$why = 'did not finish starting within " + Updater.StartGraceSeconds + " s'") && tray.IndexOf("$p.Kill()", StringComparison.Ordinal) > 0 &&
+                  tray.IndexOf("Remove-Item -LiteralPath $started", StringComparison.Ordinal) < tray.IndexOf("-ArgumentList '" + Updater.AfterUpdateSwitch, StringComparison.Ordinal),
+                "apply.ps1: an old started mark is removed first; a new version that does not come up is ended");
         }
 
-        /// <summary>--apply-script &lt;out.ps1&gt; &lt;src&gt; &lt;dst&gt; &lt;dataDir&gt; &lt;from&gt; &lt;tag&gt; &lt;pid&gt; [startArgs]: writes the update's apply.ps1.</summary>
+        /// <summary>
+        /// --apply-script &lt;out.ps1&gt; &lt;src&gt; &lt;dst&gt; &lt;dataDir&gt; &lt;from&gt; &lt;tag&gt; &lt;pid&gt; [startArgs [startSeconds]]:
+        /// writes the update's apply.ps1 (startSeconds: how long the new version has to come up, default <see cref="Updater.StartGraceSeconds"/>).
+        /// </summary>
         static int ApplyScriptTest(string[] a)
         {
-            int pid;
+            int pid, seconds = Updater.StartGraceSeconds;
             if (!int.TryParse(a[7], out pid)) return 2;
-            string text = Updater.ApplyScript(a[2], a[3], a[4], a[5], a[6], pid, a.Length >= 9 ? a[8] : null);
+            if (a.Length >= 10 && !int.TryParse(a[9], out seconds)) return 2;
+            string text = Updater.ApplyScript(a[2], a[3], a[4], a[5], a[6], pid, a.Length >= 9 && a[8].Length > 0 ? a[8] : null, seconds);
             File.WriteAllText(a[1], text, new UTF8Encoding(true));
             return 0;
         }

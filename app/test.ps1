@@ -1790,8 +1790,10 @@ if ($mutexOk) { Write-Host 'PASS the update waits for the tray mutex and logs ro
 
 # The update's apply.ps1 (Updater.ApplyScript) run for real on scratch folders, with a copy of cmd.exe
 # standing in for ExitLock.exe (its start arguments set its exit code): a good update keeps the new
-# files and leaves one backup (without data\); a new version that quits with an error, and a copy that
-# fails on a locked file, are rolled back to the backup, and update.log says so the way the app reads it.
+# files and leaves one backup (without data\); so does a new version that writes its version into
+# data\update-started.txt and keeps running (as the tray does once it is up); a new version that quits
+# with an error, one that neither comes up nor exits (ended after 3 s here), and a copy that fails on a
+# locked file are rolled back to the backup, and update.log says so the way the app reads it.
 $trayRunning = $false
 try { $mx = [Threading.Mutex]::OpenExisting('Local\ExitLockTray'); $mx.Dispose(); $trayRunning = $true } catch { }
 if ($trayRunning) {
@@ -1802,7 +1804,7 @@ if ($trayRunning) {
     $gone = Start-Process -FilePath $cmdExe -ArgumentList '/c exit' -WindowStyle Hidden -PassThru
     $gone.WaitForExit()
     $applyGot = @()
-    foreach ($case in 'ok', 'crash', 'locked') {
+    foreach ($case in 'ok', 'crash', 'locked', 'started', 'hang') {
         $d = Join-Path $applyRoot $case
         $src = Join-Path $d 'new\ExitLock'
         $dst = Join-Path $d 'ExitLock'
@@ -1816,19 +1818,22 @@ if ($trayRunning) {
         Set-Content -LiteralPath (Join-Path $dst 'scripts\deploy.ps1') -Value '# old version' -Encoding ASCII
         Set-Content -LiteralPath (Join-Path $data 'settings.txt') -Value 'mine' -Encoding ASCII
         $ps = Join-Path $d 'apply.ps1'
-        $exitArgs = $(if ($case -eq 'crash') { '/c exit 3' } else { '/c exit 0' })
-        $code = Invoke-Exe ('--apply-script "' + $ps + '" "' + $src + '" "' + $dst + '" "' + $data + '" 1.2.3 v1.2.4 ' + $gone.Id + ' "' + $exitArgs + '"')
+        $exitArgs = $(if ($case -eq 'crash') { '/c exit 3' } elseif ($case -eq 'started') { '/c echo 1.2.4>data\update-started.txt& ping -n 8 127.0.0.1 >nul' }
+                      elseif ($case -eq 'hang') { '/c ping -n 10 127.0.0.1 >nul' } else { '/c exit 0' })
+        $secs = $(if ($case -eq 'hang') { ' 3' } else { '' })
+        $code = Invoke-Exe ('--apply-script "' + $ps + '" "' + $src + '" "' + $dst + '" "' + $data + '" 1.2.3 v1.2.4 ' + $gone.Id + ' "' + $exitArgs + '"' + $secs)
         $lock = $null
         # read-only sharing: the backup can read it, the copy of the new version cannot replace it
         if ($case -eq 'locked') { $lock = [IO.File]::Open((Join-Path $dst 'version.txt'), 'Open', 'Read', 'Read') }
         try { & $ps51 -NoProfile -ExecutionPolicy Bypass -File $ps *> $null } finally { if ($lock) { $lock.Dispose() } }
         $log = Join-Path $data 'update.log'
         $last = $(if (Test-Path -LiteralPath $log) { @(Get-Content -LiteralPath $log | Where-Object { $_ -match ': (OK|FAILED|ROLLED BACK)' }) | Select-Object -Last 1 } else { '' })
+        $up = $(if (Test-Path -LiteralPath $log) { @(Get-Content -LiteralPath $log | Where-Object { $_ -match ': started$' }).Count } else { 0 })
         $bak = Join-Path $data 'update-backup\v1.2.3'
         $resOut = Join-Path $d 'result.txt'
         $null = Invoke-Exe ('--update-result "' + $log + '" "' + $resOut + '"')
         $applyGot += $case + ': gen=' + $code +
-            ' line=' + ($last -replace '^\S+ \S+ ', '') +
+            ' line=' + ($last -replace '^\S+ \S+ ', '') + ' up=' + $up +
             ' now=' + (Get-Content -LiteralPath (Join-Path $dst 'version.txt')) + '/' + (Get-Content -LiteralPath (Join-Path $dst 'scripts\deploy.ps1')) +
             ' backup=' + $(if (Test-Path -LiteralPath (Join-Path $bak 'version.txt')) { Get-Content -LiteralPath (Join-Path $bak 'version.txt') } else { 'missing' }) +
             ' exe=' + (Test-Path -LiteralPath (Join-Path $bak 'ExitLock.exe')) +
@@ -1839,12 +1844,16 @@ if ($trayRunning) {
     }
     $got = ($applyGot -join ' | ') -replace 'robocopy \d+', 'robocopy N'
     $common = ' backup=old version exe=True bakdata=False oldbak=False mine=mine'
-    $want = 'ok: gen=0 line=update 1.2.3 -> v1.2.4: OK (robocopy N) now=new/# new' + $common +
+    $want = 'ok: gen=0 line=update 1.2.3 -> v1.2.4: OK (robocopy N) up=0 now=new/# new' + $common +
             ' result=ok=True rolledBack=False to= from=1.2.3 target=v1.2.4 detail=robocopy N named=True | ' +
-            'crash: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (exited with code 3 within 20 s) now=old version/# old version' + $common +
-            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=exited with code 3 within 20 s named=True | ' +
-            'locked: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (robocopy N) now=old version/# old version' + $common +
-            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=robocopy N named=True'
+            'crash: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (exited with code 3 within 60 s) up=0 now=old version/# old version' + $common +
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=exited with code 3 within 60 s named=True | ' +
+            'locked: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (robocopy N) up=0 now=old version/# old version' + $common +
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=robocopy N named=True | ' +
+            'started: gen=0 line=update 1.2.3 -> v1.2.4: OK (robocopy N) up=1 now=new/# new' + $common +
+            ' result=ok=True rolledBack=False to= from=1.2.3 target=v1.2.4 detail=robocopy N named=True | ' +
+            'hang: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (did not finish starting within 3 s) up=0 now=old version/# old version' + $common +
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=did not finish starting within 3 s named=True'
     if ($got -eq $want) { Write-Host 'PASS apply.ps1 backs up, and rolls back a failed update' } else { Write-Host "FAIL apply.ps1 rollback : $got"; $fail++ }
 }
 

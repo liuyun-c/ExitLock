@@ -11,6 +11,10 @@ namespace ExitLock
 {
     static partial class Program
     {
+        // Set by --after-update (the first start of a new version, from the update's apply.ps1) until
+        // the tray is up: the file it then writes its version into. Meanwhile Crash exits with an error.
+        static volatile string _afterUpdate;
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -170,7 +174,7 @@ namespace ExitLock
             // this process exits; the copied exe then renders --preview-glyphs into <outdir>\started.png.
             // For a scratch copy of the program only (it replaces the folder it runs from).
             if (args.Length >= 2 && args[0] == "--update-selftest") return UpdateSelfTest(args[1]);
-            // ExitLock.exe --apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs]: writes the
+            // ExitLock.exe --apply-script <out.ps1> <src> <dst> <dataDir> <from> <tag> <pid> [startArgs [startSeconds]]: writes the
             // update's apply.ps1 (test.ps1 runs it on scratch folders). --update-result <update.log> <out>: what
             // the next start would report about the last update. (Program.UpdateChecks.cs)
             if (args.Length >= 8 && args[0] == "--apply-script") return ApplyScriptTest(args);
@@ -272,6 +276,19 @@ namespace ExitLock
                 args = new string[0];
             }
 
+            // ExitLock.exe --after-update "<dataDir>\update-started.txt": the new version's first start by the
+            // update's apply.ps1 (Updater.ApplyScript). Runs as the tray; see MarkStartedAfterUpdate and Crash.
+            if (args.Length >= 2 && args[0] == Updater.AfterUpdateSwitch)
+            {
+                try
+                {
+                    if (Path.IsPathRooted(args[1]) && string.Equals(Path.GetFileName(args[1]), Updater.StartedMarker, StringComparison.OrdinalIgnoreCase))
+                        _afterUpdate = args[1];
+                }
+                catch (ArgumentException) { } // not a path
+                args = new string[0];
+            }
+
             // An unknown or malformed switch must never fall through to tray mode
             // (first run would set autostart and create the desktop shortcut).
             if (args.Length > 0 && args[0].StartsWith("--")) return 64;
@@ -306,7 +323,9 @@ namespace ExitLock
                 try { if (firstRun) File.WriteAllText(marker, DateTime.Now.ToString("o")); } catch { }
                 if (Legacy.DataDirMoved != null) App.Log(Legacy.DataDirMoved);
 
-                Application.Run(new TrayApp(show, firstRun));
+                var tray = new TrayApp(show, firstRun);
+                if (_afterUpdate != null) MarkStartedAfterUpdate();
+                Application.Run(tray);
                 GC.KeepAlive(mutex);
                 return 0;
             }
@@ -1069,9 +1088,41 @@ namespace ExitLock
             }
         }
 
+        /// <summary>
+        /// The first start after an update is up: a moment after the tray's message loop runs (so what
+        /// the tray posted at its start has run too), its version goes into the file apply.ps1 waits
+        /// for, and from then on a crash shows its dialog again.
+        /// </summary>
+        static void MarkStartedAfterUpdate()
+        {
+            var t = new System.Windows.Forms.Timer { Interval = 2000 };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                t.Dispose();
+                string marker = _afterUpdate;
+                try
+                {
+                    File.WriteAllText(marker, App.Version, new UTF8Encoding(false));
+                    App.Log("update: started " + App.Version + " (" + marker + ")");
+                    _afterUpdate = null;
+                }
+                catch (Exception x) { App.Log("update: could not write " + marker + ": " + x.Message); }
+            };
+            t.Start();
+        }
+
         static void Crash(Exception e)
         {
             App.Log("crash: " + e);
+            // The first start after an update, before it is up: no dialog, which would keep this process
+            // running so the update counted as done. Exit with an error, and apply.ps1 puts the old
+            // version back. (From 0.15.0's apply.ps1 on: 0.14.0's does not pass --after-update.)
+            if (_afterUpdate != null)
+            {
+                App.Log("crash during the first start after an update: exit 3, the update is rolled back");
+                Environment.Exit(3);
+            }
             try
             {
                 Dialog.Show((e == null ? L.T("未知错误", "Unknown error") : e.Message) + L.T("\n\n详情记录于 ", "\n\nDetails are in ") + App.LogPath +
