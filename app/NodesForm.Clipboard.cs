@@ -182,6 +182,7 @@ namespace ExitLock
                     return;
                 }
                 App.Log("nodes: profile written (" + changeCount + " changes), loading it into " + CoreHost.Current.Name);
+                OldFiles.PruneBackups(_path);
                 // the subscriptions the jumps came from, for 订阅更新 (only jumps that are in the written profile)
                 try
                 {

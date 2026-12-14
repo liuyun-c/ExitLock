@@ -307,6 +307,7 @@ namespace ExitLock
                     message = L.T("写入配置失败（未作更改）：", "Writing the profile failed (nothing changed): ") + e.Message;
                     return false;
                 }
+                OldFiles.PruneBackups(path);
                 try
                 {
                     List<SubscriptionEntry> kept = SubscriptionSync.Read();

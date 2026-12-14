@@ -716,7 +716,11 @@ namespace ExitLock
                 File.Copy(backup, path, true);
                 throw new InvalidOperationException(L.T("profiles.yaml 修改后校验不一致，已恢复原样", "profiles.yaml did not read back as written, so it was put back as it was"));
             }
-            if (!test) App.Log("profiles.yaml: dropped a group's recorded selection (backup " + Path.GetFileName(backup) + ")");
+            if (!test)
+            {
+                App.Log("profiles.yaml: dropped a group's recorded selection (backup " + Path.GetFileName(backup) + ")");
+                OldFiles.PruneBackups(Path.Combine(Paths.DataDir, "profiles.yaml"));
+            }
             return true;
         }
 

@@ -230,10 +230,22 @@ namespace ExitLock
             _tray.ShowBalloonTip(ms, title, text, icon);
         }
 
+        Timer _netCheck; // the check after a network change: started again by each event (one burst, one check)
+
         void OnNetworkChanged(object sender, EventArgs e)
         {
-            // TUN up/down shows up here; re-check soon, including exits.
-            Post(() => { _pace.Reset(); CheckSoon(3000, false); });
+            // TUN up/down shows up here, often as a burst of events; re-check 3 s after the last, including exits.
+            Post(() =>
+            {
+                _pace.Reset();
+                if (_netCheck == null)
+                {
+                    _netCheck = new Timer { Interval = 3000 };
+                    _netCheck.Tick += (s, a) => { _netCheck.Stop(); _lastExitCheck = DateTime.MinValue; Tick(false); };
+                }
+                _netCheck.Stop();
+                _netCheck.Start();
+            });
         }
 
         void OnSessionEnding(object sender, SessionEndingEventArgs e)
@@ -2162,6 +2174,7 @@ namespace ExitLock
             if (_showWait != null) _showWait.Unregister(null);
             _timer.Stop();
             if (_updateTimer != null) _updateTimer.Dispose();
+            if (_netCheck != null) _netCheck.Dispose();
             if (_meter != null) _meter.Dispose();
             _tray.Visible = false;
             _tray.Dispose();
