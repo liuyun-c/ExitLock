@@ -27,6 +27,100 @@ namespace ExitLock
                    t.IndexOfAny(new[] { ' ', '\n', '\t' }) < 0;
         }
 
+        // one-click import links that providers' 一键导入 buttons hand to a client: the subscription is in "url="
+        static readonly string[] InstallSchemes = { "clash", "clash-verge", "clashmeta", "clash-meta", "mihomo", "flclash", "clash-nyanpasu", "stash", "sing-box", "hiddify" };
+
+        /// <summary>
+        /// The subscription address inside a one-click import link (clash://install-config?url=…,
+        /// clash-verge://…, sing-box://import-remote-profile?url=…, …), decoded; null when
+        /// <paramref name="t"/> is not one, or its url is not an http(s) address.
+        /// </summary>
+        public static string FromInstallLink(string t)
+        {
+            t = (t ?? "").Trim();
+            int colon = t.IndexOf("://", StringComparison.Ordinal);
+            if (colon <= 0) return null;
+            string scheme = t.Substring(0, colon).ToLowerInvariant();
+            if (Array.IndexOf(InstallSchemes, scheme) < 0) return null;
+            int q = t.IndexOf('?');
+            if (q < 0) return null;
+            string query = t.Substring(q + 1);
+            int hash = query.IndexOf('#');
+            if (hash >= 0) query = query.Substring(0, hash);
+            int at = query.StartsWith("url=", StringComparison.OrdinalIgnoreCase) ? 0 : query.IndexOf("&url=", StringComparison.OrdinalIgnoreCase) + 1;
+            if (at <= 0 && !query.StartsWith("url=", StringComparison.OrdinalIgnoreCase)) return null;
+            string raw = query.Substring(at + 4);
+            string url;
+            if (raw.StartsWith("http", StringComparison.OrdinalIgnoreCase) && raw.IndexOf("%3A", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                // not encoded: its own "&" pieces stay, up to a trailing name= (the profile's name)
+                int name = raw.IndexOf("&name=", StringComparison.OrdinalIgnoreCase);
+                url = (name >= 0 ? raw.Substring(0, name) : raw).Trim();
+            }
+            else
+            {
+                int amp = raw.IndexOf('&');
+                if (amp >= 0) raw = raw.Substring(0, amp);
+                try { url = Uri.UnescapeDataString(raw).Trim(); }
+                catch (Exception) { return null; }
+            }
+            return IsUrl(url) ? url : null;
+        }
+
+        /// <summary>The address to download: the url of a one-click import link, else the text itself (trimmed).</summary>
+        public static string Normalize(string t)
+        {
+            return FromInstallLink(t) ?? (t ?? "").Trim();
+        }
+
+        /// <summary>A subscription address, or a one-click import link holding one.</summary>
+        public static bool IsAddress(string t)
+        {
+            return IsUrl(t) || FromInstallLink(t) != null;
+        }
+
+        /// <summary>
+        /// A failed download in plain words, about the subscription (not GitHub): what the provider's
+        /// answer means, and what to do.
+        /// </summary>
+        public static string Explain(Exception e)
+        {
+            var we = e as WebException;
+            if (we == null) return e.Message;
+            var resp = we.Response as HttpWebResponse;
+            if (resp != null)
+            {
+                int code = (int)resp.StatusCode;
+                if (code == 401 || code == 403)
+                    return L.T("订阅服务器拒绝了请求（" + code + "）：订阅可能已到期、流量已用完，或链接已被重置。请到机场网站重新复制订阅链接",
+                               "The subscription server refused (" + code + "): the plan may have expired or run out, or the link was reset. Copy the subscription link again from the provider's site");
+                if (code == 404 || code == 410)
+                    return L.T("订阅地址不存在（" + code + "）：链接可能没有复制完整，或已被机场重置。请到机场网站重新复制",
+                               "The subscription address does not exist (" + code + "): it may not have been copied in full, or the provider reset it. Copy it again from the provider's site");
+                if (code == 429)
+                    return L.T("订阅服务器说请求太频繁（429），请过几分钟再试", "The subscription server says too many requests (429). Try again in a few minutes");
+                if (code >= 500)
+                    return L.T("机场的订阅服务器出错（" + code + "），通常是对方的问题，请稍后再试", "The provider's subscription server failed (" + code + "), usually on their side. Try again later");
+                return L.T("订阅服务器返回错误（" + code + "）", "The subscription server answered with an error (" + code + ")");
+            }
+            switch (we.Status)
+            {
+                case WebExceptionStatus.Timeout:
+                    return L.T("连接订阅服务器超时：订阅网址可能在本地网络被屏蔽，可稍后再试，或在机场网站换用备用订阅地址",
+                               "Connecting to the subscription server timed out: the address may be blocked on this network. Try later, or use the provider's backup subscription address");
+                case WebExceptionStatus.NameResolutionFailure:
+                    return L.T("找不到订阅网址的服务器（域名无法解析）：地址可能写错，或该域名已被屏蔽",
+                               "The subscription address's server was not found (its name did not resolve): the address may be wrong, or the name is blocked");
+                case WebExceptionStatus.ConnectFailure:
+                    return L.T("无法连接订阅服务器：网址可能被屏蔽，或对方暂时不可用", "Cannot connect to the subscription server: the address may be blocked, or the server is down for now");
+                case WebExceptionStatus.TrustFailure:
+                case WebExceptionStatus.SecureChannelFailure:
+                    return L.T("订阅服务器的证书验证未通过（可能被劫持，或网址写错），为了安全没有下载",
+                               "The subscription server's certificate did not verify (the connection may be tampered with, or the address is wrong), so nothing was downloaded");
+            }
+            return L.T("网络错误：", "Network error: ") + we.Message;
+        }
+
         /// <summary>
         /// The subscription's text (network; throws on failure). Through the TUN, like every other check;
         /// the profile sends the subscription hosts to the jump group alone (ProfileEditor.SetSubscriptionRoutes,

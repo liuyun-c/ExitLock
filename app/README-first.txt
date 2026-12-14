@@ -3,6 +3,7 @@
 1. 放在固定位置运行
    把整个 ExitLock 文件夹（连同 scripts、config）放到 D:\ExitLock 这类位置，不要放在桌面。
    部分安全软件会限制桌面上的程序及其启动的脚本。
+   放在桌面、「下载」或压缩包里运行时，ExitLock 会提示并可以帮你搬到 D:\ExitLock 这类位置。
 
 2. 首次运行
    双击 ExitLock.exe。程序没有代码签名，如出现 SmartScreen 提示，选择「更多信息 → 仍要运行」。
@@ -13,7 +14,8 @@
      - 其他客户端：Mihomo Party、FlClash、Clash Nyanpasu 等，部署前打开它并开启虚拟网卡（TUN）模式，
        节点在该客户端中管理。
    请事先准备（使用其他客户端时不需要）：
-     - 跳板节点的分享链接（Hysteria2、VLESS + REALITY、Trojan、Shadowsocks、VMess、TUIC v5、AnyTLS）或订阅地址；
+     - 跳板节点的分享链接（Hysteria2、VLESS + REALITY、Trojan、Shadowsocks、VMess、TUIC v5、AnyTLS）或订阅地址
+       （机场网站的「一键导入 Clash」链接也可以；先复制好，向导会自动填入）；
      - 住宅 SOCKS5（host:端口:用户名:密码）。
    连接方式：
      - 链式代理（推荐）：本机 → 跳板 → 住宅 → 网站；

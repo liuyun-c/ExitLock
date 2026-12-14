@@ -86,9 +86,42 @@ namespace ExitLock
             _tbJ1.SelectedText = WizardLinks.OneLine(clip);
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern uint GetClipboardSequenceNumber();
+
+        StatusLine _lbClip;      // "filled in from the clipboard", while box 1 still holds that
+        string _clipFilled;      // what was put into box 1 from the clipboard
+        uint _clipSeq;           // the clipboard looked at last: not read again until it changes
+
+        /// <summary>
+        /// 节点信息 opens with 跳板 1 empty: a link or subscription address the user just copied (a share link,
+        /// several, a provider's 一键导入 link, an address that looks like a subscription) goes into the box,
+        /// so pasting is not needed. Nothing else on the clipboard is taken, and nothing is installed by itself.
+        /// </summary>
+        void FillFromClipboard()
+        {
+            if (_preview || _imported != null || !_jumpBox.Visible || _tbJ1.Text.Trim().Length > 0) return;
+            uint seq = GetClipboardSequenceNumber();
+            if (seq == _clipSeq) return;
+            _clipSeq = seq;
+            string t;
+            try { t = Clipboard.ContainsText() ? Clipboard.GetText() : null; }
+            catch (System.Runtime.InteropServices.ExternalException) { _clipSeq = 0; return; } // busy: next time
+            t = WizardLinks.FromClipboard(t);
+            if (t == null) return;
+            _clipFilled = t;
+            _tbJ1.Text = t;
+            App.Log("wizard: jump box filled from the clipboard");
+        }
+
         /// <summary>Box 1 changed: what it holds now (a subscription address is downloaded shortly).</summary>
         void OnJ1Changed()
         {
+            if (_lbClip != null)
+                _lbClip.Set(_clipFilled != null && _tbJ1.Text == _clipFilled ? Mark.Info : Mark.None,
+                    _clipFilled != null && _tbJ1.Text == _clipFilled
+                        ? L.T("已自动填入你刚复制的链接。不是要用的，清空这一栏即可。", "Filled in from what you just copied. Not the one to use? Clear the box.")
+                        : "");
             _subTimer.Stop();
             _subGen++;
             _subFetching = false;
@@ -163,7 +196,7 @@ namespace ExitLock
                 int unknown = 0;
                 string err = null;
                 try { nodes = Subscription.Parse(Subscription.Fetch(url), out unknown); }
-                catch (Exception e) { err = Updater.Explain(e); App.Log("wizard subscription: " + e.Message); }
+                catch (Exception e) { err = Subscription.Explain(e); App.Log("wizard subscription: " + e.Message); }
                 if (IsDisposed) return;
                 try { BeginInvoke((Action)(() => AfterSubscription(url, gen, nodes, unknown, err))); } catch (InvalidOperationException) { }
             });

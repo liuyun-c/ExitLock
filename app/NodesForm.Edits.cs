@@ -18,7 +18,7 @@ namespace ExitLock
         {
             string t = _tbJump.Text.Trim();
             if (t.Length == 0) { SetHint(_hintJump, null, ""); return; }
-            if (Subscription.IsUrl(t))
+            if (Subscription.IsAddress(t))
             {
                 SetHint(_hintJump, true, L.T("订阅地址：点击「添加」下载，再勾选要添加的节点", "A subscription address: click Add to download it, then tick the nodes to add"));
                 return;
@@ -34,7 +34,7 @@ namespace ExitLock
         void AddJump()
         {
             if (!_btnAddJump.Enabled) return;
-            if (Subscription.IsUrl(_tbJump.Text)) { ImportSubscription(_tbJump.Text.Trim()); return; }
+            if (Subscription.IsAddress(_tbJump.Text)) { ImportSubscription(Subscription.Normalize(_tbJump.Text)); return; }
             try
             {
                 JumpNode n = LinkParser.ParseJump(_tbJump.Text);
@@ -68,7 +68,7 @@ namespace ExitLock
                 int unknown = 0;
                 string err = null;
                 try { nodes = Subscription.Parse(Subscription.Fetch(url), out unknown); }
-                catch (Exception e) { err = Updater.Explain(e); App.Log("subscription: " + e.Message); }
+                catch (Exception e) { err = Subscription.Explain(e); App.Log("subscription: " + e.Message); }
                 if (IsDisposed) return;
                 try { BeginInvoke((Action)(() => AfterFetch(url, nodes, unknown, err))); } catch (InvalidOperationException) { }
             });

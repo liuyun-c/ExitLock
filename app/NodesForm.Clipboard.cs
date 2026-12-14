@@ -46,6 +46,19 @@ namespace ExitLock
             t = (t ?? "").Trim();
             if (t.Length < 8 || t.Length > 4096 || t.IndexOf('\n') >= 0) return; // one link
             if (t == _tbJump.Text.Trim() || t == _tbExit.Text.Trim()) return;
+            string sub = Subscription.FromInstallLink(t);
+            if (sub != null)
+            {
+                // a provider's 一键导入 link: its subscription, for 添加 to download (not once more when already remembered)
+                if (SubscriptionSync.Read().Any(x => x.Url == sub)) return;
+                if (!_tbJump.Enabled || (_tbJump.Text.Trim().Length > 0 && _tbJump.Text != _clipFilled)) return;
+                _clipFilled = t;
+                if (!_inputs[0].Visible) ShowInput(0, true);
+                _tbJump.Text = t;
+                SetHint(_hintJump, true, L.T("已从剪贴板填入机场的一键导入链接：点击「添加」下载订阅 ", "From the clipboard, a provider's one-click import link: click Add to download the subscription from ") + SafeHost(sub));
+                _body.ScrollControlIntoView(_tbJump.Parent ?? _tbJump);
+                return;
+            }
             if (IsJumpLink(t))
             {
                 JumpNode n;
@@ -75,6 +88,11 @@ namespace ExitLock
             _tbExit.Text = t;
             SetHint(_hintExit, true, L.T("已从剪贴板填入：", "From the clipboard: ") + r.Summary);
             _body.ScrollControlIntoView(_tbExit.Parent ?? _tbExit);
+        }
+
+        static string SafeHost(string url)
+        {
+            try { return new Uri(url).Host; } catch (UriFormatException) { return ""; }
         }
 
         void SetBusy(bool busy)

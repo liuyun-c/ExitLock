@@ -262,6 +262,16 @@ namespace ExitLock
                 args = new string[0];
             }
 
+            // ExitLock.exe --moved-from <old folder> <pid>: the copy Relocate.OfferMove made and started. Waits
+            // for the old instance, removes its files, then runs as the tray.
+            string movedFrom = null;
+            if (args.Length >= 3 && args[0] == "--moved-from")
+            {
+                movedFrom = args[1];
+                Relocate.WaitFor(args[2]);
+                args = new string[0];
+            }
+
             // An unknown or malformed switch must never fall through to tray mode
             // (first run would set autostart and create the desktop shortcut).
             if (args.Length > 0 && args[0].StartsWith("--")) return 64;
@@ -285,6 +295,9 @@ namespace ExitLock
                 // The old tray program (from when this was called ClashGuard) first: it holds the old
                 // data folder, which Paths.DataDir then moves to the new one.
                 Legacy.StopOldTray();
+                // on the Desktop, in Downloads ... before the first deployment: offered a move (then the copy runs)
+                if (movedFrom != null) Relocate.FinishMove(movedFrom);
+                else if (Relocate.OfferMove()) return 0;
                 string marker = Path.Combine(Paths.DataDir, "first-run.done");
                 bool firstRun = !File.Exists(marker);
                 // (uptime: a start within a few minutes of boot was the login autostart)
@@ -687,6 +700,54 @@ namespace ExitLock
             List<JumpNode> links = Subscription.Parse(File.ReadAllText(Path.Combine(testdata, "subscription-b64.txt"), Encoding.UTF8), out unknown);
             check(links.Count == 2 && unknown == 1 && links[0].Name == "TJ-Sub", "base64 links " + links.Count + "/" + unknown);
             check(Subscription.IsUrl("https://sub.example.com/api?token=x") && !Subscription.IsUrl("hysteria2://a@b:1") && !Subscription.IsUrl("https://a b"), "subscription url");
+            // 一键导入 links: the address inside (encoded, or not with its own "&" pieces), and nothing else
+            const string subAddr = "https://sub.example.com/api/v1/client/subscribe?token=abc&flag=clash";
+            check(Subscription.FromInstallLink("clash://install-config?url=" + Uri.EscapeDataString(subAddr) + "&name=Example") == subAddr, "install link encoded");
+            check(Subscription.FromInstallLink("clash-verge://install-config?url=" + subAddr + "&name=Example") == subAddr, "install link plain");
+            check(Subscription.FromInstallLink("sing-box://import-remote-profile?url=" + Uri.EscapeDataString(subAddr) + "#Example") == subAddr, "install link sing-box");
+            check(Subscription.FromInstallLink("CLASHMETA://install-config?name=x&url=" + Uri.EscapeDataString(subAddr)) == subAddr, "install link url later");
+            check(Subscription.FromInstallLink("clash://install-config?url=file%3A%2F%2F%2Fc%3A%2Fx.yaml") == null && Subscription.FromInstallLink("hysteria2://a@b:1?url=https://x") == null &&
+                  Subscription.FromInstallLink("clash://install-config") == null && Subscription.FromInstallLink(subAddr) == null, "install link refused");
+            JumpInput subInst = WizardLinks.Classify("  clash://install-config?url=" + Uri.EscapeDataString(subAddr) + "  ");
+            check(subInst.What == JumpInput.Kind.Subscription && subInst.Url == subAddr, "install link in the wizard box");
+            check(WizardLinks.Classify("clash://install-config?url=" + Uri.EscapeDataString(subAddr) + " hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#A").What == JumpInput.Kind.Invalid, "install link among links");
+            // the clipboard, when the wizard's 节点信息 opens: links and subscriptions only
+            check(WizardLinks.FromClipboard("hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#A\r\nhysteria2://example-password@hy2.example.com:443/?sni=hy2.example.com#B\r\n") == "hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#A hysteria2://example-password@hy2.example.com:443/?sni=hy2.example.com#B", "clipboard links");
+            check(WizardLinks.FromClipboard(subAddr) == subAddr && WizardLinks.FromClipboard("https://example.com/s/Ab12Cd34Ef") != null, "clipboard subscription");
+            check(WizardLinks.FromClipboard("https://www.example.com/news/today") == null && WizardLinks.FromClipboard("hello world, nothing here") == null &&
+                  WizardLinks.FromClipboard("192.0.2.5:1080:user1:example") == null && WizardLinks.FromClipboard("socks5://u:p@192.0.2.5:1080") == null && WizardLinks.FromClipboard("") == null, "clipboard other text");
+            // a failed download says what it means for the subscription, not GitHub
+            string subWhy = Subscription.Explain(new System.Net.WebException("x", System.Net.WebExceptionStatus.Timeout)) + Subscription.Explain(new System.Net.WebException("x", System.Net.WebExceptionStatus.NameResolutionFailure)) +
+                         Subscription.Explain(new System.Net.WebException("x", System.Net.WebExceptionStatus.TrustFailure));
+            // a program folder in a poor place, and the move: only the release's files copied, and only
+            // identical copies removed from the old place (a file of the user's, and a changed one, stay)
+            check(Relocate.Why(@"C:\Users\a\Desktop\ExitLock", @"C:\Users\a\Desktop", @"C:\Users\a\Downloads", @"C:\Users\a\AppData\Local\Temp\") != null &&
+                  Relocate.Why(@"C:\Users\a\Downloads\ExitLock-v0.14.0\ExitLock", @"C:\Users\a\Desktop", @"C:\Users\a\Downloads", @"C:\Users\a\AppData\Local\Temp\") != null &&
+                  Relocate.Why(@"C:\Users\a\AppData\Local\Temp\Temp1_ExitLock.zip\ExitLock", @"C:\Users\a\Desktop", @"C:\Users\a\Downloads", @"C:\Users\a\AppData\Local\Temp\") != null &&
+                  Relocate.Why(@"D:\ExitLock", @"C:\Users\a\Desktop", @"C:\Users\a\Downloads", @"C:\Users\a\AppData\Local\Temp\") == null &&
+                  Relocate.Why(@"C:\Users\a\DesktopTools\ExitLock", @"C:\Users\a\Desktop", @"C:\Users\a\Downloads", @"C:\Users\a\AppData\Local\Temp\") == null, "poor locations");
+            string mvRoot = Path.Combine(outDir, "relocate");
+            if (Directory.Exists(mvRoot)) Directory.Delete(mvRoot, true);
+            string mvOld = Path.Combine(mvRoot, "ExitLock-v9", "ExitLock"), mvNew = Path.Combine(mvRoot, "D", "ExitLock");
+            Directory.CreateDirectory(Path.Combine(mvOld, "scripts"));
+            Directory.CreateDirectory(Path.Combine(mvOld, "docs", "img"));
+            File.WriteAllText(Path.Combine(mvOld, "ExitLock.exe"), "exe");
+            File.WriteAllText(Path.Combine(mvOld, "scripts", "deploy.ps1"), "deploy");
+            File.WriteAllText(Path.Combine(mvOld, "docs", "img", "a.png"), "png");
+            File.WriteAllText(Path.Combine(mvOld, "notes-of-mine.txt"), "mine");
+            check(Relocate.OwnFolder(mvOld) && !Relocate.OwnFolder(Path.GetDirectoryName(mvOld)), "own folder");
+            Relocate.Copy(mvOld, mvNew);
+            bool mvCopied = File.Exists(Path.Combine(mvNew, "docs", "img", "a.png")) && File.Exists(Path.Combine(mvNew, "scripts", "deploy.ps1")) && !File.Exists(Path.Combine(mvNew, "notes-of-mine.txt"));
+            bool mvRefused = false;
+            try { Relocate.Copy(mvOld, mvNew); } catch (IOException) { mvRefused = true; }
+            File.WriteAllText(Path.Combine(mvOld, "scripts", "deploy.ps1"), "changed here");
+            int mvLeft = Relocate.CleanOld(mvOld, mvNew);
+            check(mvCopied && mvRefused && mvLeft == 2 && File.Exists(Path.Combine(mvOld, "notes-of-mine.txt")) && File.Exists(Path.Combine(mvOld, "scripts", "deploy.ps1")) &&
+                  !File.Exists(Path.Combine(mvOld, "ExitLock.exe")) && !Directory.Exists(Path.Combine(mvOld, "docs")) && File.Exists(Path.Combine(mvNew, "ExitLock.exe")), "move keeps what is not an identical copy " + mvLeft);
+            File.Delete(Path.Combine(mvOld, "notes-of-mine.txt"));
+            File.WriteAllText(Path.Combine(mvOld, "scripts", "deploy.ps1"), "deploy");
+            check(Relocate.CleanOld(mvOld, mvNew) == 0 && !Directory.Exists(mvOld) && !Directory.Exists(Path.GetDirectoryName(mvOld)) && Relocate.CleanOld(mvNew, mvNew) == -1, "move removes the old folder");
+            check(subWhy.IndexOf("GitHub", StringComparison.OrdinalIgnoreCase) < 0 && subWhy.Length > 40, "subscription errors " + subWhy);
             ProfileEditor ed = ProfileEditor.Load(profilePath);
             int before = ed.Jumps.Count(j => j.IsProxy && !j.Dead);
             foreach (JumpNode n in yaml.Concat(links)) ed.AddJump(n);

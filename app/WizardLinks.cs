@@ -54,6 +54,23 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// What the clipboard <paramref name="clip"/> puts into 跳板 1 when 节点信息 opens with the box empty:
+        /// share links (one, or several on their lines), a one-click import link, or an address that looks
+        /// like a subscription (any web page address does not: a token, "subscribe", "sub", "clash" ...);
+        /// null for anything else (no other text is taken from the clipboard).
+        /// </summary>
+        public static string FromClipboard(string clip)
+        {
+            string t = (clip ?? "").Trim();
+            if (t.Length < 8 || t.Length > 64 * 1024) return null;
+            if (Subscription.FromInstallLink(t) != null) return t;
+            if (Subscription.IsUrl(t))
+                return System.Text.RegularExpressions.Regex.IsMatch(t, @"(?i)(token=|subscri|[/?&._-]sub|clash|mihomo|flag=|/link/|/s/[A-Za-z0-9]{8,})") ? t : null;
+            JumpInput r = Classify(OneLine(t));
+            return r.What == JumpInput.Kind.Link || r.What == JumpInput.Kind.Links ? OneLine(t) : null;
+        }
+
+        /// <summary>
         /// The box's text: empty; one share link (parsed, or Invalid with the reason); several share links
         /// (the ones recognized, the rest counted); or one subscription address (http(s)://, downloaded by
         /// the wizard). A subscription address among other links is Invalid: it goes into the box alone.
@@ -63,10 +80,10 @@ namespace ExitLock
             var r = new JumpInput();
             string t = (text ?? "").Trim();
             if (t.Length == 0) return r;
-            if (Subscription.IsUrl(t))
+            if (Subscription.IsAddress(t))
             {
                 r.What = JumpInput.Kind.Subscription;
-                r.Url = t;
+                r.Url = Subscription.Normalize(t); // a one-click import link (clash://install-config?url=…): its address
                 return r;
             }
             List<string> pieces = Split(t);
@@ -84,7 +101,7 @@ namespace ExitLock
                 }
                 return r;
             }
-            if (pieces.Any(Subscription.IsUrl))
+            if (pieces.Any(Subscription.IsAddress))
             {
                 r.What = JumpInput.Kind.Invalid;
                 r.Error = L.T("订阅地址需要单独粘贴（框中只能有这一个地址）", "paste a subscription address on its own (only that address in the box)");

@@ -179,7 +179,12 @@ namespace ExitLock
                 CoreHost.Override = CoreHost.SampleBuiltin();
                 w._fakeOthers = new List<string>();
                 w._tbJ2.Text = "";
-                if (variant == "sub") w._tbJ1.Text = "https://sub.example.com/api/v1/client/subscribe?token=example";
+                if (variant == "sub")
+                {
+                    // a provider's 一键导入 link, as if just copied (the box is filled from the clipboard)
+                    w._clipFilled = "clash://install-config?url=https%3A%2F%2Fsub.example.com%2Fapi%2Fv1%2Fclient%2Fsubscribe%3Ftoken%3Dexample&name=Example";
+                    w._tbJ1.Text = w._clipFilled;
+                }
                 if (variant == "resonly") w._tbJ1.Text = "";
                 w.PickCore(Core.Builtin);
             }
@@ -555,7 +560,7 @@ namespace ExitLock
             int num = Express ? ExpressStep(_page) + 1 : _page + 1, of = Express ? ExpressSteps.Length : Steps.Length;
             _subtitle.Text = sub.Length > 0 ? L.T("第 ", "Step ") + num + L.T(" 步，共 ", " of ") + of + L.T(" 步 · ", " · ") + sub : "";
             ShowSteps();
-            if (_page == 2) { ShowNodeBoxes(); RenderModeLine(); }
+            if (_page == 2) { ShowNodeBoxes(); RenderModeLine(); FillFromClipboard(); }
             if (_page == 3) { RenderSummary(); RenderPhases(); }
             if (_page == 6) { _p6Jump.Visible = _mode == Mode.Jump && _core != Core.Client; _p6More.Visible = _core != Core.Client; }
             if (_page == 4)
@@ -1026,6 +1031,10 @@ namespace ExitLock
             _tbJ1 = Input(jump, L.T("粘贴分享链接或订阅地址", "Paste a share link or subscription address"));
             _lbJ1 = Hint(jump);
             jump.Add(BuildSubRow());
+            _lbClip = new StatusLine(jump.ContentWidth) { Margin = Ui.Pad(0, 0, 0, 8) };
+            _lbClip.TextColor = Theme.Muted;
+            _lbClip.Set(null, "");
+            jump.Add(_lbClip);
             jump.Add(Para(L.T("跳板 2（可选，留空则只使用一个）", "Jump 2 (optional; leave it empty to use one)"), false, true, jump.ContentWidth));
             _tbJ2 = Input(jump, L.T("可留空", "May stay empty"));
             _lbJ2 = Hint(jump);

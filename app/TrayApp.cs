@@ -1026,7 +1026,7 @@ namespace ExitLock
                             }
                             catch (Exception e)
                             {
-                                why = e.Message;
+                                why = Subscription.Explain(e);
                                 App.Log("subscription check " + s.Host + ": " + e.Message);
                                 // the jump in use may be what fails: once, another that answers
                                 if (attempt == 0 && switchedTo == null) switchedTo = OtherJump(ed);
