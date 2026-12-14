@@ -840,6 +840,47 @@ $tampered = Invoke-Exe ('--verify-release "' + $zip + '" "' + $zip + '.sig" "' +
 $got = "signed=$signed good=$good builtIn=$builtIn otherName=$otherName tampered=$tampered"
 if ($got -eq 'signed=0 good=0 builtIn=1 otherName=1 tampered=1') { Write-Host 'PASS sign-release.ps1 signatures verify in the app' } else { Write-Host "FAIL sign-release.ps1 : $got"; $fail++ }
 
+# CI signs with the key from the secret EXITLOCK_SIGNING_KEY (sign-release.ps1 -KeyFromEnv): the
+# signature verifies, nothing of the key is printed (neither when it works nor when the key is bad),
+# and nothing is written but the .sig.
+$envZip = Join-Path $signDir 'ExitLock-v1.2.4.zip'
+[IO.File]::WriteAllBytes($envZip, [byte[]](3..202))
+$keyText = [IO.File]::ReadAllText($key)
+$modulus = [regex]::Match($keyText, '<Modulus>([^<]{40})').Groups[1].Value
+$secretPart = [regex]::Match($keyText, '<D>([^<]{40})').Groups[1].Value
+$saved = $env:EXITLOCK_SIGNING_KEY
+$savedEap = $ErrorActionPreference
+try {
+    # the failing runs write to stderr on purpose: collect it, don't stop on it
+    $ErrorActionPreference = 'Continue'
+    $env:EXITLOCK_SIGNING_KEY = $keyText
+    $out1 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
+    $envSigned = $LASTEXITCODE
+    $envGood = Invoke-Exe ('--verify-release "' + $envZip + '" "' + $envZip + '.sig" "' + $key + '"')
+    # a broken key: its text must not show up in the error either
+    $env:EXITLOCK_SIGNING_KEY = $keyText.Replace('<D>', '<D>!!')
+    $out2 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
+    $badCode = $LASTEXITCODE
+    $env:EXITLOCK_SIGNING_KEY = ''
+    $out3 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
+    $emptyCode = $LASTEXITCODE
+} finally { $env:EXITLOCK_SIGNING_KEY = $saved; $ErrorActionPreference = $savedEap }
+$leak = @($out1, $out2, $out3 | Where-Object { $_.Contains($modulus) -or $_.Contains($secretPart) -or $_.Contains('<RSAKeyValue>') }).Count
+$extra = @(Get-ChildItem -LiteralPath $signDir -File | Where-Object { $_.Name -notmatch '^(test-key\.xml|ExitLock-v\d+\.\d+\.\d+\.zip(\.sig)?)$' }).Count
+$got = "signed=$envSigned good=$envGood bad=$([int]($badCode -ne 0)) empty=$([int]($emptyCode -ne 0)) leak=$leak extra=$extra"
+if ($got -eq 'signed=0 good=0 bad=1 empty=1 leak=0 extra=0') { Write-Host 'PASS sign-release.ps1 -KeyFromEnv signs, and prints nothing of the key' } else { Write-Host "FAIL sign-release.ps1 -KeyFromEnv : $got"; $fail++ }
+
+# The workflow: the secret is read in one place only, the release job's signing step, which runs
+# for tags after build and e2e, and hands it to sign-release.ps1 -KeyFromEnv.
+$wf = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $app) '.github\workflows\build.yml')).Replace("`r`n", "`n")
+$secretRefs = [regex]::Matches($wf, 'secrets\.').Count
+$wfOk = ($secretRefs -eq 1) -and
+        ($wf -match '(?m)^\s+EXITLOCK_SIGNING_KEY: \$\{\{ secrets\.EXITLOCK_SIGNING_KEY \}\}\s*$') -and
+        ($wf -match '(?ms)^  release:\s*\n\s+if: startsWith\(github\.ref, ''refs/tags/v''\)\s*\n\s+needs: \[build, e2e\]') -and
+        ($wf -match 'sign-release\.ps1 -Tag \$env:TAG -KeyFromEnv') -and
+        (@($wf -split "`n" | Where-Object { $_ -match '(?i)\b(echo|Write-Host|Write-Output|Out-File|Set-Content|Add-Content)\b' -and $_ -match '\$env:EXITLOCK_SIGNING_KEY' }).Count -eq 0)
+if ($wfOk) { Write-Host 'PASS build.yml signs tags with the secret in one step only' } else { Write-Host "FAIL build.yml release signing (secrets.=$secretRefs)"; $fail++ }
+
 # Program folder permissions: a release-like folder that Authenticated Users may change. The app's
 # check and harden_appdir.ps1 must agree; the fix runs without admin rights here (we own the folder).
 $aclDir = Join-Path $work 'ExitLock-acl'
