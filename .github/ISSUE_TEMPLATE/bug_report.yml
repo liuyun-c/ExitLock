@@ -31,7 +31,7 @@ body:
       label: 连接方式 / Connection mode
       options:
         - 链式代理 / Chain
-        - 直连 / Direct
+        - 只用跳板 / Jump only
         - 只用住宅 / Residential only
         - 不清楚 / Not sure
   - type: input

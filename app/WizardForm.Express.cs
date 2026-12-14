@@ -96,7 +96,7 @@ namespace ExitLock
         {
             return m == Mode.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)")
                  : m == Mode.Direct ? L.T("只用住宅（本机 → 住宅 → 网站）", "Residential only (PC → residential → site)")
-                 : L.T("直连（本机 → 跳板 → 网站，不用住宅）", "Direct (PC → jump → site, no residential)");
+                 : L.T("只用跳板（本机 → 跳板 → 网站，不用住宅）", "Jump only (PC → jump → site, no residential)");
         }
 
         // ------------------------------------------------------------ 2. the mode from the boxes
@@ -157,7 +157,7 @@ namespace ExitLock
             if (!_modeBox.Visible) return;
             bool any = JumpList().Count > 0 || _res != null;
             if (!_modeExplicit && !any)
-                _modeLine.Set(Mark.Info, L.T("将根据所填内容自动判断：跳板 + 住宅为链式代理；只有跳板为直连；只有住宅为只用住宅。", "Decided from what you fill in: a jump and a residential make Chained; a jump only, Direct; a residential only, Residential only."));
+                _modeLine.Set(Mark.Info, L.T("将根据所填内容自动判断：跳板 + 住宅为链式代理；只有跳板为只用跳板；只有住宅为只用住宅。", "Decided from what you fill in: a jump and a residential make Chained; a jump alone, Jump only; a residential only, Residential only."));
             else
                 _modeLine.Set(Mark.Info, (_modeExplicit ? L.T("已手动选择：", "Picked by hand: ") : L.T("根据所填内容：", "From what is filled in: ")) + ModeText(_mode));
             _btnModeAuto.Visible = _modeExplicit;

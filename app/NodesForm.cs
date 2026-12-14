@@ -85,8 +85,8 @@ namespace ExitLock
         List<SubscriptionEntry> _subsStored = new List<SubscriptionEntry>();
         readonly RouteView _routeNow, _routeAfter;
         readonly Section _secJump, _secExit;
-        // 直连 is picked (in use, or waiting for 保存并生效): the jumps are the exits themselves,
-        // listed as one set, 直连节点; the residentials stay in the profile but are not shown.
+        // 只用跳板 is picked (in use, or waiting for 保存并生效): the jumps are the exits themselves,
+        // listed as one set, 跳板节点（作为出口）; the residentials stay in the profile but are not shown.
         bool _directView;
         readonly StatusLine _hintMode, _hintJump, _hintExit, _hintRoute;
         readonly ChoiceCard _rbVia, _rbOnly;
@@ -150,7 +150,7 @@ namespace ExitLock
             mode.Add(_lbModeTitle);
             int half = (mw - Ui.Px(10)) / 2;
             _rbVia = Choice(L.T("链式代理", "Chained"), L.T("本机 → 跳板 → 住宅 → 网站\n对外显示住宅 IP", "PC → Jump → Residential → Site\nSites see the residential IP"), half, (s, e) => UseMode(false, true));
-            _rbOnly = Choice(L.T("直连", "Direct"), L.T("本机 → 节点 → 网站\n不经过住宅，对外显示节点 IP", "PC → Node → Site\nNo residential: sites see the node's IP"), half, (s, e) => UseMode(true, true));
+            _rbOnly = Choice(L.T("只用跳板", "Jump only"), L.T("本机 → 节点 → 网站\n不经过住宅，对外显示节点 IP", "PC → Node → Site\nNo residential: sites see the node's IP"), half, (s, e) => UseMode(true, true));
             _rbVia.Margin = Ui.Pad(0, 0, 10, 4);
             _rbOnly.Margin = Ui.Pad(0, 0, 0, 4);
             _modeRow = Row(_rbVia, _rbOnly);
@@ -205,7 +205,7 @@ namespace ExitLock
             _openers[1] = Opener(1);
             var exit = _secExit = new Section(cw, L.T("住宅出口", "Residential exits"), null, _btnTestExits, _openers[1]);
             int xw = exit.ContentWidth;
-            // one line in both modes (in 直连 the card stays, so the page does not jump when switching)
+            // one line in both modes (in 只用跳板 the card stays, so the page does not jump when switching)
             _lbExitHelp = Ui.Text("", xw, Theme.Muted, Ui.Pad(0, 0, 0, 8));
             exit.Add(_lbExitHelp);
             _lstExits = List(xw, 3, L.T("尚未添加住宅出口", "No residential exits yet"));
@@ -819,7 +819,7 @@ namespace ExitLock
         /// <summary>An exit-group member for messages.</summary>
         string ExitLabel(string name)
         {
-            return IsJumpOnly(name) ? L.T("「直连」", "\"Direct\"") : L.T("住宅「", "residential \"") + name + L.T("」", "\"");
+            return IsJumpOnly(name) ? L.T("「只用跳板」", "\"Jump only\"") : L.T("住宅「", "residential \"") + name + L.T("」", "\"");
         }
 
         /// <summary>
@@ -952,7 +952,7 @@ namespace ExitLock
                 _lbInfo.Text = _ed.Problem != null
                     ? L.T("此配置无法在这里修改：", "This profile cannot be changed here: ") + _ed.Problem + L.T("\n（", "\n(") + Path.GetFileName(_path) + L.T("）", ")")
                     : L.T("配置文件 ", "Profile ") + Path.GetFileName(_path) + " · " +
-                      (_ed.NoResidential ? L.T("直连（本机 → 节点 → 网站，尚未添加住宅）", "Direct (PC → node → site, no residential yet)") : _directView ? L.T("直连（本机 → 节点 → 网站）", "Direct (PC → node → site)") :
+                      (_ed.NoResidential ? L.T("只用跳板（本机 → 节点 → 网站，尚未添加住宅）", "Jump only (PC → node → site, no residential yet)") : _directView ? L.T("只用跳板（本机 → 节点 → 网站）", "Jump only (PC → node → site)") :
                        _ed.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)") : L.T("仅住宅（本机 → 住宅 → 网站，无跳板）", "Residential only (PC → residential → site, no jump)"));
                 _lbInfo.ForeColor = _ed.Problem != null ? Theme.BadText : Theme.Muted;
             }
@@ -964,9 +964,9 @@ namespace ExitLock
             if (direct && !_inputs[0].Visible) _inputs[0].Visible = true; // 只用住宅: the box is how a jump comes in
             else if (!direct && _inputs[0].Visible && _openers[0].Glyph != Theme.GlyphCancel) _inputs[0].Visible = false;
             _tgAuto.Checked = AutoAfter;
-            _secJump.Title = _directView ? L.T("直连节点", "Direct nodes") : L.T("跳板节点", "Jump nodes");
-            // The residential card stays in 直连 too (only its line changes): the page keeps its shape.
-            _lbExitHelp.Text = _directView ? L.T("直连模式不使用住宅出口。选择「链式代理」后生效。", "Direct does not use a residential exit. They apply once Chained is picked.")
+            _secJump.Title = _directView ? L.T("跳板节点（作为出口）", "Jump nodes (as the exit)") : L.T("跳板节点", "Jump nodes");
+            // The residential card stays in 只用跳板 too (only its line changes): the page keeps its shape.
+            _lbExitHelp.Text = _directView ? L.T("「只用跳板」不使用住宅出口。选择「链式代理」后生效。", "Jump only does not use a residential exit. They apply once Chained is picked.")
                                            : L.T("可保存多个住宅出口，同一时间使用其中一个。", "Several can be kept; one is used at a time.");
             bool known;
             string note = PathNote(out known);
@@ -1014,7 +1014,7 @@ namespace ExitLock
             }
             else
             {
-                // Only a problem is shown here (also in 直连, where a line of help would move the
+                // Only a problem is shown here (also in 只用跳板, where a line of help would move the
                 // list): the route rows and 「使用中」 say the rest.
                 _lbJumpHelp.Text = ok && _ed.JumpProblem != null ? _ed.JumpProblem : "";
                 _lbJumpHelp.ForeColor = Theme.BadText;

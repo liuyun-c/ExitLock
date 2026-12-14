@@ -40,12 +40,12 @@ No. Domestic sites connect directly over your own broadband and see your local I
 No. Setup offers three connection modes:
 
 - **Chain** (recommended): PC → jump → residential SOCKS5 → site. Sites see the residential IP.
-- **Direct**: PC → jump → site. Sites see the jump's IP, usually a datacenter one.
+- **Jump only**: PC → jump → site. Sites see the jump's IP, usually a datacenter one.
 - **Residential only**: PC → residential SOCKS5 → site. This is the simplest, but SOCKS5 is not encrypted.
 
-With the built-in core the wizard picks the mode from what you paste: a jump and a residential make Chain, a jump alone Direct, a residential alone Residential only; Change the mode… picks it by hand.
+With the built-in core the wizard picks the mode from what you paste: a jump and a residential make Chain, a jump alone Jump only, a residential alone Residential only; Change the mode… picks it by hand.
 
-Without a residential proxy yet, set up with Direct. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
+Without a residential proxy yet, set up with Jump only. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
 
 ## I use Clash Verge or Mihomo Party. Can I keep it?
 

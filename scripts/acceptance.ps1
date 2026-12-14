@@ -334,7 +334,7 @@ Add-Result 2 $t2 ("lastRule=" + $lastRule + " proxies=" + ($groupProxies -join '
     $(if ($groupProxies.Count -gt 1) { " select=$selectOk sameWay=$sameWay" } else { '' }) +
     $(if ($jumpGroup) { " jumpOnlyOption=$jumpGroup" } else { '' }) +
     $(if ($inUse) { " inUse=$inUse" } else { '' }) +
-    $(if ($jumpOnlyInUse) { ' (直连, jump only: sites see the jump''s IP, not a residential; add or pick one under 管理节点 for 链式代理)' } else { '' })) `
+    $(if ($jumpOnlyInUse) { ' (只用跳板 / jump only: sites see the jump''s IP, not a residential; add or pick one under 管理节点 for 链式代理)' } else { '' })) `
     ($coreHost -and $coreHost.kind -eq 'client' -and -not $t2)
 
 # Tests 3-6 send their requests side by side (test 12's DoH lookup goes along), under one core log

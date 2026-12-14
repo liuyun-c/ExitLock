@@ -426,7 +426,7 @@ namespace ExitLock
         {
             var cells = new List<FootCell>();
             bool chain = _jump != null && _res != null;
-            cells.Add(new FootCell { Label = L.T("线路", "Route"), Value = chain ? L.T("链式代理", "Chained") : _jump != null ? L.T("直连", "Direct") : L.T("只用住宅", "Residential only") });
+            cells.Add(new FootCell { Label = L.T("线路", "Route"), Value = chain ? L.T("链式代理", "Chained") : _jump != null ? L.T("只用跳板", "Jump only") : L.T("只用住宅", "Residential only") });
             if (_jump != null)
                 cells.Add(new FootCell { Label = chain ? L.T("跳板", "Jump") : L.T("出口节点", "Exit node"), Value = _jump, Tag = Protocol(_jumpType), Dot = Theme.Info });
             if (_res != null)

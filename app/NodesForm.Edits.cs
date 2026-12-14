@@ -215,7 +215,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// 使用 on a jump: the jump the residentials (and 直连) go through, after 保存并生效; on the
+        /// 使用 on a jump: the jump the residentials (and 只用跳板) go through, after 保存并生效; on the
         /// one in use it takes back a pending switch. 自动切换 then is off.
         /// </summary>
         void UseJump()
@@ -233,11 +233,11 @@ namespace ExitLock
             return Dialog.Show(this,
                 L.T("本机 → 节点 → 网站，不经过住宅。\n\n", "PC → node → site, without the residential.\n\n") +
                 L.T("• 网站看到的是节点服务器的 IP（通常为机房 IP，而非住宅 IP），对 IP 有要求的网站和账号可能受到影响\n", "• Sites see the node server's IP (usually a datacenter IP, not a residential one), which may affect sites and accounts that care about the IP\n") +
-                L.T("• 「跳板节点」将显示为「直连节点」，在其中选择要使用的节点（默认为当前标记「使用中」的节点）\n", "• Jump nodes become Direct nodes; pick the one to use there (the one marked In use now)\n") +
+                L.T("• 「跳板节点」将直接作为出口，在其中选择要使用的节点（默认为当前标记「使用中」的节点）\n", "• The jump nodes become the exit; pick the one to use there (the one marked In use now)\n") +
                 L.T("• 住宅出口会保留，选择「链式代理」并点击「保存并生效」即可切换回来\n\n", "• The residential exits all stay; pick Chained and click Save and apply to switch back\n\n") +
                 L.T("切换过程中断网保护始终开启，真实 IP 不会泄漏。", "Protection stays on throughout, so the real IP does not leak."),
-                L.T("ExitLock · 切换到直连？", "ExitLock · Switch to Direct?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
-                L.T("切换到直连", "Switch to Direct"), L.T("取消", "Cancel")) == DialogResult.Yes;
+                L.T("ExitLock · 切换到「只用跳板」？", "ExitLock · Switch to Jump only?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
+                L.T("切换到只用跳板", "Switch to Jump only"), L.T("取消", "Cancel")) == DialogResult.Yes;
         }
 
         /// <summary>
@@ -263,7 +263,7 @@ namespace ExitLock
                 try { _ed.AddJumpOnlyOption(); }
                 catch (Exception e) { SetHint(_hintMode, false, e.Message); Render(); return; }
             }
-            // 直连: the node is the exit, so it must not switch by itself. 自动切换 in use (or
+            // 只用跳板: the node is the exit, so it must not switch by itself. 自动切换 in use (or
             // picked) gives way to the jump it uses now.
             string jp = _switchJumpAfterSave ?? (_liveState == 1 ? _liveJumpNow : null);
             string fixedJump = jp != null && jp == _ed.AutoJumpGroup ? ConcreteJump() : null;
@@ -271,7 +271,7 @@ namespace ExitLock
             DropUnusedAuto();
             PickExit(_ed.JumpGroup);
             if (fixedJump != null)
-                SetHint(_hintMode, null, L.T("直连模式不使用跳板自动切换，保存后固定使用", "Direct does not use automatic jump switching; after saving it stays on ") + JumpLabel(fixedJump));
+                SetHint(_hintMode, null, L.T("「只用跳板」不使用跳板自动切换，保存后固定使用", "Jump only does not use automatic jump switching; after saving it stays on ") + JumpLabel(fixedJump));
         }
 
         /// <summary>Picks the exit-group member to use after 保存并生效; the one in use takes back a pending switch.</summary>
@@ -374,7 +374,7 @@ namespace ExitLock
                 if (_switchExitAfterSave == x.Name) _switchExitAfterSave = null;
                 if (_replaceExit == x.Name) ShowInput(1, false);
                 SetHint(_hintExit, true, L.T("已删除「", "Deleted \"") + x.Name + L.T("」", "\"") +
-                    (!inUse ? "" : _ed.Exits.Count > 0 ? L.T("，保存后改用「", "; after saving, uses \"") + _ed.Exits[0].Name + L.T("」", "\"") : L.T("，保存后改为直连", "; after saving, switches to Direct")));
+                    (!inUse ? "" : _ed.Exits.Count > 0 ? L.T("，保存后改用「", "; after saving, uses \"") + _ed.Exits[0].Name + L.T("」", "\"") : L.T("，保存后改为「只用跳板」", "; after saving, switches to Jump only")));
             }
             catch (Exception e) { SetHint(_hintExit, false, e.Message); }
             Render();
