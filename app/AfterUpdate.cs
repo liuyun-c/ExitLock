@@ -300,7 +300,7 @@ namespace ExitLock
                 try
                 {
                     File.Copy(path, backup, true);
-                    File.WriteAllBytes(path, next);
+                    AtomicFile.WriteAllBytes(path, next);
                 }
                 catch (Exception e)
                 {
@@ -346,7 +346,7 @@ namespace ExitLock
             progress(L.T("正在恢复修改前的配置…", "Putting back the previous profile…"));
             try
             {
-                if (ed.Dirty) File.WriteAllBytes(path, prev);
+                if (ed.Dirty) AtomicFile.WriteAllBytes(path, prev);
                 DateTime t1 = DateTime.Now;
                 string back;
                 if (h.IsBuiltin && prevConfig != null)
@@ -355,10 +355,8 @@ namespace ExitLock
                     lock (CoreHost.ConfigGate)
                     {
                         if (ed.Dirty && !string.Equals(Path.GetFullPath(path), Path.GetFullPath(CoreHost.BuiltinProfilePath), StringComparison.OrdinalIgnoreCase))
-                            File.WriteAllBytes(CoreHost.BuiltinProfilePath, prev);
-                        string tmp = CoreHost.BuiltinConfigPath + ".new";
-                        File.WriteAllText(tmp, prevConfig, new UTF8Encoding(false));
-                        File.Replace(tmp, CoreHost.BuiltinConfigPath, null);
+                            AtomicFile.WriteAllBytes(CoreHost.BuiltinProfilePath, prev);
+                        AtomicFile.WriteAllText(CoreHost.BuiltinConfigPath, prevConfig, new UTF8Encoding(false));
                     }
                     back = Verge.ReloadConfig(CoreHost.BuiltinConfigPath);
                 }

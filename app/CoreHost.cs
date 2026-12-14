@@ -548,11 +548,8 @@ namespace ExitLock
                 lock (ConfigGate)
                 {
                     if (!string.Equals(Path.GetFullPath(profilePath), Path.GetFullPath(BuiltinProfilePath), StringComparison.OrdinalIgnoreCase))
-                        File.Copy(profilePath, BuiltinProfilePath, true);
-                    string tmp = BuiltinConfigPath + ".new";
-                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                    if (File.Exists(BuiltinConfigPath)) File.Replace(tmp, BuiltinConfigPath, null);
-                    else File.Move(tmp, BuiltinConfigPath);
+                        AtomicFile.Copy(profilePath, BuiltinProfilePath);
+                    AtomicFile.WriteAllText(BuiltinConfigPath, text, new UTF8Encoding(false));
                 }
             }
             catch (Exception e) { return L.T("无法写入内置内核的配置：", "Could not write the built-in core's config: ") + e.Message; }

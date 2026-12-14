@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -239,12 +240,21 @@ namespace ExitLock
 
         public static List<SubscriptionEntry> FromJson(string json)
         {
+            bool bad;
+            return FromJson(json, out bad);
+        }
+
+        /// <summary>As <see cref="FromJson(string)"/>; <paramref name="bad"/>: there was text, but not a JSON list (as if there were none).</summary>
+        public static List<SubscriptionEntry> FromJson(string json, out bool bad)
+        {
             var result = new List<SubscriptionEntry>();
             object[] list;
-            try { list = new JavaScriptSerializer().DeserializeObject(json ?? "") as object[]; }
-            catch (ArgumentException) { return result; } // not JSON: as if there were none
-            catch (InvalidOperationException) { return result; }
-            if (list == null) return result;
+            bad = false;
+            if (string.IsNullOrWhiteSpace(json)) return result;
+            try { list = new JavaScriptSerializer().DeserializeObject(json) as object[]; }
+            catch (ArgumentException) { bad = true; return result; } // not JSON: as if there were none
+            catch (InvalidOperationException) { bad = true; return result; }
+            if (list == null) { bad = true; return result; }
             foreach (var d in list.OfType<Dictionary<string, object>>())
             {
                 object url, nodes, chk;
@@ -262,12 +272,49 @@ namespace ExitLock
             return result;
         }
 
+        // The last Read could not read the file that is there (held by another program, say): its empty list is
+        // not what the file holds, so Write leaves the file alone until a Read gets through.
+        static bool _unreadable;
+
+        /// <summary>
+        /// The subscriptions as saved. A file that is not a JSON list (cut short, edited by hand) is moved aside
+        /// to subscriptions.json.bad-&lt;time&gt; and logged, so the next Write does not replace it with what is
+        /// left: what it held can still be looked at.
+        /// </summary>
         public static List<SubscriptionEntry> Read()
         {
             lock (Lock)
             {
-                try { return File.Exists(FilePath) ? FromJson(File.ReadAllText(FilePath, Encoding.UTF8)) : new List<SubscriptionEntry>(); }
-                catch (Exception e) { App.Log("subscriptions: " + e.Message); return new List<SubscriptionEntry>(); }
+                _unreadable = false;
+                string text;
+                try
+                {
+                    if (!File.Exists(FilePath)) return new List<SubscriptionEntry>();
+                    text = File.ReadAllText(FilePath, Encoding.UTF8);
+                }
+                catch (Exception e)
+                {
+                    App.Log("subscriptions: " + e.Message);
+                    _unreadable = true;
+                    return new List<SubscriptionEntry>();
+                }
+                bool bad;
+                List<SubscriptionEntry> subs = FromJson(text, out bad);
+                if (bad)
+                {
+                    string aside = FilePath + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                    try
+                    {
+                        File.Move(FilePath, aside);
+                        App.Log("subscriptions: subscriptions.json is not a list of subscriptions; kept as " + Path.GetFileName(aside) + ", the subscriptions start over");
+                    }
+                    catch (Exception e)
+                    {
+                        App.Log("subscriptions: subscriptions.json is not a list of subscriptions, and could not be moved aside: " + e.Message);
+                        _unreadable = true;
+                    }
+                }
+                return subs;
             }
         }
 
@@ -275,9 +322,14 @@ namespace ExitLock
         {
             lock (Lock)
             {
+                if (_unreadable && File.Exists(FilePath))
+                {
+                    App.Log("subscriptions: not written, as the file could not be read last time");
+                    return;
+                }
                 subs = subs.Where(s => s.Nodes.Count > 0).ToList();
                 if (subs.Count == 0) { File.Delete(FilePath); return; }
-                File.WriteAllText(FilePath, ToJson(subs), new UTF8Encoding(false));
+                AtomicFile.WriteAllText(FilePath, ToJson(subs), new UTF8Encoding(false));
             }
         }
 

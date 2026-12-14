@@ -174,7 +174,7 @@ namespace ExitLock
                 try
                 {
                     File.Copy(_path, backup, true);
-                    File.WriteAllBytes(_path, next);
+                    AtomicFile.WriteAllBytes(_path, next);
                 }
                 catch (Exception e)
                 {
@@ -366,7 +366,7 @@ namespace ExitLock
                 string msg;
                 try
                 {
-                    File.WriteAllBytes(_path, prev);
+                    AtomicFile.WriteAllBytes(_path, prev);
                     App.Log("nodes: rolled back");
                     DateTime t0 = DateTime.Now;
                     string err = CoreHost.ApplyProfile(_path, null, m => OnUi(() => Status(m)));
