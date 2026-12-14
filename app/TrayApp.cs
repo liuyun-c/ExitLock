@@ -605,7 +605,7 @@ namespace ExitLock
         {
             if (epoch != _exitEpoch) return;
             ExitState prev = _exits ?? _carry;
-            if (prev != null)
+            if (prev != null && !e.NotChecked) // (left out without the filters: an older STUN or AI result is not shown for now)
             {
                 if (e.Udp == null) e.Udp = prev.Udp;
                 if (prev.Overseas != null && prev.Overseas.Ok && prev.Overseas.Ip == e.Overseas.Ip) e.CarryAi(prev);
@@ -642,7 +642,7 @@ namespace ExitLock
                     App.Log("stun: no server answered, checking again at the next exit check (" + _udpRetries + "/3)");
                 }
             }
-            if (_exits != null)
+            if (_exits != null && !x.NotChecked)
             {
                 // not re-checked this time
                 if (x.Udp == null) x.Udp = _exits.Udp;

@@ -186,6 +186,7 @@ namespace ExitLock
                 sb.AppendLine("国内: " + Describe(x.Domestic));
                 sb.AppendLine("海外: " + Describe(x.Overseas));
                 sb.AppendLine("泄漏判定: " + (Probe.IsLeak(x) ? "是" : "否") + "（海外出口等于国内出口、或海外出口在 CN，即判为泄漏；住宅地址本身会被打码）");
+                if (x.NotChecked) sb.AppendLine("STUN 与 AI 服务检查: 断网保护未生效，暂不检查（避免用真实 IP 访问）");
                 if (x.Claude != null)
                     sb.AppendLine("Claude (claude.ai/cdn-cgi/trace): " + Describe(x.Claude) + "   泄漏判定: " + (Probe.EdgeLeak(x, x.Claude) ? "是" : "否"));
                 if (x.ChatGpt != null)

@@ -26,6 +26,16 @@ namespace ExitLock
             return busy ? L.T("检查中…", "Checking…") : L.T("尚无结果", "No result yet");
         }
 
+        /// <summary>
+        /// A slow check (STUN, the AI services) without a result: 检查中 or its schedule, or why it is left out
+        /// now: without the filters it could go out from the real IP (ExitState.NotChecked).
+        /// </summary>
+        static string SlowPending(ExitState x, bool busy)
+        {
+            if (x != null && x.NotChecked) return L.T("断网保护生效时才检查（避免用真实 IP 访问）", "Checked only while protection is on (so the check never uses the real IP)");
+            return busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes");
+        }
+
         static string When(DateTime t)
         {
             TimeSpan ago = DateTime.Now - t;
@@ -221,7 +231,7 @@ namespace ExitLock
             if (_v != null && _v.Gated.Contains(a)) { row.Set(Mark.Warn, L.T("已暂停：确认出口 IP 后恢复", "Paused until the exit IP is confirmed")); return; }
             if (a.Trace == null) { SetRouteRow(row, a, x, busy); return; }
             ExitInfo c = x == null ? null : x.Edge(a);
-            if (c == null) { row.Set(Mark.Wait, busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")); return; }
+            if (c == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
             if (!c.Ok) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + c.Error + L.T("）", ")")); return; }
             bool leak = Probe.EdgeLeak(x, c);
             bool region = AiService.UnsupportedRegion(c.Country);
@@ -235,7 +245,7 @@ namespace ExitLock
         void SetRouteRow(SourceRow row, AiService a, ExitState x, bool busy)
         {
             TraceResult t = x == null ? null : x.Gemini;
-            if (t == null) { row.Set(Mark.Wait, busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")); return; }
+            if (t == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
             if (t.Error != null || t.Conn == null) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + (t.Error ?? L.T("无连接", "no connection")).TrimEnd('。', '.') + L.T("）", ")")); return; }
             if (Probe.RouteLeak(t)) { row.Set(Mark.Fail, L.T("未经过住宅出口：", "Not through the residential exit: ") + Conns.ChainText(t.Conn)); return; }
             if (t.Conn.Node.StartsWith("REJECT", StringComparison.Ordinal)) { row.Set(Mark.Warn, L.T("连接被拒绝（规则 ", "Refused (rule ") + Conns.RuleText(t.Conn) + L.T("）", ")")); return; }
@@ -418,7 +428,7 @@ namespace ExitLock
                 _pageTips.SetToolTip(_rtcLine, tip);
             }
             bool warnPolicy = !policyOk && l != null && l.Deployed;
-            if (x == null || x.Udp == null) { _rtcLine.Set(Mark.Wait, (busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")) + tail); return; }
+            if (x == null || x.Udp == null) { _rtcLine.Set(Mark.Wait, SlowPending(x, busy) + tail); return; }
             StunReply leak = Probe.UdpLeak(x);
             if (leak != null)
             {

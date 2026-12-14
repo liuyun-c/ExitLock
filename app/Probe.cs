@@ -139,6 +139,7 @@ namespace ExitLock
         public RouteInfo Route; // the nodes in use, read with the exits; null when unknown
         public DnsState Dns;    // the DNS leak test (DnsLeak); null until the first one, then every 30 minutes
         public bool Guarded;    // protection was on when these checks ran (a DNS test from the other state does not count)
+        public bool NotChecked; // the overseas STUN and AI service checks are left out now: no filters, or the network let out directly (Probe.SafeForSlow)
         public string Timing = ""; // when each part was in, ms from the start ("domestic=310 overseas=420 …"), for --selftest and diagnostics
 
         /// <summary>What a service's own edge saw (Claude, ChatGPT), or null (none yet, or no trace for it).</summary>
@@ -792,15 +793,21 @@ namespace ExitLock
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var done = new System.Collections.Concurrent.ConcurrentDictionary<string, long>();
             Func<string, Func<object>, Func<object>> timed = (name, f) => () => { object r = f(); done[name] = clock.ElapsedMilliseconds; return r; };
-            Task<UdpState> stun = slow ? Task.Run(() => (UdpState)timed("stun", () => Stun.Check())()) : null;
+            // STUN (Google's and Cloudflare's servers) and the AI services only behind the filters: without
+            // them these requests could leave from the real IP, and the check itself would be the leak.
+            // (The DNS leak test below keeps its schedule: it runs only once the overseas exit is not the real IP.)
+            bool safe = SafeForSlow(st.Guarded);
+            bool outward = slow && safe;
+            st.NotChecked = !safe;
+            Task<UdpState> stun = outward ? Task.Run(() => (UdpState)timed("stun", () => Stun.Check())()) : null;
             // the AI services on in 设置 only (the others are neither shown nor checked)
-            Func<AiService, Task<ExitInfo>> edge = s => slow && AiGate.ServiceOn(s) ? Task.Run(() => (ExitInfo)timed(s.Id, () =>
+            Func<AiService, Task<ExitInfo>> edge = s => outward && AiGate.ServiceOn(s) ? Task.Run(() => (ExitInfo)timed(s.Id, () =>
             {
                 ExitInfo c = CheckOverseas(s.Trace);
                 return c.Ok ? c : CheckOverseas(s.TraceFallback);
             })()) : null;
             Task<ExitInfo> claude = edge(AiService.Claude), chatgpt = edge(AiService.ChatGpt);
-            Task<TraceResult> gemini = slow && AiGate.ServiceOn(AiService.Gemini) ? Task.Run(() => (TraceResult)timed("gemini", () => Conns.Trace(AiService.Gemini.RouteHost))()) : null;
+            Task<TraceResult> gemini = outward && AiGate.ServiceOn(AiService.Gemini) ? Task.Run(() => (TraceResult)timed("gemini", () => Conns.Trace(AiService.Gemini.RouteHost))()) : null;
             // the two ways out at the same time (they do not depend on each other)
             Task<ExitInfo> domestic = Task.Run(() => (ExitInfo)timed("domestic", () => CheckDomestic())());
             st.Overseas = CheckOverseas(OverseasUrl);
@@ -817,7 +824,7 @@ namespace ExitLock
                 string ip0 = st.Overseas.Ip;
                 var e0 = new ExitState
                 {
-                    Time = st.Time, Guarded = st.Guarded, Domestic = st.Domestic, Overseas = st.Overseas,
+                    Time = st.Time, Guarded = st.Guarded, NotChecked = st.NotChecked, Domestic = st.Domestic, Overseas = st.Overseas,
                     Type = known != null && known.Ip == ip0 ? known : null,
                     Pure = knownPure != null && knownPure.ForIp == ip0 ? knownPure : null,
                     Trust = knownTrust != null && knownTrust.ForIp == ip0 ? knownTrust : null,
@@ -870,7 +877,7 @@ namespace ExitLock
                     // The DNS leak test takes 5-7 s more: the lookups (and STUN and Claude, when in) first.
                     var e1 = new ExitState
                     {
-                        Time = st.Time, Guarded = st.Guarded, Domestic = st.Domestic, Overseas = st.Overseas,
+                        Time = st.Time, Guarded = st.Guarded, NotChecked = st.NotChecked, Domestic = st.Domestic, Overseas = st.Overseas,
                         Type = st.Type, Pure = st.Pure, Trust = st.Trust,
                         Dns = knownDns != null && knownDns.ForIp == ip ? knownDns : null,
                         Udp = stun != null && stun.Status == TaskStatus.RanToCompletion ? stun.Result : null,
@@ -915,8 +922,24 @@ namespace ExitLock
                 try { st.Gemini = gemini.Result; }
                 catch (Exception e) { App.Log("gemini route: " + e.GetBaseException().Message); }
             }
-            st.Timing = string.Join(" ", done.OrderBy(kv => kv.Value).Select(kv => kv.Key + "=" + kv.Value)) + " total=" + clock.ElapsedMilliseconds;
+            st.Timing = string.Join(" ", done.OrderBy(kv => kv.Value).Select(kv => kv.Key + "=" + kv.Value)) + " total=" + clock.ElapsedMilliseconds +
+                        (slow && !safe ? " stun+ai=skipped(unguarded)" : "");
             return st;
+        }
+
+        /// <summary>
+        /// The checks that reach overseas servers by name from this PC (STUN, the AI services' edges) may
+        /// run: the WFP filters are on (<paramref name="guarded"/>) and protection is not switched off.
+        /// With the filters on there is no pause and no quit Clash Verge (those take them off), and a set-up
+        /// PC: what LetsDirect in the tray means, read without the local state. Without the filters (first
+        /// start before 开始部署, 暂停保护, Clash Verge quit with 退出后直接联网, protection off) the requests
+        /// could leave from the real IP, so they are left out and the rows say why.
+        /// </summary>
+        internal static bool SafeForSlow(bool guarded)
+        {
+            if (!guarded) return false;
+            try { return !File.Exists(Paths.OffFlag); }
+            catch { return false; }
         }
 
         /// <summary>Look the type up for a new IP, once a day for the same one, and retry failures after 10 minutes.</summary>

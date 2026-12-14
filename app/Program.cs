@@ -868,6 +868,7 @@ namespace ExitLock
                   AiService.ForHost("api.openai.com.") == AiService.ChatGpt && AiService.ForHost("gemini.google.com") == AiService.Gemini &&
                   AiService.ForHost("aistudio.google.com") == AiService.Gemini && AiService.ForHost("www.google.com") == null &&
                   AiService.ForHost("accounts.google.com") == null && AiService.ForHost("notopenai.com") == null, "ai service hosts");
+            check(!Probe.SafeForSlow(false), "no STUN or AI service check without the filters");
             check(AiService.ChatGpt.IsRule("DOMAIN-SUFFIX,chatgpt.com,ChatGPT") && AiService.Gemini.IsRule("domain, gemini.google.com ,X") &&
                   !AiService.Gemini.IsRule("DOMAIN-SUFFIX,google.com,X") && !AiService.Claude.IsRule("DOMAIN-SUFFIX,chatgpt.com,X") &&
                   !AiService.ChatGpt.IsRule("DOMAIN-KEYWORD,openai,X"), "ai service rules");

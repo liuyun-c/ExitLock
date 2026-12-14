@@ -273,6 +273,7 @@ The watchdog and emergency scripts are copied to `C:\Program Files\ExitLock\`, a
 | Updates | GitHub API | Once a day; can be turned off in Settings |
 
 - Every check goes out through the proxy, so the services see only the exit IP, the same address every website sees.
+- While protection is not in force (not set up yet, paused, direct while Clash Verge is quit, protection off), Claude, ChatGPT, Gemini and WebRTC are not checked: those requests could leave with the real IP then. Their rows on the overview say so.
 - ip.net.coffee's check page reports the IPs it finds (the domestic one included) back to its site; inside ExitLock that request is blocked.
 - WebRTC in the embedded pages may connect only through relays (TURN), the same effect as the browser settings made at deployment.
 - Exit quality uses the overseas exit check made every minute anyway; no request is added. Residential traffic reads only the local Clash core's list of connections, and the time zone check uses the exit's zone from the ip-api.com lookup made anyway. The Connections page reads only the local Clash core's list of connections; Check an address opens one connection to that address through the proxy (the proxy handshake only, no request is sent).
