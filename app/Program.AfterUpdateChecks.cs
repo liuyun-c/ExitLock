@@ -63,6 +63,12 @@ namespace ExitLock
             b = good();
             b.EdgeWebRtc = null;
             check(AfterUpdate.BrowsersIncomplete(b), "after update: Edge's WebRTC policy gone");
+            // Brave counts once installed (an install from before Brave was handled), as Chrome and Edge do
+            b = good();
+            b.BraveInstalled = true;
+            check(AfterUpdate.BrowsersIncomplete(b), "after update: Brave installed without its policies");
+            b.BraveWebRtc = Browsers.Wanted; b.BraveQuic = Browsers.QuicWanted;
+            check(!AfterUpdate.BrowsersIncomplete(b), "after update: Brave set");
             // a browser that is not installed and has no policy counts for nothing; secure DNS alone is not offered (as the WebRTC row)
             b = good();
             b.ChromeInstalled = false; b.ChromeWebRtc = null; b.ChromeQuic = null; b.ChromeDoh = null; b.EdgeDoh = null;

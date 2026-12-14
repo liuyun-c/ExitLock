@@ -574,6 +574,7 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     if (Test-Path -LiteralPath $browserLib) { . $browserLib } else {
         function Get-FirefoxProfiles([string]$AppData) { return @() }
         function Test-FirefoxRelayOnly([string]$ProfileDir) { return $false }
+        function Test-BraveInstalled { return $false }
     }
     # Real addresses come from DoH through the overseas exit: the system resolver gives fake-ips.
     function Resolve-Doh([string]$name, [string]$type) {
@@ -630,10 +631,16 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     # QuicAllowed=0 (DWORD): no QUIC, whose UDP the rules reject, so pages use TCP at once.
     $chromeQuic = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name QuicAllowed -ErrorAction SilentlyContinue).QuicAllowed
     $edgeQuic = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name QuicAllowed -ErrorAction SilentlyContinue).QuicAllowed
+    # Brave counts only when installed (an install from before Brave was handled lacks its policies).
+    $braveIn = Test-BraveInstalled
+    $brave = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name WebRtcIPHandling -ErrorAction SilentlyContinue).WebRtcIPHandling
+    $braveQuic = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name QuicAllowed -ErrorAction SilentlyContinue).QuicAllowed
     $ffProfiles = @(Get-FirefoxProfiles $env:APPDATA)
     $ffSet = @($ffProfiles | Where-Object { Test-FirefoxRelayOnly $_ }).Count
     $quicOk = ($null -ne $chromeQuic) -and ([string]$chromeQuic -eq '0') -and ($null -ne $edgeQuic) -and ([string]$edgeQuic -eq '0')
+    if ($braveIn) { $quicOk = $quicOk -and ($null -ne $braveQuic) -and ([string]$braveQuic -eq '0') }
     $policyOk = $chrome -eq 'disable_non_proxied_udp' -and $edge -eq 'disable_non_proxied_udp' -and $ffSet -eq $ffProfiles.Count -and $quicOk
+    if ($braveIn) { $policyOk = $policyOk -and $brave -eq 'disable_non_proxied_udp' }
     $leaks12 = @($probes12 | Where-Object { $_.Mapped -and (($_.Mapped -in $real12) -or ($res12 -and $_.Mapped -ne $res12)) })
     $control12 = @($dom12 | Where-Object { $_.Mapped }).Count
     $answered12 = @($probes12 | Where-Object { $_.Mapped }).Count
@@ -643,6 +650,9 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     if ($bypass12 -ne 'n/a') { $seen += "bypass=$bypass12" }
     $detail12 = "domestic=$control12/" + $dom12.Count + ' ' + ($seen -join ' ') + " ipv6=$v6 chromePolicy=" + $(if ($chrome) { $chrome } else { 'none' }) + " edgePolicy=" + $(if ($edge) { $edge } else { 'none' }) + " firefoxRelayOnly=$ffSet/" + $ffProfiles.Count +
         " chromeQuicAllowed=" + $(if ($null -ne $chromeQuic) { [string]$chromeQuic } else { 'none' }) + " edgeQuicAllowed=" + $(if ($null -ne $edgeQuic) { [string]$edgeQuic } else { 'none' })
+    if ($braveIn) {
+        $detail12 += " bravePolicy=" + $(if ($brave) { $brave } else { 'none' }) + " braveQuicAllowed=" + $(if ($null -ne $braveQuic) { [string]$braveQuic } else { 'none' })
+    }
     if (-not $quicOk) { $detail12 += ' (QuicAllowed not 0: the tray''s Fix browser settings under the WebRTC row sets it)' }
     if ($leaks12.Count -gt 0) { $detail12 += ' (overseas UDP left DIRECT: profile lacks the UDP rules? open 管理节点, 保存并生效)' }
     if ($leaks12.Count -gt 0 -or $v6 -like 'ANSWERED*' -or -not $policyOk) {

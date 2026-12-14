@@ -46,6 +46,9 @@ namespace ExitLock
         public string ChromeDoh, EdgeDoh; // their DnsOverHttpsMode policies; null when not set
         public string ChromeQuic, EdgeQuic; // their QuicAllowed policies ("0": QUIC off); null when not set
         public int FirefoxTrrOff;      // Firefox profiles with network.trr.mode 5 in user.js
+        public string BraveWebRtc, BraveDoh, BraveQuic; // Brave's policies (Chrome's names); null when not set
+        public bool BraveInstalled;
+        public List<string> Unhardened = new List<string>(); // installed browsers ExitLock cannot set (360, QQ, Sogou, Vivaldi, Opera)
         public List<string> DirectApps = new List<string>(); // programs set to go direct (direct-apps.txt)
         public FolderAcl.Result Folder;   // who else can change the program folder; null for a dev build
         public DateTime? PauseUntil;      // local time a pause (暂停保护) ends; null when there is none
@@ -465,6 +468,11 @@ namespace ExitLock
             s.ChromeQuic = Browsers.ChromeQuic;
             s.EdgeQuic = Browsers.EdgeQuic;
             s.FirefoxTrrOff = Browsers.FirefoxTrrOff(ff);
+            s.BraveWebRtc = Browsers.Brave;
+            s.BraveDoh = Browsers.BraveDoh;
+            s.BraveQuic = Browsers.BraveQuic;
+            s.BraveInstalled = Browsers.BraveInstalled();
+            s.Unhardened = Browsers.Unhardened();
             try { s.Location = LocationCheck.Now(); }
             catch (Exception e) { App.Log("location check: " + e.Message); }
             s.DirectApps = DirectApps.Read();

@@ -9,9 +9,9 @@ using Microsoft.Win32;
 namespace ExitLock
 {
     /// <summary>
-    /// The browsers' WebRTC settings deploy.ps1 makes (scripts\browsers.ps1): the Chrome and
-    /// Edge policies (WebRTC, DnsOverHttpsMode, QuicAllowed), and relay_only in user.js of every
-    /// Firefox profile. Only reads.
+    /// The browsers' WebRTC settings deploy.ps1 makes (scripts\browsers.ps1): the Chrome, Edge and
+    /// Brave policies (WebRTC, DnsOverHttpsMode, QuicAllowed), and relay_only in user.js of every
+    /// Firefox profile; and the other Chromium browsers it cannot set (Unhardened). Only reads.
     /// </summary>
     static class Browsers
     {
@@ -45,8 +45,13 @@ namespace ExitLock
         public static string EdgeDoh { get { return Policy(@"SOFTWARE\Policies\Microsoft\Edge", "DnsOverHttpsMode"); } }
         public static string ChromeQuic { get { return Policy(@"SOFTWARE\Policies\Google\Chrome", "QuicAllowed"); } }
         public static string EdgeQuic { get { return Policy(@"SOFTWARE\Policies\Microsoft\Edge", "QuicAllowed"); } }
+        // Brave reads Chromium's policy names under its own key.
+        const string BraveKey = @"SOFTWARE\Policies\BraveSoftware\Brave";
+        public static string Brave { get { return Policy(BraveKey, "WebRtcIPHandling"); } }
+        public static string BraveDoh { get { return Policy(BraveKey, "DnsOverHttpsMode"); } }
+        public static string BraveQuic { get { return Policy(BraveKey, "QuicAllowed"); } }
 
-        /// <summary>Chrome or Edge is installed (App Paths, machine or user).</summary>
+        /// <summary>A browser is installed (App Paths, machine or user), by its program's name.</summary>
         public static bool Installed(string exe)
         {
             foreach (RegistryKey hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
@@ -56,6 +61,70 @@ namespace ExitLock
                     using (RegistryKey k = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe))
                         if (k != null) return true;
                 }
+                catch { }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Brave is installed: App Paths, or brave.exe in its usual folders (browsers.ps1's
+        /// Test-BraveInstalled looks in the same places).
+        /// </summary>
+        public static bool BraveInstalled()
+        {
+            return Installed("brave.exe") || Found(new[] {
+                @"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe",
+                @"%ProgramFiles(x86)%\BraveSoftware\Brave-Browser\Application\brave.exe",
+                @"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe" });
+        }
+
+        // Chromium browsers ExitLock sets no policy for (none of theirs is known to hold): the program's
+        // App Paths name, then its usual folders. Their WebRTC may still show the real IP to a page that
+        // names a domestic STUN server (domestic UDP goes direct), so the WebRTC row warns about them.
+        static readonly string[][] Unset =
+        {
+            new[] { "360se.exe", @"%APPDATA%\360se6\Application\360se.exe", @"%ProgramFiles(x86)%\360\360se6\Application\360se.exe" },
+            new[] { "360chrome.exe", @"%LOCALAPPDATA%\360Chrome\Chrome\Application\360chrome.exe" },
+            new[] { "360ChromeX.exe", @"%LOCALAPPDATA%\360ChromeX\Chrome\Application\360ChromeX.exe" },
+            new[] { "QQBrowser.exe", @"%ProgramFiles(x86)%\Tencent\QQBrowser\QQBrowser.exe", @"%ProgramFiles%\Tencent\QQBrowser\QQBrowser.exe" },
+            new[] { "SogouExplorer.exe", @"%ProgramFiles(x86)%\SogouExplorer\SogouExplorer.exe", @"%ProgramFiles%\SogouExplorer\SogouExplorer.exe" },
+            new[] { "vivaldi.exe", @"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe", @"%ProgramFiles%\Vivaldi\Application\vivaldi.exe" },
+            new[] { "opera.exe", @"%LOCALAPPDATA%\Programs\Opera\opera.exe", @"%LOCALAPPDATA%\Programs\Opera GX\opera.exe", @"%ProgramFiles%\Opera\opera.exe" },
+        };
+
+        static string UnsetName(string exe)
+        {
+            switch (exe)
+            {
+                case "360se.exe": return L.T("360安全浏览器", "360 Secure Browser");
+                case "360chrome.exe":
+                case "360ChromeX.exe": return L.T("360极速浏览器", "360 Speed Browser");
+                case "QQBrowser.exe": return L.T("QQ浏览器", "QQ Browser");
+                case "SogouExplorer.exe": return L.T("搜狗浏览器", "Sogou Browser");
+                case "vivaldi.exe": return "Vivaldi";
+                default: return "Opera";
+            }
+        }
+
+        /// <summary>The names of the installed browsers ExitLock cannot set (Unset), each once.</summary>
+        public static List<string> Unhardened()
+        {
+            var names = new List<string>();
+            foreach (string[] b in Unset)
+            {
+                if (!Installed(b[0]) && !Found(b.Skip(1))) continue;
+                string n = UnsetName(b[0]);
+                if (!names.Contains(n)) names.Add(n);
+            }
+            return names;
+        }
+
+        /// <summary>One of these files (environment variables expanded) is there.</summary>
+        static bool Found(IEnumerable<string> paths)
+        {
+            foreach (string p in paths)
+            {
+                try { if (File.Exists(Environment.ExpandEnvironmentVariables(p))) return true; }
                 catch { }
             }
             return false;

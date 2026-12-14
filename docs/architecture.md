@@ -282,7 +282,7 @@ deploy.ps1（管理员）
 ## 11. 已知局限
 
 - **局域网放行**：同一局域网里如果有别的设备做代理/网关，程序仍可经它出去。这是为了打印机、NAS 等可用而做的取舍。
-- **浏览器 WebRTC**：Chrome、Edge 用机器策略（只发经代理的 UDP），Firefox 没有对应的企业策略，改为在 `user.js` 里设 `media.peerconnection.ice.relay_only`（只经 TURN 中继）。代价是在 Firefox 里，没有配置 TURN 服务器的网页通话可能连不上。设置在部署（或关闭再开启保护）时写入；之后新建的 Firefox 配置文件、其他 Windows 用户的 Firefox，以及其他 Chromium 内核浏览器（如 360、QQ 浏览器）没有这项设置：它们绑定物理网卡的 UDP 仍被断网保护拦掉，去海外 STUN 的 UDP 被规则 ⑧ 拒绝，但网页如果指定国内 STUN 服务器，就能拿到真实 IP。
+- **浏览器 WebRTC**：Chrome、Edge、Brave 用机器策略（只发经代理的 UDP；Brave 读取同名的 Chromium 策略，位于 `HKLM\SOFTWARE\Policies\BraveSoftware\Brave`），Firefox 没有对应的企业策略，改为在 `user.js` 里设 `media.peerconnection.ice.relay_only`（只经 TURN 中继）。代价是在 Firefox 里，没有配置 TURN 服务器的网页通话可能连不上。设置在部署（或关闭再开启保护）时写入；之后新建的 Firefox 配置文件、其他 Windows 用户的 Firefox，以及其他 Chromium 内核浏览器（如 360、QQ 浏览器）没有这项设置：它们绑定物理网卡的 UDP 仍被断网保护拦掉，去海外 STUN 的 UDP 被规则 ⑧ 拒绝，但网页如果指定国内 STUN 服务器，就能拿到真实 IP。托盘程序发现装有 360、QQ 浏览器、搜狗、Vivaldi 或 Opera 时，在 WebRTC 一行提醒这一点并建议改用 Chrome、Edge 或 Firefox。
 - **直连程序**按程序路径放行，绕过代理、使用真实 IP，这正是它的用途；放行后该程序的全部流量都不受断网保护限制。Windows 目录下的程序（svchost、powershell 等会替其他程序联网）、WebView2 网页组件（msedgewebview2.exe，同理）、Clash Verge 和 ExitLock 自己的程序不能加入。程序换了安装位置需要重新添加；通过其他进程联网的程序，那些进程也要分别添加。
 - **UDP 应用**（ToDesk、Steam、部分游戏）：程序经 TUN 去海外的 UDP 被规则 ⑧ 拒绝（住宅不支持 UDP），程序自己直连的 UDP 被断网保护拦。把程序设为直连程序（或关掉断网保护）只恢复后者：它自己绑定物理网卡发出的连接可以通过，经 TUN 的海外 UDP 仍然不通。
 - **管理员级恶意程序**不在防护范围内：拿到管理员权限的程序可以删掉过滤规则。放行内核是按程序路径匹配的，可选的 `harden_paths.ps1` 会收紧 Clash Verge 目录权限，防止普通进程替换被放行的 exe。

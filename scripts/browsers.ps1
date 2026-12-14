@@ -1,19 +1,21 @@
 # Only defines functions. deploy.ps1 dot-sources it to set the browsers' WebRTC settings,
 # acceptance.ps1 (test 12) to check them.
 #
-# Chrome and Edge take a machine policy: WebRTC sends no UDP outside a proxy
-# (disable_non_proxied_udp), so a web page never learns an address a STUN server saw.
+# Chrome, Edge and Brave take a machine policy: WebRTC sends no UDP outside a proxy
+# (disable_non_proxied_udp), so a web page never learns an address a STUN server saw. Brave reads
+# Chromium's policy names under its own key (HKLM\SOFTWARE\Policies\BraveSoftware\Brave). Other
+# Chromium browsers (360, QQ Browser, Sogou, Vivaldi, Opera) are not set: the tray warns about them.
 # Firefox has no enterprise policy for WebRTC, so each Firefox profile of the user gets a
 # line in user.js, which Firefox reads at every start: WebRTC uses relay (TURN) servers
 # only, and a page again sees no address a STUN server reported.
 #
-# The browsers' own secure DNS (DNS over HTTPS) is turned off the same way (Chrome and Edge:
+# The browsers' own secure DNS (DNS over HTTPS) is turned off the same way (Chrome, Edge and Brave:
 # DnsOverHttpsMode=off; Firefox: network.trr.mode=5). Names then go to Windows, so the core's
 # fake-ip sees every domain and the domain rules (Claude / ChatGPT / Gemini, saving, domestic
 # DIRECT) apply; with a browser's own DoH it would only see addresses. The lookups still leave
 # encrypted: the core resolves overseas names over DoH through the exit.
 #
-# Chrome and Edge also get QuicAllowed=0 (DWORD): QUIC (HTTP/3) is UDP, and the profile rejects
+# Chrome, Edge and Brave also get QuicAllowed=0 (DWORD): QUIC (HTTP/3) is UDP, and the profile rejects
 # overseas UDP, so with QUIC on the browsers first try it, wait for it to fail, and only then fall
 # back to TCP, which makes pages slow to open. With the policy they use TCP from the start.
 # Firefox is left as it is (no machine policy here; it falls back the same way).
@@ -144,13 +146,28 @@ function Remove-FirefoxGeoOff([string]$ProfileDir) {
     [System.IO.File]::WriteAllText($userJs, $text, (New-Object System.Text.UTF8Encoding($false)))
 }
 
-# Sets all three; returns one line per browser for the log. Chrome and Edge need admin.
-# Chrome and Edge: WebRTC, DnsOverHttpsMode and QuicAllowed policies; Firefox: user.js.
+# Brave is installed: App Paths (machine or user), or brave.exe in its usual folders. The tray's
+# Browsers.BraveInstalled looks in the same places. acceptance.ps1 (test 12) counts Brave's policies
+# only then, so an install from before Brave was handled still passes until Brave is installed.
+function Test-BraveInstalled {
+    foreach ($hive in @('HKLM:', 'HKCU:')) {
+        if (Test-Path -LiteralPath ($hive + '\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\brave.exe')) { return $true }
+    }
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+        if ($base -and (Test-Path -LiteralPath (Join-Path $base 'BraveSoftware\Brave-Browser\Application\brave.exe'))) { return $true }
+    }
+    return $false
+}
+
+# Sets all four; returns one line per browser for the log. Chrome, Edge and Brave need admin.
+# Chrome, Edge and Brave: WebRTC, DnsOverHttpsMode and QuicAllowed policies; Firefox: user.js.
+# Brave's policies are set whether or not it is installed, as Chrome's and Edge's are.
 function Set-BrowserWebRtc([string]$AppData) {
     $out = @()
     foreach ($p in @(
             @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Name = 'WebRtcIPHandling'; Browser = 'Chrome' },
-            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'WebRtcLocalhostIpHandling'; Browser = 'Edge' })) {
+            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'WebRtcLocalhostIpHandling'; Browser = 'Edge' },
+            @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'WebRtcIPHandling'; Browser = 'Brave' })) {
         # Only when missing: New-Item -Force on a key that is there deletes and recreates it, with
         # every other policy in it (DefaultGeolocationSetting from location_off.ps1 too).
         if (-not (Test-Path -LiteralPath $p.Key)) { New-Item -Path $p.Key -Force | Out-Null }

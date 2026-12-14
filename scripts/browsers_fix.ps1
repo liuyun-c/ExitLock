@@ -3,7 +3,7 @@
   Puts the browsers' WebRTC and secure DNS settings in place again (the tray's fix-browser-settings
   button under the WebRTC row), without turning protection off and on: the browser step of
   deploy.ps1 alone, the same functions (browsers.ps1, Set-BrowserWebRtc):
-    - Chrome and Edge: machine policies WebRtcIPHandling / WebRtcLocalhostIpHandling =
+    - Chrome, Edge and Brave: machine policies WebRtcIPHandling / WebRtcLocalhostIpHandling =
       disable_non_proxied_udp, DnsOverHttpsMode=off, and QuicAllowed=0 (DWORD: no QUIC, whose
       UDP the profile rejects, so pages do not wait for it to fail before using TCP).
     - Firefox: each profile of the user gets ExitLock's block in user.js (relay_only, trr.mode=5);
@@ -59,10 +59,11 @@ try {
         if ([string]$line -like 'WARN:*') { $warn++ }
     }
 
-    # b. Read back: Chrome and Edge.
+    # b. Read back: Chrome, Edge and Brave.
     foreach ($p in @(
             @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Name = 'WebRtcIPHandling'; Browser = 'Chrome' },
-            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'WebRtcLocalhostIpHandling'; Browser = 'Edge' })) {
+            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'WebRtcLocalhostIpHandling'; Browser = 'Edge' },
+            @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Name = 'WebRtcIPHandling'; Browser = 'Brave' })) {
         $now = Get-RegValue $p.Key $p.Name
         if ([string]$now -ne $wanted) { Fail ($p.Browser + ' policy ' + $p.Name + ' is ' + [string]$now + ', not ' + $wanted) }
         $doh = Get-RegValue $p.Key 'DnsOverHttpsMode'
@@ -70,7 +71,7 @@ try {
         $quic = Get-RegValue $p.Key 'QuicAllowed'
         if ($null -eq $quic -or [string]$quic -ne '0') { Fail ($p.Browser + ' policy QuicAllowed is ' + [string]$quic + ', not 0') }
     }
-    Log 'Chrome and Edge: policies read back as set'
+    Log 'Chrome, Edge and Brave: policies read back as set'
 
     # c. Read back: every Firefox profile of the user.
     $profiles = @(Get-FirefoxProfiles $AppData)

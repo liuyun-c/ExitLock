@@ -5,7 +5,7 @@
     - Windows: location access Deny for every app (HKLM ConsentStore\location Value=Deny, the same
       switch as Settings > Privacy > Location, which can still turn it back on; not the group
       policy, which would grey that switch out).
-    - Chrome and Edge: machine policy DefaultGeolocationSetting=2, no site may ask for it.
+    - Chrome, Edge and Brave: machine policy DefaultGeolocationSetting=2, no site may ask for it.
     - Firefox: each profile of the user gets geo.enabled=false in user.js (browsers.ps1).
   The browsers apply it after they restart.
 
@@ -31,6 +31,7 @@ $log = Join-Path $guard 'location.log'
 $beforeFile = Join-Path $guard 'location-before.json'
 $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
 $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+$braveKey = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'
 $consentKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location'
 $policyName = 'DefaultGeolocationSetting'
 
@@ -67,20 +68,35 @@ try {
     if (-not (Test-Path -LiteralPath $lib)) { Fail ('browsers.ps1 missing next to this script: ' + $lib) }
     . $lib
 
-    # a. The settings from before, recorded once, before anything changes.
+    # a. The settings from before, recorded once, before anything changes. A record from before Brave
+    #    was handled gets Brave's value added (nothing changed it yet, so it is still the one from
+    #    before); when that fails, Brave is left as it is, so restore.ps1 never has to guess.
+    $braveRecorded = $true
     if (Test-Path -LiteralPath $beforeFile) {
         Log ('settings from before already recorded, kept: ' + $beforeFile)
+        try {
+            $kept = [IO.File]::ReadAllText($beforeFile) | ConvertFrom-Json
+            if (-not $kept.PSObject.Properties['brave']) {
+                $kept | Add-Member -MemberType NoteProperty -Name 'brave' -Value (Get-RegValue $braveKey $policyName)
+                [IO.File]::WriteAllText($beforeFile, ($kept | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+                Log ('Brave ' + $policyName + '=' + (Format-RegValue $kept.brave) + ' added to the record')
+            }
+        } catch {
+            $braveRecorded = $false
+            Log ('WARN: Brave not added to the record, so its policy is left as it is: ' + $_.Exception.Message)
+        }
     } else {
         $before = [ordered]@{
             recorded = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
             appData  = $AppData
             chrome   = (Get-RegValue $chromeKey $policyName)
             edge     = (Get-RegValue $edgeKey $policyName)
+            brave    = (Get-RegValue $braveKey $policyName)
             windows  = (Get-RegValue $consentKey 'Value')
         }
         [IO.File]::WriteAllText($beforeFile, ($before | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
         Log ('settings from before recorded in ' + $beforeFile + ': Chrome ' + $policyName + '=' + (Format-RegValue $before.chrome) +
-             ', Edge ' + $policyName + '=' + (Format-RegValue $before.edge) + ', Windows location=' + (Format-RegValue $before.windows))
+             ', Edge ' + $policyName + '=' + (Format-RegValue $before.edge) + ', Brave ' + $policyName + '=' + (Format-RegValue $before.brave) + ', Windows location=' + (Format-RegValue $before.windows))
     }
     # restore.ps1 runs from this admin-only folder: it takes the Firefox functions from here.
     Copy-Item -LiteralPath $lib -Destination (Join-Path $guard 'browsers.ps1') -Force
@@ -92,8 +108,9 @@ try {
     if ([string]$now -ne 'Deny') { Fail ('Windows location access is ' + (Format-RegValue $now) + ', not Deny') }
     Log 'Windows: location access Deny for every app'
 
-    # c. Chrome and Edge: no site may ask for the location.
-    foreach ($b in @(@{ Key = $chromeKey; Browser = 'Chrome' }, @{ Key = $edgeKey; Browser = 'Edge' })) {
+    # c. Chrome, Edge and Brave: no site may ask for the location.
+    foreach ($b in @(@{ Key = $chromeKey; Browser = 'Chrome' }, @{ Key = $edgeKey; Browser = 'Edge' }, @{ Key = $braveKey; Browser = 'Brave' })) {
+        if ($b.Browser -eq 'Brave' -and -not $braveRecorded) { continue }
         New-RegKey $b.Key
         Set-ItemProperty -Path $b.Key -Name $policyName -Value 2 -Type DWord
         $now = Get-RegValue $b.Key $policyName

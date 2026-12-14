@@ -347,14 +347,14 @@ namespace ExitLock
         static string RtcTip(List<string> browsers)
         {
             string tip = L.T("每 5 分钟经虚拟网卡向海外 STUN 服务器发送请求（浏览器的 WebRTC、QUIC 正是这样使用 UDP），并以国内 STUN 作对照：海外服务器只应看到住宅出口，或没有响应。", "Every 5 minutes, sends requests through the virtual adapter to overseas STUN servers (the way browsers' WebRTC and QUIC use UDP), with a domestic STUN server for comparison: overseas servers should see only the residential exit, or not answer. ") +
-                         L.T("同时检查部署时为 Chrome、Edge 和 Firefox 设置的 WebRTC 限制，以及 Chrome、Edge 的 QUIC 是否已关闭（海外 UDP 被拦截，开着 QUIC 时网页要等它失败才改用 TCP）。", "It also checks the WebRTC limits set for Chrome, Edge and Firefox at install time, and that QUIC is off in Chrome and Edge (overseas UDP is blocked, so with QUIC on pages wait for it to fail before using TCP).");
+                         L.T("同时检查部署时为 Chrome、Edge、Brave 和 Firefox 设置的 WebRTC 限制，以及 Chrome、Edge、Brave 的 QUIC 是否已关闭（海外 UDP 被拦截，开着 QUIC 时网页要等它失败才改用 TCP）。", "It also checks the WebRTC limits set for Chrome, Edge, Brave and Firefox at install time, and that QUIC is off in Chrome, Edge and Brave (overseas UDP is blocked, so with QUIC on pages wait for it to fail before using TCP).");
             if (browsers != null && browsers.Count > 0) tip += "\n\n" + string.Join("\n", browsers);
             return tip;
         }
 
         /// <summary>
         /// WebRTC: the STUN result, then the browsers' settings. All in place: one line naming them (each
-        /// browser's own line in the tooltip); one missing (QuicAllowed in Chrome or Edge too): each browser's
+        /// browser's own line in the tooltip); one missing (QuicAllowed in Chrome, Edge or Brave too): each browser's
         /// line, and 补全浏览器设置 under the row. A missing QuicAllowed alone keeps the row's mark: speed, not a leak.
         /// </summary>
         void SetWebRtcRow(ExitState x, LocalState l, bool busy)
@@ -363,7 +363,7 @@ namespace ExitLock
             var names = new List<string>();     // the browsers checked
             var dohOn = new List<string>();     // of them, with their own secure DNS still on
             bool policyOk = true;               // WebRTC limited in every browser
-            bool quicOk = true;                 // QUIC off in Chrome and Edge (speed only: not a warning)
+            bool quicOk = true;                 // QUIC off in Chrome, Edge and Brave (speed only: not a warning)
             if (l != null)
             {
                 if (l.ChromeInstalled || l.ChromeWebRtc != null)
@@ -388,6 +388,17 @@ namespace ExitLock
                     lines.Add(L.T("Edge：", "Edge: ") + (ok ? L.T("WebRTC 只经代理", "WebRTC through the proxy only") : l.EdgeWebRtc == null ? L.T("WebRTC 未限制", "WebRTC not limited") : L.T("WebRTC 策略为 ", "WebRTC policy is ") + l.EdgeWebRtc) +
                               DohNote(l.EdgeDoh == Browsers.DohWanted) + QuicNote(quic));
                 }
+                if (l.BraveInstalled || l.BraveWebRtc != null)
+                {
+                    bool ok = l.BraveWebRtc == Browsers.Wanted;
+                    policyOk &= ok;
+                    names.Add("Brave");
+                    if (l.BraveDoh != Browsers.DohWanted) dohOn.Add("Brave");
+                    bool quic = l.BraveQuic == Browsers.QuicWanted;
+                    quicOk &= quic;
+                    lines.Add(L.T("Brave：", "Brave: ") + (ok ? L.T("WebRTC 只经代理", "WebRTC through the proxy only") : l.BraveWebRtc == null ? L.T("WebRTC 未限制", "WebRTC not limited") : L.T("WebRTC 策略为 ", "WebRTC policy is ") + l.BraveWebRtc) +
+                              DohNote(l.BraveDoh == Browsers.DohWanted) + QuicNote(quic));
+                }
                 if (l.FirefoxProfiles > 0)
                 {
                     bool ok = l.FirefoxRelayOnly == l.FirefoxProfiles;
@@ -399,7 +410,7 @@ namespace ExitLock
                         DohNote(l.FirefoxTrrOff == l.FirefoxProfiles));
                 }
             }
-            // Fully set: WebRTC limited everywhere and QUIC off in Chrome and Edge. 补全浏览器设置: only once
+            // Fully set: WebRTC limited everywhere and QUIC off in Chrome, Edge and Brave. 补全浏览器设置: only once
             // installed (until then the install makes them) and with the scripts at hand
             bool allSet = policyOk && quicOk;
             bool offerFix = l != null && !allSet && l.Deployed && Paths.ScriptsDir != null;
@@ -416,6 +427,11 @@ namespace ExitLock
                     else if (!offerFix) tail += "\n" + L.T("关闭后重新开启断网保护即可补全浏览器设置", "Turn protection off and on again to put the browser settings in place");
                 }
             }
+            // Browsers no policy of ExitLock's reaches: a warning of its own, whatever the others' settings
+            bool unhardened = l != null && l.Unhardened != null && l.Unhardened.Count > 0;
+            if (unhardened)
+                tail += "\n" + L.T("另装有 " + string.Join("、", l.Unhardened) + "：ExitLock 无法限制它们的 WebRTC，网页可能看到真实 IP，建议改用 Chrome、Edge 或 Firefox",
+                                    "Also installed: " + string.Join(", ", l.Unhardened) + ". ExitLock cannot limit their WebRTC, so pages may see the real IP; use Chrome, Edge or Firefox instead");
             if (_rtcFixShown != offerFix)
             {
                 _rtcFixShown = offerFix;
@@ -427,7 +443,7 @@ namespace ExitLock
                 _rtcTipShown = tip;
                 _pageTips.SetToolTip(_rtcLine, tip);
             }
-            bool warnPolicy = !policyOk && l != null && l.Deployed;
+            bool warnPolicy = (!policyOk || unhardened) && l != null && l.Deployed;
             if (x == null || x.Udp == null) { _rtcLine.Set(Mark.Wait, SlowPending(x, busy) + tail); return; }
             StunReply leak = Probe.UdpLeak(x);
             if (leak != null)
