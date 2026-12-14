@@ -223,6 +223,7 @@ ExitLock stays in the system tray; the color of the shield shows the state:
 | Icon | Meaning |
 |---|---|
 | Green √ | Protected, overseas exit working |
+| Green ! | Protected and nothing leaks, with a note: for example IP checkers see the residential exit as a datacenter IP or a risky one, or the watchdog needs an update. Click the icon to read it. With Jump only, the jump's datacenter IP is normal and gives no note |
 | Amber ! | Needs attention: a node or the residential is down, the TUN is not connected, and so on. The machine is offline and **nothing leaks** |
 | Amber — | Kill switch is off |
 | Red ! | Leak detected (overseas sites, an AI service, UDP or DNS), or the kill switch is not in place |
