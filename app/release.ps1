@@ -11,7 +11,9 @@
     1. Checks: git and gh are there and gh is signed in; on main, nothing uncommitted, the same commit
        as origin/main (after a fetch); the tag exists neither here nor on GitHub, nor does a release
        for it; the version is newer than the latest published release; the signing key is there
-       (sign-release.ps1's); the build workflow's run for this commit on main passed (waits while it runs).
+       (sign-release.ps1's); the build workflow's run for this commit on main passed (waits while it runs;
+       for a commit that only updates docs/images, pushed by CI's "Commit the screenshots" step and so
+       without a run of its own, its first parent's run).
     2. git tag v<Version> and push it. CI (.github/workflows/build.yml) builds the zip for the tag
        and attaches it to a draft release "ExitLock v<Version>".
     3. Waits for that run (every -PollSeconds, at most -TimeoutMinutes) and for the draft with the zip.
@@ -81,6 +83,16 @@ function Find-ReleaseAsset($Release, [string]$Name) {
 function Test-NewerVersion([string]$Version, [string]$LatestTag) {
     if (-not $LatestTag) { return $true }
     try { return ([version]$Version) -gt ([version]$LatestTag.TrimStart('v')) } catch { return $false }
+}
+
+# True for a commit of the build workflow's step "Commit the screenshots": committed by
+# github-actions[bot], and changing files under docs/images only.
+function Test-ScreenshotCommit([string]$CommitterEmail, [string[]]$Files) {
+    if ($CommitterEmail -ne '41898282+github-actions[bot]@users.noreply.github.com') { return $false }
+    $f = @($Files | ForEach-Object { ('' + $_).Trim() } | Where-Object { $_ })
+    if ($f.Count -eq 0) { return $false }
+    foreach ($p in $f) { if (-not $p.StartsWith('docs/images/')) { return $false } }
+    return $true
 }
 
 # ------------------------------------------------------------ git, gh
@@ -153,12 +165,33 @@ function Get-CiRun([string]$Sha, [string]$Ref) {
     return $null
 }
 
+# The commit whose CI run on main stands for $Sha. A commit that only updates the README screenshots
+# is pushed by the build workflow itself (github-actions[bot] with GITHUB_TOKEN, which starts no
+# workflow run), so it never gets a run of its own: its first parent's run counts for it instead,
+# as long as it changes nothing outside docs/images (and so on, for several in a row).
+function Get-CiCommit([string]$Sha) {
+    for ($i = 0; $i -lt 20; $i++) {
+        $r = Invoke-Git @('show', '-s', '--format=%ce %P', $Sha)
+        if ($r.Code -ne 0) { throw ('git show ' + $Sha + ' failed: ' + $r.Err) }
+        $parts = @($r.Out -split '\s+')
+        # a merge or the first commit: only its own run counts
+        if ($parts.Count -ne 2) { return $Sha }
+        $d = Invoke-Git @('diff', '--name-only', $parts[1], $Sha)
+        if ($d.Code -ne 0) { throw ('git diff ' + $Sha + ' failed: ' + $d.Err) }
+        if (-not (Test-ScreenshotCommit $parts[0] @($d.Out -split "`n"))) { return $Sha }
+        Write-Step ($Sha.Substring(0, 7) + ' only updates docs/images (CI screenshots): the CI run of its parent ' + $parts[1].Substring(0, 7) + ' counts')
+        $Sha = $parts[1]
+    }
+    return $Sha
+}
+
 # Waits for the build run of $Sha on $Ref to pass; throws when it fails, does not show up or takes too
 # long. -NoWait (dry run): returns at once, whatever the state, unless it failed.
 function Wait-CiRun([string]$Sha, [string]$Ref, [switch]$NoWait, [switch]$Track) {
     $since = Get-Date
     $deadline = $since.AddMinutes($TimeoutMinutes)
     $shown = $false
+    $askedApproval = $false
     while ($true) {
         $run = Get-CiRun $Sha $Ref
         $s = Get-RunState $run
@@ -182,6 +215,13 @@ function Wait-CiRun([string]$Sha, [string]$Ref, [switch]$NoWait, [switch]$Track)
         }
         $line = $what + ': ' + $(if ($run) { $run.status } else { 'waiting for the run to start' }) + ', ' + (Format-Elapsed $since)
         if ($run -and -not $shown) { $line += '  ' + $run.html_url; $shown = $true }
+        # The release job runs in the protected environment "release" (build.yml): it waits for the
+        # maintainer's approval. Without the secret there, the approved job only warns, and this
+        # script signs as before.
+        if ($run -and $run.status -eq 'waiting' -and -not $askedApproval) {
+            $line += "`n  the release job waits for your approval: on " + $run.html_url + ' click Review deployments, tick release, Approve and deploy'
+            $askedApproval = $true
+        }
         Write-Step $line
         Start-Sleep -Seconds $PollSeconds
     }
@@ -298,7 +338,8 @@ function Invoke-Release {
         $latestTag = $(if ($latest) { $latest.tag_name } else { '' })
         if (-not (Test-NewerVersion $version $latestTag)) { throw "$want is not newer than the latest release ${latestTag}: bump <Version> in app\ExitLock.csproj" }
         Write-Step ('tag ' + $t + ' is free; latest release: ' + $(if ($latestTag) { $latestTag } else { 'none' }))
-        $null = Wait-CiRun $head 'main' -NoWait:$DryRun
+        $ciSha = Get-CiCommit $head
+        $null = Wait-CiRun $ciSha 'main' -NoWait:$DryRun
     }
 
     if ($DryRun) {

@@ -1,0 +1,8 @@
+# Proposes updates of the actions that .github/workflows/build.yml pins to commit SHAs (each with
+# its tag in a comment), as pull requests that the build runs on like any other.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
