@@ -67,14 +67,15 @@ namespace ExitLock
                 List<JumpNode> nodes = null;
                 int unknown = 0;
                 string err = null;
-                try { nodes = Subscription.Parse(Subscription.Fetch(url), out unknown); }
+                SubscriptionUsage usage = null;
+                try { nodes = Subscription.Parse(Subscription.Fetch(url, out usage), out unknown); }
                 catch (Exception e) { err = Subscription.Explain(e); App.Log("subscription: " + e.Message); }
                 if (IsDisposed) return;
-                try { BeginInvoke((Action)(() => AfterFetch(url, nodes, unknown, err))); } catch (InvalidOperationException) { }
+                try { BeginInvoke((Action)(() => AfterFetch(url, nodes, unknown, err, usage))); } catch (InvalidOperationException) { }
             });
         }
 
-        void AfterFetch(string url, List<JumpNode> nodes, int unknown, string err)
+        void AfterFetch(string url, List<JumpNode> nodes, int unknown, string err, SubscriptionUsage usage)
         {
             _fetching = false;
             Render();
@@ -112,6 +113,7 @@ namespace ExitLock
             {
                 ShowInput(0, false);
                 sub.Checked = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                if (usage != null) { sub.Usage = usage; sub.UsageAt = sub.Checked; } // traffic and end date, shown under the jumps
                 SubscriptionSync.Merge(_subsPending, new[] { sub });
             }
             SetHint(_hintJump, added > 0,

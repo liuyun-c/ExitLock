@@ -224,6 +224,8 @@ namespace ExitLock
         /// <summary>The bypass is on purpose (direct while Clash Verge is quit): amber instead of red.</summary>
         public bool LeakExpected;
         string _jump, _jumpType, _res; // the nodes in use, shown under the map
+        string _planUsed, _planEnd;    // the subscription's traffic and end date, beside them (null: not said)
+        bool _planWarn;
         readonly Timer _timer = new Timer { Interval = 40 };
         float _phase = 0.3f;
         bool _flows;  // some link shows moving dots
@@ -323,6 +325,19 @@ namespace ExitLock
             Invalidate();
         }
 
+        /// <summary>
+        /// The plan of the subscription the jumps came from, as its provider said (traffic used, end date),
+        /// in amber when <paramref name="warn"/>: one more column under the map while a jump is shown.
+        /// </summary>
+        public void SetPlan(string used, string end, bool warn)
+        {
+            if (used == _planUsed && end == _planEnd && warn == _planWarn) return;
+            _planUsed = used;
+            _planEnd = end;
+            _planWarn = warn;
+            Invalidate();
+        }
+
         bool HasHops { get { return _jump != null || _res != null; } }
 
         /// <summary>The strip under the map: a rule, then a small label over each value.</summary>
@@ -403,6 +418,7 @@ namespace ExitLock
         {
             public string Label, Value, Tag;
             public Color Dot = Color.Empty;
+            public Color ValueColor = Color.Empty; // Theme.Text when empty
         }
 
         /// <summary>线路 (the kind of route), then the node or nodes it uses, in the order traffic goes.</summary>
@@ -415,6 +431,9 @@ namespace ExitLock
                 cells.Add(new FootCell { Label = chain ? L.T("跳板", "Jump") : L.T("出口节点", "Exit node"), Value = _jump, Tag = Protocol(_jumpType), Dot = Theme.Info });
             if (_res != null)
                 cells.Add(new FootCell { Label = L.T("住宅出口", "Residential exit"), Value = _res, Tag = "SOCKS5", Dot = Theme.GoodText });
+            if (_jump != null && (_planUsed != null || _planEnd != null))
+                cells.Add(new FootCell { Label = L.T("订阅", "Subscription"), Value = _planUsed ?? _planEnd, Tag = _planUsed != null ? _planEnd : null,
+                                         ValueColor = _planWarn ? Theme.WarnText : Color.Empty });
             return cells;
         }
 
@@ -493,7 +512,7 @@ namespace ExitLock
                     using (var b = new SolidBrush(c.Dot)) g.FillEllipse(b, cx, vy + (vh - dot) / 2f, dot, dot);
                     cx += dot + dotGap;
                 }
-                TextRenderer.DrawText(g, c.Value, Theme.Body, new Rectangle(cx, vy, nameW[i], vh), Theme.Text,
+                TextRenderer.DrawText(g, c.Value, Theme.Body, new Rectangle(cx, vy, nameW[i], vh), c.ValueColor != Color.Empty ? c.ValueColor : Theme.Text,
                     one | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
                 cx += nameW[i] + tagGap;
                 if (c.Tag != null)

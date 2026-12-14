@@ -704,6 +704,7 @@ namespace ExitLock
             CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
+            RemindSubscriptions();
             CheckAfterUpdate();
             if (_form != null && _form.Visible) Render();
         }
@@ -1021,7 +1022,10 @@ namespace ExitLock
                             try
                             {
                                 int unknown;
-                                nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
+                                SubscriptionUsage usage;
+                                string text = Subscription.Fetch(s.Url, out usage);
+                                SubscriptionSync.SaveUsage(s.Url, usage); // for the reminders (RemindSubscriptions)
+                                nodes = Subscription.Parse(text, out unknown);
                                 if (nodes.Count == 0) { why = L.T("订阅返回的内容中没有节点", "the subscription answered with no nodes"); nodes = null; break; }
                             }
                             catch (Exception e)
@@ -1181,6 +1185,31 @@ namespace ExitLock
             DateTime t;
             return !DateTime.TryParseExact(checkedAt ?? "", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ||
                    (DateTime.Now - t).TotalHours >= SubscriptionSync.CheckHours;
+        }
+
+        DateTime _subsRemind = DateTime.MinValue;
+
+        /// <summary>
+        /// 订阅到期、流量提醒: a balloon when a subscription the jumps came from ends within
+        /// <see cref="SubscriptionSync.RemindDays"/> days or has used <see cref="SubscriptionSync.RemindShare"/>
+        /// of its traffic, as its provider said at the last download; at most once a day for each
+        /// (the day is kept in subscriptions.json). Every half hour, from what is stored.
+        /// </summary>
+        void RemindSubscriptions()
+        {
+            if ((DateTime.Now - _subsRemind).TotalMinutes < 30 || (DateTime.Now - _started).TotalMinutes < 2) return;
+            _subsRemind = DateTime.Now;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<KeyValuePair<string, string>> said;
+                try { said = SubscriptionSync.Reminders(); }
+                catch (Exception e) { App.Log("subscription reminders: " + e.Message); return; }
+                if (said.Count == 0) return;
+                App.Log("subscription reminders: " + said.Count);
+                Post(() => Balloon(20000,
+                    said.Count == 1 ? said[0].Key : L.T("订阅即将到期或流量即将用完", "Subscriptions ending or running out"),
+                    string.Join("\n", said.Select(r => r.Value)), ToolTipIcon.Warning, ShowNodes));
+            });
         }
 
         public bool SubscriptionCheckOn { get { return SubscriptionSync.CheckOn; } }

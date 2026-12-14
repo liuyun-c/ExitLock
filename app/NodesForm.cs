@@ -80,7 +80,9 @@ namespace ExitLock
         readonly Control _saverRow;
         readonly ToggleSwitch _tgStrict;  // 严格模式: nothing direct, domestic sites included
         readonly Control _strictRow;
-        readonly Label _lbPath, _lbAfter, _lbRouteHelp, _lbJumpHelp, _lbModeTitle, _lbExitHelp;
+        readonly Label _lbPath, _lbAfter, _lbRouteHelp, _lbJumpHelp, _lbModeTitle, _lbExitHelp, _lbSubs;
+        // subscriptions.json as read at the last Reload or refresh (the plans shown under the jumps)
+        List<SubscriptionEntry> _subsStored = new List<SubscriptionEntry>();
         readonly RouteView _routeNow, _routeAfter;
         readonly Section _secJump, _secExit;
         // 直连 is picked (in use, or waiting for 保存并生效): the jumps are the exits themselves,
@@ -187,6 +189,10 @@ namespace ExitLock
             jump.Add(_lbJumpHelp);
             _lstJumps = List(jw, 3, L.T("尚未添加跳板", "No jumps yet"));
             jump.Add(_lstJumps);
+            // the subscriptions the jumps came from: traffic used and the end date (RenderSubs)
+            _lbSubs = Ui.Text("", jw, Theme.Muted, Ui.Pad(0, 0, 0, 8));
+            _lbSubs.Visible = false;
+            jump.Add(_lbSubs);
             _btnAddJump = Btn(L.T("添加", "Add"), (s, e) => AddJump(), ButtonKind.Primary, Theme.GlyphAdd);
             _btnAddJump.MinimumSize = new Size(Ui.Px(130), 0);
             _tbJump = Input(jump, L.T("hysteria2://、vless:// 等分享链接，或 https:// 订阅地址", "hysteria2://, vless:// … link or https:// subscription"), out _inputs[0], _btnAddJump);
@@ -621,6 +627,7 @@ namespace ExitLock
             _addedJumps.Clear();
             _addedExits.Clear();
             _subsPending.Clear();
+            _subsStored = _preview ? new List<SubscriptionEntry>() : SubscriptionSync.Read();
             _delays.Clear(); // after a save the route (and so every latency) may differ
             _switchJumpAfterSave = _switchExitAfterSave = null;
             _migrated = null;
@@ -697,7 +704,10 @@ namespace ExitLock
                     try
                     {
                         int unknown;
-                        List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
+                        SubscriptionUsage usage;
+                        List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url, out usage), out unknown);
+                        SubscriptionSync.SaveUsage(s.Url, usage);
+                        if (usage != null) { s.Usage = usage; s.UsageAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
                         // an empty answer (an expired token, a provider's error page) removes nothing
                         if (nodes.Count > 0) fetched[s] = nodes; else failed.Add(s.Host);
                     }
@@ -747,6 +757,7 @@ namespace ExitLock
                 }
                 catch (Exception e) { App.Log("subscriptions: " + e.Message); }
             }
+            _subsStored = SubscriptionSync.Read(); // with what the providers said of the plans now
             Render();
         }
 
@@ -1010,6 +1021,7 @@ namespace ExitLock
                 _btnAddJump.Text = L.T("添加", "Add");
             }
             _lbJumpHelp.Visible = _lbJumpHelp.Text.Length > 0;
+            RenderSubs(chain);
 
             int sel = _lstExits.SelectedIndex;
             _lstExits.BeginUpdate();
@@ -1047,6 +1059,39 @@ namespace ExitLock
             // Sections change height here; repaint the whole body so no stale copy of a moved section stays on screen.
             _body.PerformLayout();
             _body.Invalidate(true);
+        }
+
+        /// <summary>
+        /// Under the jumps: each subscription they came from with the traffic used and the end date, as its
+        /// provider said at the last download (subscription-userinfo); amber when it ends within
+        /// <see cref="SubscriptionSync.RemindDays"/> days or <see cref="SubscriptionSync.RemindShare"/> of it is used.
+        /// Hidden when no provider said.
+        /// </summary>
+        void RenderSubs(bool chain)
+        {
+            var lines = new List<string>();
+            bool warn = false;
+            if (chain)
+            {
+                DateTime now = DateTime.Now;
+                var urls = _subsStored.Select(x => x.Url).Concat(_subsPending.Select(x => x.Url)).Distinct().ToList();
+                foreach (string url in urls)
+                {
+                    SubscriptionEntry pending = _subsPending.FirstOrDefault(x => x.Url == url), stored = _subsStored.FirstOrDefault(x => x.Url == url);
+                    SubscriptionEntry s = pending ?? stored;
+                    SubscriptionUsage u = s.Usage;
+                    if (stored != null && stored.Usage != null && (u == null || string.CompareOrdinal(stored.UsageAt ?? "", s.UsageAt ?? "") > 0)) u = stored.Usage;
+                    if (u == null || !s.Nodes.Any(n => _ed.Jumps.Any(j => j.Name == n.Key && j.IsProxy && !j.Dead && !j.Auto))) continue;
+                    string what = u.Describe(now);
+                    if (what.Length == 0) continue;
+                    lines.Add(L.T("订阅 ", "Subscription ") + s.Host + L.T("：", ": ") + what);
+                    if (u.EndsSoon(now) || u.TrafficLow) warn = true;
+                }
+            }
+            string text = string.Join("\n", lines);
+            if (_lbSubs.Text != text) _lbSubs.Text = text;
+            _lbSubs.ForeColor = warn ? Theme.WarnText : Theme.Muted;
+            _lbSubs.Visible = text.Length > 0;
         }
 
         void UpdateButtons()

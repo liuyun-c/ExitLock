@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -128,6 +129,17 @@ namespace ExitLock
         /// </summary>
         public static string Fetch(string url)
         {
+            SubscriptionUsage usage;
+            return Fetch(url, out usage);
+        }
+
+        /// <summary>
+        /// <see cref="Fetch(string)"/>, and what the provider says of the plan in its subscription-userinfo
+        /// header (traffic used and allowed, when it ends); null when it sends none.
+        /// </summary>
+        public static string Fetch(string url, out SubscriptionUsage usage)
+        {
+            usage = null;
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Proxy = null;
             req.Timeout = 20000;
@@ -140,6 +152,7 @@ namespace ExitLock
             using (Stream s = resp.GetResponseStream())
             using (var ms = new MemoryStream())
             {
+                usage = SubscriptionUsage.Parse(resp.Headers["subscription-userinfo"]);
                 var buf = new byte[64 * 1024];
                 int n;
                 while ((n = s.Read(buf, 0, buf.Length)) > 0)
@@ -181,12 +194,122 @@ namespace ExitLock
         }
     }
 
+    /// <summary>
+    /// What a provider says of the plan in the standard subscription-userinfo header
+    /// ("upload=123; download=456; total=789; expire=1735689600", any order, any of them missing):
+    /// bytes sent and received, bytes allowed (0: no limit given), and when it ends (Unix seconds; 0: never, or not said).
+    /// </summary>
+    sealed class SubscriptionUsage
+    {
+        public long Upload, Download, Total, Expire;
+
+        public long Used { get { return Upload + Download; } }
+
+        const long MaxExpire = 253402300799L; // 9999-12-31 23:59:59 UTC, the last second a DateTime holds
+
+        /// <summary>The header's values; null when it has none of them (no header, or not this kind).</summary>
+        public static SubscriptionUsage Parse(string header)
+        {
+            if (string.IsNullOrWhiteSpace(header)) return null;
+            var u = new SubscriptionUsage();
+            bool any = false;
+            foreach (string part in header.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = part.Substring(0, eq).Trim().ToLowerInvariant();
+                double v;
+                if (!double.TryParse(part.Substring(eq + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0 || v > 1e17) continue; // (100 PB: the sums below stay in a long)
+                long n = (long)v;
+                switch (key)
+                {
+                    case "upload": u.Upload = n; any = true; break;
+                    case "download": u.Download = n; any = true; break;
+                    case "total": u.Total = n; any = true; break;
+                    // seconds; a few providers send milliseconds (a number past the year 5000 in seconds)
+                    case "expire": u.Expire = n > 100000000000L ? n / 1000 : n; any = true; break;
+                }
+            }
+            return any ? u : null;
+        }
+
+        /// <summary>When the plan ends (UTC); null when it does not, or it was not said.</summary>
+        public DateTime? ExpiresUtc
+        {
+            get { return Expire > 0 && Expire < MaxExpire ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(Expire) : (DateTime?)null; }
+        }
+
+        /// <summary>It ends within <see cref="SubscriptionSync.RemindDays"/> days of <paramref name="now"/>, or ended less than a week ago.</summary>
+        public bool EndsSoon(DateTime now)
+        {
+            DateTime? end = ExpiresUtc;
+            DateTime utc = now.ToUniversalTime();
+            return end.HasValue && end.Value <= utc.AddDays(SubscriptionSync.RemindDays) && end.Value > utc.AddDays(-7);
+        }
+
+        public bool Ended(DateTime now)
+        {
+            DateTime? end = ExpiresUtc;
+            return end.HasValue && end.Value <= now.ToUniversalTime();
+        }
+
+        /// <summary>At least <see cref="SubscriptionSync.RemindShare"/> of the traffic allowed is used.</summary>
+        public bool TrafficLow
+        {
+            get { return Total > 0 && Used >= Total * SubscriptionSync.RemindShare; }
+        }
+
+        /// <summary>Bytes in GB (1024³), e.g. "12.3 GB", "0.45 GB", "1.5 TB".</summary>
+        public static string Gb(long bytes)
+        {
+            double gb = bytes / (1024.0 * 1024 * 1024);
+            if (gb >= 1024) return (gb / 1024).ToString(gb >= 10240 ? "0.#" : "0.##", CultureInfo.InvariantCulture) + " TB";
+            return gb.ToString(gb >= 100 ? "0" : gb >= 10 ? "0.#" : "0.##", CultureInfo.InvariantCulture) + " GB";
+        }
+
+        /// <summary>"12.3 GB / 100 GB" (or "12.3 GB" with no limit given).</summary>
+        public string UsedText
+        {
+            get { return Gb(Used) + (Total > 0 ? " / " + Gb(Total) : ""); }
+        }
+
+        /// <summary>The day it ends, local ("2027-01-31"); null when it does not.</summary>
+        public string EndDate
+        {
+            get { DateTime? end = ExpiresUtc; return end.HasValue ? end.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null; }
+        }
+
+        /// <summary>Traffic was said (used, or the limit): <see cref="UsedText"/> means something.</summary>
+        public bool HasTraffic { get { return Used > 0 || Total > 0; } }
+
+        /// <summary>"2027-01-31 到期" or "2027-01-31 已到期"; null when it does not end.</summary>
+        public string EndText(DateTime now)
+        {
+            string end = EndDate;
+            if (end == null) return null;
+            return Ended(now) ? L.T(end + " 已到期", "ended " + end) : L.T(end + " 到期", "ends " + end);
+        }
+
+        /// <summary>One line: "已用 12.3 GB / 100 GB · 2027-01-31 到期" (what was said of the two).</summary>
+        public string Describe(DateTime now)
+        {
+            var parts = new List<string>();
+            if (HasTraffic) parts.Add(L.T("已用 ", "Used ") + UsedText);
+            string end = EndText(now);
+            if (end != null) parts.Add(end);
+            return string.Join(" · ", parts);
+        }
+    }
+
     /// <summary>A subscription the user took jumps from, and which jumps (their name in the profile and in the subscription).</summary>
     sealed class SubscriptionEntry
     {
         public string Url = "";
         public List<KeyValuePair<string, string>> Nodes = new List<KeyValuePair<string, string>>(); // profile name → name in the subscription
         public string Checked = "";  // when it was last downloaded (yyyy-MM-dd HH:mm), "" never
+        public SubscriptionUsage Usage;  // the provider's subscription-userinfo at the last download that had it; null none
+        public string UsageAt = "";      // when that was (yyyy-MM-dd HH:mm)
+        public string ToldEnd = "", ToldTraffic = ""; // the day (yyyy-MM-dd) the user was last reminded of each
 
         public string Host
         {
@@ -213,6 +336,10 @@ namespace ExitLock
     static class SubscriptionSync
     {
         public const int CheckHours = 6;
+        /// <summary>A reminder (a balloon, once a day each) when the plan ends within this many days ...</summary>
+        public const int RemindDays = 3;
+        /// <summary>... or this share of its traffic is used.</summary>
+        public const double RemindShare = 0.9;
         internal static string FilePath { get { return Path.Combine(Paths.DataDir, "subscriptions.json"); } }
         static string OffPath { get { return Path.Combine(Paths.DataDir, "subscription-check.off"); } }
         static readonly object Lock = new object();
@@ -228,13 +355,39 @@ namespace ExitLock
 
         public static string ToJson(List<SubscriptionEntry> subs)
         {
-            var list = subs.Select(s => new Dictionary<string, object>
+            var list = subs.Select(s =>
             {
-                { "url", s.Url },
-                { "checked", s.Checked ?? "" },
-                { "nodes", s.Nodes.Select(n => new Dictionary<string, object> { { "name", n.Key }, { "source", n.Value } }).ToArray() },
+                var d = new Dictionary<string, object>
+                {
+                    { "url", s.Url },
+                    { "checked", s.Checked ?? "" },
+                    { "nodes", s.Nodes.Select(n => new Dictionary<string, object> { { "name", n.Key }, { "source", n.Value } }).ToArray() },
+                };
+                // newer than 0.14.0: an older version reads past these, and drops them when it writes the file
+                if (s.Usage != null)
+                    d["usage"] = new Dictionary<string, object>
+                    {
+                        { "upload", s.Usage.Upload }, { "download", s.Usage.Download }, { "total", s.Usage.Total }, { "expire", s.Usage.Expire }, { "at", s.UsageAt ?? "" },
+                    };
+                if ((s.ToldEnd ?? "").Length > 0) d["told_end"] = s.ToldEnd;
+                if ((s.ToldTraffic ?? "").Length > 0) d["told_traffic"] = s.ToldTraffic;
+                return d;
             }).ToArray();
             return new JavaScriptSerializer().Serialize(list);
+        }
+
+        static long Number(Dictionary<string, object> d, string key)
+        {
+            object v;
+            if (!d.TryGetValue(key, out v) || v == null || v is string) return 0;
+            try { return Math.Min(100000000000000000L, Math.Max(0, Convert.ToInt64(v, CultureInfo.InvariantCulture))); }
+            catch (Exception) { return 0; }
+        }
+
+        static string Str(Dictionary<string, object> d, string key)
+        {
+            object v;
+            return d.TryGetValue(key, out v) ? v as string ?? "" : "";
         }
 
         public static List<SubscriptionEntry> FromJson(string json)
@@ -257,6 +410,15 @@ namespace ExitLock
                         if (n.TryGetValue("name", out name) && name is string && ((string)name).Length > 0)
                             e.Nodes.Add(new KeyValuePair<string, string>((string)name, n.TryGetValue("source", out source) && source is string ? (string)source : (string)name));
                     }
+                object usage;
+                var u = d.TryGetValue("usage", out usage) ? usage as Dictionary<string, object> : null;
+                if (u != null)
+                {
+                    e.Usage = new SubscriptionUsage { Upload = Number(u, "upload"), Download = Number(u, "download"), Total = Number(u, "total"), Expire = Number(u, "expire") };
+                    e.UsageAt = Str(u, "at");
+                }
+                e.ToldEnd = Str(d, "told_end");
+                e.ToldTraffic = Str(d, "told_traffic");
                 result.Add(e);
             }
             return result;
@@ -291,8 +453,132 @@ namespace ExitLock
             {
                 SubscriptionEntry had = into.FirstOrDefault(s => string.Equals(s.Url, c.Url, StringComparison.Ordinal));
                 if (had == null) into.Add(c);
-                else { had.Nodes = c.Nodes; if (c.Checked.Length > 0) had.Checked = c.Checked; }
+                else
+                {
+                    had.Nodes = c.Nodes;
+                    if (c.Checked.Length > 0) had.Checked = c.Checked;
+                    // the newer of the two, and the later reminder of each kind
+                    if (c.Usage != null && (had.Usage == null || string.CompareOrdinal(c.UsageAt ?? "", had.UsageAt ?? "") >= 0)) { had.Usage = c.Usage; had.UsageAt = c.UsageAt; }
+                    if (string.CompareOrdinal(c.ToldEnd ?? "", had.ToldEnd ?? "") > 0) had.ToldEnd = c.ToldEnd;
+                    if (string.CompareOrdinal(c.ToldTraffic ?? "", had.ToldTraffic ?? "") > 0) had.ToldTraffic = c.ToldTraffic;
+                }
             }
+        }
+
+        /// <summary>
+        /// A download's subscription-userinfo remembered for the subscription at <paramref name="url"/>, if it is
+        /// remembered (one imported but not saved yet carries its own, see <see cref="Merge"/>). Nothing when null.
+        /// </summary>
+        public static void SaveUsage(string url, SubscriptionUsage usage)
+        {
+            if (usage == null) return;
+            lock (Lock)
+            {
+                try
+                {
+                    List<SubscriptionEntry> all = Read();
+                    SubscriptionEntry had = all.FirstOrDefault(s => s.Url == url);
+                    if (had == null) return;
+                    had.Usage = usage;
+                    had.UsageAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    Write(all);
+                }
+                catch (Exception e) { App.Log("subscription usage: " + e.Message); }
+            }
+        }
+
+        /// <summary>
+        /// The reminders due for <paramref name="s"/> at <paramref name="now"/>: "end" (the plan ends within
+        /// <see cref="RemindDays"/> days, or ended less than a week ago) and "traffic" (<see cref="RemindShare"/>
+        /// of it used), each at most once a day: the day is noted on <paramref name="s"/> (not written here).
+        /// </summary>
+        public static List<string> DueReminders(SubscriptionEntry s, DateTime now)
+        {
+            var due = new List<string>();
+            if (s == null || s.Usage == null) return due;
+            string today = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (s.Usage.EndsSoon(now) && s.ToldEnd != today) { due.Add("end"); s.ToldEnd = today; }
+            if (s.Usage.TrafficLow && s.ToldTraffic != today) { due.Add("traffic"); s.ToldTraffic = today; }
+            return due;
+        }
+
+        /// <summary>
+        /// The reminders due now for every remembered subscription, as balloon title and text, the day noted in
+        /// subscriptions.json (so a restart does not repeat them). For the tray.
+        /// </summary>
+        public static List<KeyValuePair<string, string>> Reminders()
+        {
+            var said = new List<KeyValuePair<string, string>>();
+            lock (Lock)
+            {
+                List<SubscriptionEntry> all = Read();
+                DateTime now = DateTime.Now;
+                foreach (SubscriptionEntry s in all)
+                    foreach (string kind in DueReminders(s, now))
+                        said.Add(Reminder(s, kind, now));
+                if (said.Count > 0)
+                {
+                    try { Write(all); }
+                    catch (Exception e) { App.Log("subscription reminders: " + e.Message); }
+                }
+            }
+            return said;
+        }
+
+        /// <summary>A reminder's balloon: title and text.</summary>
+        internal static KeyValuePair<string, string> Reminder(SubscriptionEntry s, string kind, DateTime now)
+        {
+            SubscriptionUsage u = s.Usage;
+            string who = L.T("「", "\"") + s.Host + L.T("」", "\"");
+            if (kind == "end")
+            {
+                string end = u.EndDate;
+                if (u.Ended(now))
+                    return new KeyValuePair<string, string>(L.T("订阅已到期", "Your subscription has ended"),
+                        who + L.T("已于 " + end + " 到期，该订阅的跳板可能已无法使用。请到机场网站续费，或在「管理节点」中添加其他跳板。",
+                                  " ended on " + end + "; its jumps may no longer work. Renew it on the provider's site, or add other jumps in Nodes."));
+                double days = (u.ExpiresUtc.Value - now.ToUniversalTime()).TotalDays;
+                string left = days < 1 ? L.T("不到 1 天", "less than a day") : L.T((int)Math.Floor(days) + " 天", (int)Math.Floor(days) + ((int)Math.Floor(days) == 1 ? " day" : " days"));
+                return new KeyValuePair<string, string>(L.T("订阅即将到期", "Your subscription ends soon"),
+                    who + L.T("将于 " + end + " 到期（还剩 " + left + "）。到期后该订阅的跳板将无法使用，请及时到机场网站续费。",
+                              " ends on " + end + " (" + left + " left). Its jumps stop working then: renew it on the provider's site in time."));
+            }
+            int pct = (int)Math.Min(100, Math.Floor(u.Used * 100.0 / u.Total));
+            return new KeyValuePair<string, string>(L.T("订阅流量即将用完", "Your subscription's traffic is nearly used up"),
+                who + L.T("已用 " + u.UsedText + "（" + pct + "%）。用完后该订阅的跳板将无法使用，请到机场网站购买流量，或等待流量重置。",
+                          " has used " + u.UsedText + " (" + pct + "%). Its jumps stop working once it runs out: buy more on the provider's site, or wait for the reset."));
+        }
+
+        // the overview's line, read again only when the file changed
+        static DateTime _summaryStamp = DateTime.MinValue;
+        static List<SubscriptionEntry> _summaryList = new List<SubscriptionEntry>();
+
+        /// <summary>
+        /// For the overview: the plan of the remembered subscription that most needs a look (one to be reminded
+        /// of first), as "12.3 GB / 100 GB" and "2027-01-31 到期" (either null when not said); false when no subscription said.
+        /// </summary>
+        public static bool Summary(out string used, out string end, out bool warn)
+        {
+            used = end = null;
+            warn = false;
+            List<SubscriptionEntry> list;
+            lock (Lock)
+            {
+                try
+                {
+                    DateTime stamp = File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue;
+                    if (stamp != _summaryStamp) { _summaryList = Read(); _summaryStamp = stamp; }
+                }
+                catch (Exception) { }
+                list = _summaryList;
+            }
+            DateTime now = DateTime.Now;
+            SubscriptionEntry s = list.Where(x => x.Usage != null).OrderByDescending(x => x.Usage.EndsSoon(now) || x.Usage.TrafficLow).FirstOrDefault();
+            if (s == null) return false;
+            warn = s.Usage.EndsSoon(now) || s.Usage.TrafficLow;
+            used = s.Usage.HasTraffic ? s.Usage.UsedText : null;
+            end = s.Usage.EndText(now);
+            return used != null || end != null;
         }
 
         /// <summary>Only the jumps still in the profile (one deleted by hand is forgotten).</summary>
