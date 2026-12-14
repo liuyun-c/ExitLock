@@ -53,6 +53,7 @@ A regular proxy client aims to get you connected. ExitLock aims to never leak, k
 | DNS (including a browser's own secure DNS) | Depends on the setup; a browser's DoH often goes around | fake-ip and domain sniffing, the browsers' own secure DNS turned off, DNS outside the TUN blocked, tested every 30 minutes |
 | WebRTC, QUIC and other UDP | UDP the proxy cannot carry often goes direct | Overseas UDP refused, browser policies send UDP only through the proxy, tested with STUN every 5 minutes |
 | IPv6 | May go out directly | Turned off and blocked |
+| The core is switched to direct or global mode | All traffic leaves with the real IP | Checked every 10 seconds; set back to rule mode at once, with a notification |
 | The exit IP changes | You do not know | A notification; Claude, ChatGPT and Gemini can be paused until you confirm the new IP |
 | Proof that nothing leaks | None | Built-in acceptance tests (9 regular, 3 disruptive) and a 30-day protection record |
 

@@ -551,6 +551,29 @@ namespace ExitLock
             return L.T("Clash 内核拒绝了请求（HTTP ", "The Clash core refused (HTTP ") + status + (string.IsNullOrEmpty(body) ? "" : L.T("：", ": ") + body.Trim()) + L.T("）", ")");
         }
 
+        /// <summary>The running core's mode (GET /configs): rule, global or direct, in lower case; null when the API does not answer.</summary>
+        public static string ModeNow()
+        {
+            int status;
+            Dictionary<string, object> j = Get("/configs", 3000, out status);
+            object v;
+            return j != null && j.TryGetValue("mode", out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture).Trim().ToLowerInvariant() : null;
+        }
+
+        /// <summary>
+        /// Sets the running core's mode (PATCH /configs, as Clash Verge's own mode switch does; the core
+        /// does not write it back to its config file). Returns an error, or null.
+        /// </summary>
+        public static string SetMode(string mode)
+        {
+            int status;
+            string json = new JavaScriptSerializer().Serialize(new Dictionary<string, string> { { "mode", mode } });
+            string body = Call("PATCH", "/configs", json, 5000, out status);
+            if (status == 204 || status == 200) return null;
+            if (body == null && status == 0) return L.T("无法连接 Clash 内核", "Cannot reach the Clash core");
+            return L.T("Clash 内核拒绝了请求（HTTP ", "The Clash core refused (HTTP ") + status + (string.IsNullOrEmpty(body) ? "" : L.T("：", ": ") + body.Trim()) + L.T("）", ")");
+        }
+
         /// <summary>A rule provider as the running core reports it.</summary>
         public sealed class RuleProvider
         {

@@ -864,6 +864,9 @@ namespace ExitLock
             check(Conns.Way(conn("claude.ai", "REJECT"), "Overseas") == ConnWay.Reject, "way claude rejected");
             check(Conns.Way(conn("www.bilibili.com", "DIRECT"), "Overseas") == ConnWay.Direct, "way direct");
             check(Conns.ChainText(conn("x", "Overseas>Jump>Res")) == "Overseas → Jump → Res", "chain text");
+            check(CoreMode.Decide("rule", "direct") == CoreMode.Act.FixAndTell && CoreMode.Decide("rule", "global") == CoreMode.Act.FixAndTell &&
+                  CoreMode.Decide("direct", "direct") == CoreMode.Act.Fix && CoreMode.Decide("direct", "global") == CoreMode.Act.FixAndTell &&
+                  CoreMode.Decide("direct", "rule") == CoreMode.Act.None && CoreMode.Decide("rule", null) == CoreMode.Act.None, "core mode set back to rule, told once per change");
             check(AiService.ForHost("chatgpt.com") == AiService.ChatGpt && AiService.ForHost("cdn.oaistatic.com") == AiService.ChatGpt &&
                   AiService.ForHost("api.openai.com.") == AiService.ChatGpt && AiService.ForHost("gemini.google.com") == AiService.Gemini &&
                   AiService.ForHost("aistudio.google.com") == AiService.Gemini && AiService.ForHost("www.google.com") == null &&

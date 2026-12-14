@@ -325,9 +325,13 @@ namespace ExitLock
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     LocalState l = null;
+                    string[] modeNote = null;
                     try
                     {
                         l = Probe.Local();
+                        // the core back to rule mode if something switched it to direct or global (CoreMode)
+                        try { modeNote = CoreMode.Enforce(l); }
+                        catch (Exception e) { App.Log("core mode: " + e.Message); }
                         // 更新后补齐: what 管理节点 would change in the profile by itself (read again only when a file changes)
                         try
                         {
@@ -340,6 +344,7 @@ namespace ExitLock
                     catch (Exception e) { App.Log("probe local: " + e); }
                     finally { Interlocked.Exchange(ref _localBusy, 0); }
                     if (l != null) Post(() => OnLocal(l));
+                    if (modeNote != null) Post(() => Balloon(10000, modeNote[0], modeNote[1], ToolTipIcon.Warning));
                 });
             }
             // (the slow checks keep their own 5 minutes when the exit check is spaced wider)
