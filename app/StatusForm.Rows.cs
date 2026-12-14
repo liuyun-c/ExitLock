@@ -510,6 +510,8 @@ namespace ExitLock
         Control DirectRow(string path, int w, bool can)
         {
             bool exists = DirectApps.Exists(path);
+            // on the list from before it was refused (a browser, a script host): still let through, offered for removal
+            string never = exists ? DirectApps.Never(path) : null;
             var row = new Panel { Width = w, Margin = Ui.Pad(0, 2, 0, 2) };
             int icon = Ui.Px(28);
             var pic = new PictureBox { Size = new Size(icon, icon), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
@@ -543,11 +545,13 @@ namespace ExitLock
             };
             var where = new Label
             {
-                Text = exists ? path : L.T("文件不存在，未放行", "The file is gone, so it is not let through"), AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
-                Font = Theme.Small, ForeColor = exists ? Theme.Muted : Theme.WarnText, BackColor = Color.Transparent,
+                Text = !exists ? L.T("文件不存在，未放行", "The file is gone, so it is not let through") :
+                       never != null ? L.T("建议移除：这类程序不应直连（详见提示）", "Better removed: this kind of program should not go direct (see the tooltip)") : path,
+                AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
+                Font = Theme.Small, ForeColor = exists && never == null ? Theme.Muted : Theme.WarnText, BackColor = Color.Transparent,
                 Width = tw, Height = TextRenderer.MeasureText("中", Theme.Small).Height, Location = new Point(tx, name.Bottom + Ui.Px(2)),
             };
-            _pageTips.SetToolTip(where, path);
+            _pageTips.SetToolTip(where, never != null ? path + "\n" + never : path);
             row.Height = Math.Max(Math.Max(where.Bottom, icon), remove.Height) + Ui.Px(2);
             pic.Location = new Point(0, (row.Height - icon) / 2);
             row.Height = Math.Max(row.Height, (reselect != null ? reselect.Height : 0) + Ui.Px(2));
@@ -593,6 +597,7 @@ namespace ExitLock
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             DialogResult r = Dialog.Show(this,
                 L.T("「", "\"") + DirectApps.Name(path) + L.T("」\n", "\"\n") + path + "\n\n" +
+                (DirectApps.Writable(path) != null ? DirectApps.Writable(path) + "\n\n" : "") +
                 L.T("将替换已不存在的 ", "It replaces the missing ") + oldPath + L.T("。\n设为直连后，该程序不再受断网保护限制：绕过代理联网或代理断开时，对方看到的是真实 IP。\n\n", ".\nOnce direct, the program is no longer held by protection: when it goes around the proxy, or the proxy drops, the other side sees your real IP.\n\n") +
                 L.T("接下来将弹出管理员确认（UAC）。", "Windows asks for administrator approval (UAC) next."),
                 L.T("ExitLock · 更换直连程序的位置？", "ExitLock · Change the direct program's location?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, L.T("更换", "Change"), L.T("取消", "Cancel"));
@@ -611,6 +616,7 @@ namespace ExitLock
         {
             if (string.IsNullOrEmpty(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return DirectOffer.None;
             if (path != null && DirectApps.Never(path) != null) return DirectOffer.None;
+            if (DirectApps.IsBrowser(exe) || DirectApps.IsHost(exe)) return DirectOffer.None; // (refused by name even where the file is not found)
             bool on = path != null ? direct.Contains(path, StringComparer.OrdinalIgnoreCase)
                                    : direct.Any(p => string.Equals(Path.GetFileName(p), exe, StringComparison.OrdinalIgnoreCase));
             return on ? DirectOffer.Already : DirectOffer.Add;
@@ -762,8 +768,10 @@ namespace ExitLock
                 Dialog.Show(this, L.T("「", "\"") + name + L.T("」已在直连程序列表中。", "\" is already on the direct program list."), "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            string writable = DirectApps.Writable(path);
             DialogResult r = Dialog.Show(this,
                 L.T("「", "\"") + name + L.T("」\n", "\"\n") + path + "\n\n" +
+                (writable != null ? writable + "\n\n" : "") +
                 L.T("设为直连后，该程序不再受断网保护限制：绕过代理联网或代理断开时，对方看到的是真实 IP。", "Once direct, the program is no longer held by protection: when it goes around the proxy, or the proxy drops, the other side sees your real IP. ") +
                 L.T("请只添加确实需要直连、且可以接受暴露真实 IP 的程序。\n\n", "Add only programs that really need to go direct and may show your real IP.\n\n") +
                 L.T("放行按程序路径匹配，接下来将弹出管理员确认（UAC）。", "It is let through by its path. Windows asks for administrator approval (UAC) next."),

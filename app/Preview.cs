@@ -591,7 +591,7 @@ namespace ExitLock
             Func<double, double, string, int, string, string, BlockedLine> b = (ago, len, app, c, to, path) =>
                 new BlockedLine { From = n.AddHours(-ago), To = n.AddHours(-ago + len), App = app, Count = c, Sample = to, Path = path };
             // a game platform's ping, Steam's LAN discovery (Steam itself already direct), Windows' own,
-            // the shared web view; chrome.exe and WeChat.exe found by name, Telegram.exe not found
+            // the shared web view; chrome.exe (a browser: never direct) and WeChat.exe found by name, Telegram.exe not found
             const string game = @"D:\Games\GameHub\GameHub.exe", helper = @"D:\Steam\bin\cef\cef.win64\steamwebhelper.exe",
                 chrome = @"C:\Program Files\Google\Chrome\Application\chrome.exe", wechat = @"D:\Apps\WeChat\WeChat.exe",
                 webview = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.2903.70\msedgewebview2.exe";

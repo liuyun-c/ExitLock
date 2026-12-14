@@ -934,6 +934,10 @@ namespace ExitLock
             // 定位: all off is fine; Windows or any browser on offers to turn it off
             LocationCheck.Result lo = LocationCheck.Evaluate(false, false, false, 2, 2);
             check(lo.Mark == Mark.Ok && !lo.OfferFix, "location all off");
+            check(DirectApps.Never(@"D:\Apps\Chrome\Application\chrome.exe") != null && DirectApps.Never(@"D:\Tools\Python312\python.exe") != null &&
+                  DirectApps.Never(@"C:\Program Files\nodejs\node.exe") != null && DirectApps.Never(@"D:\Brave\BRAVE.EXE") != null &&
+                  DirectApps.Never(@"C:\Program Files\ToDesk\ToDesk.exe") == null && DirectApps.IsBrowser("360se.exe") && !DirectApps.IsHost("steam.exe"),
+                  "browsers and script hosts never go direct");
             check(LocationCheck.Evaluate(false, null, false, 0, 0).Mark == Mark.Ok, "location off, no chrome, no firefox");
             LocationCheck.Result lw = LocationCheck.Evaluate(true, false, false, 0, 0);
             check(lw.Mark == Mark.Warn && lw.OfferFix && lw.Text.Contains("Windows"), "location windows on");

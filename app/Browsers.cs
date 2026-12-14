@@ -153,17 +153,77 @@ namespace ExitLock
             return Never(path);
         }
 
-        /// <summary>Why this program may never go direct, whether or not the file is there (Windows' own, the core, ExitLock); null otherwise.</summary>
-        public static string Never(string path)
+        // Browsers, by file name: a browser set to go direct shows the real IP to every site it opens (WebRTC
+        // in a page too). scripts\direct_apps.ps1 refuses the same names; keep the two lists in step.
+        static readonly string[] BrowserFiles =
+        {
+            "chrome.exe", "msedge.exe", "firefox.exe", "iexplore.exe", "360se.exe", "360chrome.exe", "360chromex.exe",
+            "qqbrowser.exe", "sogouexplorer.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe", "waterfox.exe",
+            "librewolf.exe", "maxthon.exe", "2345explorer.exe", "liebao.exe", "ucbrowser.exe", "quark.exe", "thorium.exe",
+        };
+
+        // Script hosts and runtimes: they run whatever script or code they are handed, so one let through lets
+        // any script out. (Those in Windows' folder are refused anyway; these may sit elsewhere.)
+        static readonly string[] HostFiles =
+        {
+            "java.exe", "javaw.exe", "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "powershell.exe", "pwsh.exe",
+            "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "dotnet.exe", "deno.exe", "bun.exe",
+        };
+
+        public static bool IsBrowser(string path) { return BrowserFiles.Contains(Path.GetFileName(path ?? "").ToLowerInvariant()); }
+
+        public static bool IsHost(string path) { return HostFiles.Contains(Path.GetFileName(path ?? "").ToLowerInvariant()); }
+
+        /// <summary>The file is in Windows' own folder (%SystemRoot%).</summary>
+        public static bool InWindows(string path)
         {
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
-            if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase))
+            return path.StartsWith(windows, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Why this program may never go direct, whether or not the file is there (Windows' own, a browser, a script host, the core, ExitLock); null otherwise.</summary>
+        public static string Never(string path)
+        {
+            if (InWindows(path))
                 return L.T("Windows 自带的程序不能设为直连：svchost.exe、powershell.exe 等程序会代替许多其他程序联网，放行它们等同于关闭断网保护。", "Windows' own programs cannot go direct: programs like svchost.exe and powershell.exe connect on behalf of many others, so letting them through would turn protection off.");
             string name = Path.GetFileName(path).ToLowerInvariant();
             if (name == "msedgewebview2.exe")
                 return L.T("msedgewebview2.exe 是 Windows 的网页组件，许多程序通过它联网，放行它等同于放行所有这些程序。", "msedgewebview2.exe is Windows' web view: many programs go online through it, so letting it through would let all of them through.");
             if (name == "exitlock.exe" || name.StartsWith("verge-mihomo") || name.StartsWith("clash-verge"))
                 return L.T("无需设置 Clash Verge 和 ExitLock 自身的程序，断网保护本身已放行代理内核。", "Clash Verge and ExitLock's own programs need no setting: protection always lets the proxy core through.");
+            if (IsBrowser(path))
+                return L.T("浏览器不能设为直连：直连的浏览器会让打开的每个网站（包括网页中的 WebRTC）看到真实 IP。需要直连的网站可以用另一个不登录重要账号的程序打开。",
+                           "A browser cannot go direct: every site it opens (WebRTC in a page too) would see your real IP. Open sites that must go direct in another program that is not signed in to anything important.");
+            if (IsHost(path))
+                return L.T("脚本和运行环境（Java、Python、Node.js、PowerShell、cmd 等）不能设为直连：它们替任意脚本或程序联网，放行一个等于放行所有这些脚本。",
+                           "Script hosts and runtimes (Java, Python, Node.js, PowerShell, cmd...) cannot go direct: they go online for any script or program they run, so letting one through lets all of those through.");
+            return null;
+        }
+
+        /// <summary>
+        /// A warning (not a refusal) for a program in a folder the user's own programs can write to (the user
+        /// profiles, Temp): anything running as the user could put another program in its place and get out
+        /// directly. Null elsewhere. scripts\direct_apps.ps1 logs the same.
+        /// </summary>
+        public static string Writable(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            var roots = new List<string>();
+            try
+            {
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string users = string.IsNullOrEmpty(profile) ? null : Path.GetDirectoryName(profile.TrimEnd('\\'));
+                if (!string.IsNullOrEmpty(users)) roots.Add(users);
+                roots.Add(Path.GetTempPath());
+            }
+            catch { return null; }
+            foreach (string r in roots)
+            {
+                string root = r.TrimEnd('\\') + "\\";
+                if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    return L.T("注意：该程序位于用户可写的文件夹中，以你的身份运行的任何程序都能替换它，从而借直连绕过断网保护。建议只添加安装在 Program Files 中的程序。",
+                               "Note: this program is in a folder your own programs can write to, so anything running as you could replace it and get out directly around protection. Programs installed in Program Files are safer.");
+            }
             return null;
         }
 
