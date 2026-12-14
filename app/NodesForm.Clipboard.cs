@@ -121,6 +121,13 @@ namespace ExitLock
                     "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            // one profile writer at a time (订阅更新 may be applying a subscription on its own, or 一键补齐 its profile step)
+            _applyTicket = ProfileApply.TryEnter("nodes");
+            if (_applyTicket == 0)
+            {
+                Dialog.Show(this, ProfileApply.BusyText, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (_app != null) _app.ExpectExitChange();
             SetBusy(true);
             Status(L.T("正在校验新配置…", "Checking the new profile…"));
@@ -153,7 +160,7 @@ namespace ExitLock
                 string prevJump = jumpGroup != null ? Verge.GroupNow(jumpGroup, out tmp) : null;
 
                 // 1. Validate a copy with the core; nothing on disk changes if it fails.
-                string pending = Path.Combine(Paths.DataDir, "nodes-pending.yaml");
+                string pending = AfterUpdate.PendingPath();
                 string err = null, skipped = null;
                 try
                 {
@@ -164,7 +171,7 @@ namespace ExitLock
                 finally { try { File.Delete(pending); } catch { } }
                 if (err != null)
                 {
-                    OnUi(() => { SetBusy(false); Render(); Status(L.T("内核校验未通过，配置未写入，没有任何更改：\n", "The core check failed. The profile was not written, and nothing changed:\n") + err, false); });
+                    OnUi(() => { EndApply(); SetBusy(false); Render(); Status(L.T("内核校验未通过，配置未写入，没有任何更改：\n", "The core check failed. The profile was not written, and nothing changed:\n") + err, false); });
                     return;
                 }
 
@@ -178,7 +185,7 @@ namespace ExitLock
                 }
                 catch (Exception e)
                 {
-                    OnUi(() => { SetBusy(false); Render(); Status(L.T("写入配置失败（未作更改）：", "Writing the profile failed (nothing changed): ") + e.Message, false); });
+                    OnUi(() => { EndApply(); SetBusy(false); Render(); Status(L.T("写入配置失败（未作更改）：", "Writing the profile failed (nothing changed): ") + e.Message, false); });
                     return;
                 }
                 App.Log("nodes: profile written (" + changeCount + " changes), loading it into " + CoreHost.Current.Name);
@@ -383,8 +390,17 @@ namespace ExitLock
             });
         }
 
+        int _applyTicket; // ProfileApply's, from 保存并生效 until Done (rollback included)
+
+        void EndApply()
+        {
+            ProfileApply.Exit(_applyTicket);
+            _applyTicket = 0;
+        }
+
         void Done(bool ok, string message)
         {
+            EndApply();
             Reload();
             SetBusy(false);
             Status(message, ok);

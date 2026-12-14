@@ -934,6 +934,16 @@ namespace ExitLock
                 RefreshNow();
                 return;
             }
+            // one profile writer at a time: 订阅更新 may be applying a subscription on its own
+            int ticket = ProfileApply.TryEnter("after update");
+            if (ticket == 0)
+            {
+                _after.Busy = false;
+                _after.ResultOk = false;
+                _after.Result = prefix + ProfileApply.BusyText;
+                RefreshNow();
+                return;
+            }
             _after.Busy = true;
             _after.Status = L.T("正在应用新配置…", "applying the new profile…");
             ExpectExitChange(); // Clash Verge restarts: the exit may answer from another node for a moment
@@ -952,6 +962,7 @@ namespace ExitLock
                     }), out msg);
                 }
                 catch (Exception e) { ok = false; msg = e.Message; App.Log("after update: " + e); }
+                finally { ProfileApply.Exit(ticket); }
                 Post(() =>
                 {
                     _after.Busy = false;
@@ -1061,19 +1072,35 @@ namespace ExitLock
                         SyncResult r = SubscriptionSync.Sync(ed, Copy(f.Key), f.Value);
                         changed += r.Updated + r.Removed;
                     }
-                    if (changed > 0 && mayApply)
+                    // (管理节点 may have opened meanwhile)
+                    StatusForm form = _form;
+                    if (form != null && !form.IsDisposed && form.NodesOpen) mayApply = false;
+                    // one profile writer at a time: with another one under way (管理节点 saving, 一键补齐), the
+                    // jumps are checked again next time (in 10 minutes) and nothing is said now
+                    int ticket = changed > 0 && mayApply ? ProfileApply.TryEnter("subscription") : 0;
+                    if (changed > 0 && mayApply && ticket == 0)
                     {
-                        var after = new List<SubscriptionEntry>();
-                        applied = AfterUpdate.ApplyProfile(null, e =>
+                        App.Log("subscription check: another profile change is being applied; trying again later");
+                        foreach (var f in fetched) f.Key.Checked = "";
+                        changed = 0;
+                    }
+                    if (ticket != 0)
+                    {
+                        try
                         {
-                            foreach (var f in fetched)
+                            var after = new List<SubscriptionEntry>();
+                            applied = AfterUpdate.ApplyProfile(null, e =>
                             {
-                                SubscriptionEntry c = Copy(f.Key);
-                                SubscriptionSync.Sync(e, c, f.Value);
-                                after.Add(c);
-                            }
-                        }, after, "subscription", out applyMsg);
-                        App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
+                                foreach (var f in fetched)
+                                {
+                                    SubscriptionEntry c = Copy(f.Key);
+                                    SubscriptionSync.Sync(e, c, f.Value);
+                                    after.Add(c);
+                                }
+                            }, after, "subscription", out applyMsg);
+                            App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
+                        }
+                        finally { ProfileApply.Exit(ticket); }
                     }
                     // the times (the jump lists changed above, with the profile, or wait for 管理节点)
                     List<SubscriptionEntry> all = SubscriptionSync.Read();
@@ -1295,6 +1322,11 @@ namespace ExitLock
             if (_runner != null && !_runner.IsDisposed && _runner.Busy)
             {
                 Dialog.Show(L.T("仍有脚本正在运行，请等待其结束后再重新启动。", "A script is still running. Restart once it has finished."), "ExitLock");
+                return;
+            }
+            if (ProfileApply.Busy)
+            {
+                Dialog.Show(ApplyingText(L.T("重新启动", "restart")), "ExitLock");
                 return;
             }
             try
@@ -2156,7 +2188,20 @@ namespace ExitLock
                 Dialog.Show(owner, L.T("普通验收正在后台运行（通常不到 1 分钟），请等待完成后再更新。", "The acceptance tests are running in the background (usually under a minute). Wait for them, then update."), "ExitLock");
                 return false;
             }
+            // a profile being applied would be left without its check and rollback
+            if (ProfileApply.Busy || _after.Busy || _subsChecking)
+            {
+                Dialog.Show(owner, ApplyingText(L.T("更新", "update")), "ExitLock");
+                return false;
+            }
             return true;
+        }
+
+        /// <summary>A new profile is being applied: wait for it before <paramref name="what"/> ("更新" / "update").</summary>
+        static string ApplyingText(string what)
+        {
+            return L.T("正在应用新配置（订阅更新或一键补齐，通常 1-2 分钟），请等待完成后再" + what + "。",
+                       "A new profile is being applied (a subscription update or Finish it all; usually 1-2 minutes). Wait for it to finish, then " + what + ".");
         }
 
         protected override void ExitThreadCore()
@@ -2164,6 +2209,12 @@ namespace ExitLock
             if (_runner != null && !_runner.IsDisposed && _runner.Busy)
             {
                 Dialog.Show(L.T("仍有脚本正在运行，请等待其结束后再退出。", "A script is still running. Wait for it to finish, then quit."), "ExitLock");
+                return;
+            }
+            // a profile being applied would be left without its check and rollback: a few seconds for it, then ask to wait
+            if (ProfileApply.Busy && !ProfileApply.WaitIdle(3000))
+            {
+                Dialog.Show(ApplyingText(L.T("退出", "quit")), "ExitLock");
                 return;
             }
             History.Mark("stop");

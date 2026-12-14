@@ -167,6 +167,12 @@ namespace ExitLock
             catch (Exception e) { App.Log("profile: " + e.Message); return null; }
         }
 
+        /// <summary>A file of its own for each core check of a new profile (管理节点 and 一键补齐 / 订阅更新 alike), deleted after it.</summary>
+        internal static string PendingPath()
+        {
+            return Path.Combine(Paths.DataDir, "nodes-pending-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".yaml");
+        }
+
         static readonly object Gate = new object();
         static string _key;
         static List<string> _changes = new List<string>();
@@ -281,7 +287,7 @@ namespace ExitLock
             {
                 // 1. Checked by the core first: nothing on disk changes if it fails (as 管理节点).
                 progress(L.T("正在校验新配置…", "Checking the new profile…"));
-                string pending = Path.Combine(Paths.DataDir, "nodes-pending.yaml");
+                string pending = PendingPath();
                 string bad = null;
                 try
                 {
