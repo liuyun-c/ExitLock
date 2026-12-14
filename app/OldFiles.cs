@@ -35,8 +35,8 @@ namespace ExitLock
             foreach (var kind in stamped.GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
             {
                 // the stamp sorts by time: the newest first
-                foreach (string n in kind.Select(p => p.Value).OrderByDescending(n => Stamped.Match(n).Groups[2].Value, StringComparer.Ordinal)
-                             .ThenByDescending(n => n, StringComparer.Ordinal).Skip(Math.Max(0, keep)))
+                foreach (string n in kind.Select(p => p.Value).OrderByDescending(x => Stamped.Match(x).Groups[2].Value, StringComparer.Ordinal)
+                             .ThenByDescending(x => x, StringComparer.Ordinal).Skip(Math.Max(0, keep)))
                     if (!string.Equals(n, current, StringComparison.OrdinalIgnoreCase)) drop.Add(n);
             }
             return drop;
