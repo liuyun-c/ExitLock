@@ -1097,7 +1097,7 @@ namespace ExitLock
                                     SubscriptionSync.Sync(e, c, f.Value);
                                     after.Add(c);
                                 }
-                            }, after, "subscription", out applyMsg);
+                            }, after, "subscription", true, out applyMsg);
                             App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
                         }
                         finally { ProfileApply.Exit(ticket); }

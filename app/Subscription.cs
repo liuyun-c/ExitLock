@@ -318,6 +318,33 @@ namespace ExitLock
             }
         }
 
+        /// <summary>subscriptions.json as it is now (a profile change puts it back with the profile); null bytes: there is none.</summary>
+        public sealed class Saved
+        {
+            public byte[] Bytes;
+        }
+
+        public static Saved Snapshot()
+        {
+            lock (Lock)
+            {
+                try { return new Saved { Bytes = File.Exists(FilePath) ? File.ReadAllBytes(FilePath) : null }; }
+                catch (Exception e) { App.Log("subscriptions: not kept for going back: " + e.Message); return null; }
+            }
+        }
+
+        /// <summary>subscriptions.json put back as <see cref="Snapshot"/> found it.</summary>
+        public static void Restore(Saved s)
+        {
+            if (s == null) return;
+            lock (Lock)
+            {
+                if (s.Bytes == null) File.Delete(FilePath);
+                else AtomicFile.WriteAllBytes(FilePath, s.Bytes);
+                _unreadable = false;
+            }
+        }
+
         public static void Write(List<SubscriptionEntry> subs)
         {
             lock (Lock)

@@ -173,6 +173,31 @@ namespace ExitLock
             return Path.Combine(Paths.DataDir, "nodes-pending-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".yaml");
         }
 
+        /// <summary>
+        /// The profile 订阅更新 last applied on its own that then went back (a hash of it): the same change is not
+        /// applied on its own again, which would drop the network and go back every few hours. Another change, or
+        /// the user applying it in 管理节点, is not held back.
+        /// </summary>
+        static string RolledBackPath { get { return Path.Combine(Paths.DataDir, "subscription-rolled-back.txt"); } }
+
+        internal static string Fingerprint(byte[] profile)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return string.Concat(sha.ComputeHash(profile ?? new byte[0]).Select(b => b.ToString("x2")));
+        }
+
+        static string RolledBack()
+        {
+            try { return File.Exists(RolledBackPath) ? File.ReadAllText(RolledBackPath, Encoding.ASCII).Trim() : null; }
+            catch { return null; }
+        }
+
+        static void SetRolledBack(string print)
+        {
+            try { File.WriteAllText(RolledBackPath, print, Encoding.ASCII); }
+            catch (Exception e) { App.Log("subscription-rolled-back.txt: " + e.Message); }
+        }
+
         static readonly object Gate = new object();
         static string _key;
         static List<string> _changes = new List<string>();
@@ -239,7 +264,7 @@ namespace ExitLock
         /// </summary>
         public static bool ApplyProfile(Action<string> progress, out string message)
         {
-            return ApplyProfile(progress, null, null, "after update", out message);
+            return ApplyProfile(progress, null, null, "after update", false, out message);
         }
 
         /// <summary>
@@ -247,8 +272,11 @@ namespace ExitLock
         /// (on the profile as read, without 一键补齐's own) in place of 一键补齐's: 订阅更新 applying a refreshed
         /// subscription on its own. <paramref name="subs"/>: the subscriptions as they are after those changes,
         /// kept for 订阅更新 once the profile is written (as 管理节点 keeps them). <paramref name="tag"/>: for the log.
+        /// <paramref name="unattended"/>: nobody started it (订阅更新's own run): Windows is never asked for
+        /// administrator approval (a stuck Clash Verge core is a failure, and goes back), and a profile that went
+        /// back once is not tried again (<see cref="RolledBackPath"/>) until the change is another one.
         /// </summary>
-        internal static bool ApplyProfile(Action<string> progress, Action<ProfileEditor> edit, List<SubscriptionEntry> subs, string tag, out string message)
+        internal static bool ApplyProfile(Action<string> progress, Action<ProfileEditor> edit, List<SubscriptionEntry> subs, string tag, bool unattended, out string message)
         {
             if (progress == null) progress = _ => { };
             CoreHost h = CoreHost.Current;
@@ -279,10 +307,18 @@ namespace ExitLock
                 return true;
             }
             byte[] next = ed.ToBytes(), prev = ed.OriginalBytes;
+            string print = Fingerprint(next);
+            if (unattended && ed.Dirty && print == RolledBack())
+            {
+                App.Log(tag + ": the same profile went back before; not applied again on its own");
+                message = L.T("同样的更改上次自动应用后未能生效，已恢复原配置，因此不再自动应用。", "The same change was applied on its own before, did not work and went back, so it is not applied on its own again.");
+                return false;
+            }
             string prevConfig = null;
             try { if (h.IsBuiltin && File.Exists(CoreHost.BuiltinConfigPath)) prevConfig = File.ReadAllText(CoreHost.BuiltinConfigPath, Encoding.UTF8); }
             catch (Exception e) { App.Log(tag + ": built-in config not read: " + e.Message); }
             string backup = null;
+            SubscriptionSync.Saved prevSubs = null;
             if (ed.Dirty)
             {
                 // 1. Checked by the core first: nothing on disk changes if it fails (as 管理节点).
@@ -314,6 +350,7 @@ namespace ExitLock
                     return false;
                 }
                 OldFiles.PruneBackups(path);
+                prevSubs = SubscriptionSync.Snapshot(); // put back with the profile
                 try
                 {
                     List<SubscriptionEntry> kept = SubscriptionSync.Read();
@@ -329,30 +366,38 @@ namespace ExitLock
             // 3. Loaded into the core, then overseas access checked.
             progress(L.T("正在加载新配置，网络会中断几秒…", "Loading the new profile; the network drops for a few seconds…"));
             DateTime t0 = DateTime.Now;
-            string applyErr = CoreHost.ApplyProfile(path, null, progress);
-            if (applyErr != null)
+            string applyErr = CoreHost.ApplyProfile(path, null, progress, !unattended);
+            string what;
+            if (applyErr == null)
             {
-                message = (backup != null ? L.T("配置已写入（旧配置备份在 ", "The profile is written (the old one is backed up at ") + Path.GetFileName(backup) + L.T("），但：", "), but: ") : "") + applyErr;
-                return false;
+                progress(L.T("正在测试外网…", "Testing overseas access…"));
+                NodesForm.Outcome o = NodesForm.WaitLive(t0, ed.Needles(), null);
+                if (o.Loaded && o.Egress)
+                {
+                    App.Log(tag + ": profile applied");
+                    message = L.T("已生效：", "Applied: ") + string.Join(L.T("；", "; "), items);
+                    return true;
+                }
+                what = !o.Loaded
+                    ? h.DisplayStart + L.T("未能加载新配置。", " did not load the new profile.")
+                    : L.T("新配置已加载，但无法访问外网（", "The new profile loaded, but overseas access stayed down (") + o.Detail + L.T("）。", ").");
+                App.Log(tag + ": profile not live (loaded=" + o.Loaded + " egress=" + o.Egress + "), going back");
             }
-            progress(L.T("正在测试外网…", "Testing overseas access…"));
-            NodesForm.Outcome o = NodesForm.WaitLive(t0, ed.Needles(), null);
-            if (o.Loaded && o.Egress)
+            else
             {
-                App.Log(tag + ": profile applied");
-                message = L.T("已生效：", "Applied: ") + string.Join(L.T("；", "; "), items);
-                return true;
+                // (the built-in core's config is replaced already, and Clash Verge may run the new profile at its next start)
+                string why = applyErr.TrimEnd();
+                what = L.T("新配置未能加载：", "The new profile did not load: ") + why + (why.EndsWith("。", StringComparison.Ordinal) || why.EndsWith(".", StringComparison.Ordinal) ? "" : L.T("。", "."));
+                App.Log(tag + ": profile not loaded (" + why.Split('\n')[0] + "), going back");
             }
 
-            // 4. Not running with overseas access: what was there before goes back.
-            string what = !o.Loaded
-                ? h.DisplayStart + L.T("未能加载新配置。", " did not load the new profile.")
-                : L.T("新配置已加载，但无法访问外网（", "The new profile loaded, but overseas access stayed down (") + o.Detail + L.T("）。", ").");
-            App.Log(tag + ": profile not live (loaded=" + o.Loaded + " egress=" + o.Egress + "), going back");
+            // 4. Not loaded, or not running with overseas access: what was there before goes back, the subscriptions too.
+            if (unattended && ed.Dirty) SetRolledBack(print);
             progress(L.T("正在恢复修改前的配置…", "Putting back the previous profile…"));
             try
             {
                 if (ed.Dirty) AtomicFile.WriteAllBytes(path, prev);
+                if (prevSubs != null) SubscriptionSync.Restore(prevSubs);
                 DateTime t1 = DateTime.Now;
                 string back;
                 if (h.IsBuiltin && prevConfig != null)
@@ -366,7 +411,7 @@ namespace ExitLock
                     }
                     back = Verge.ReloadConfig(CoreHost.BuiltinConfigPath);
                 }
-                else back = CoreHost.ApplyProfile(path, null, progress);
+                else back = CoreHost.ApplyProfile(path, null, progress, !unattended);
                 if (back != null) message = what + L.T("已恢复修改前的配置，但：", " The previous profile is back, but: ") + back;
                 else
                 {

@@ -130,10 +130,11 @@ namespace ExitLock
         /// a second core", and the 「需要更新系统服务」 dialog) until that process is gone, which
         /// took a reboot. So after the start this watches Clash Verge's log; on that error it
         /// ends the old core (it runs as SYSTEM: Windows asks for admin rights once) and starts
-        /// Clash Verge again. <paramref name="progress"/> gets a line to show meanwhile.
+        /// Clash Verge again. <paramref name="progress"/> gets a line to show meanwhile. <paramref name="mayPrompt"/>
+        /// false (a run nobody started, 订阅更新's own): no UAC prompt; a core it cannot end as this user is an error.
         /// </para>
         /// </summary>
-        public static string Restart(Action whileStopped = null, Action<string> progress = null)
+        public static string Restart(Action whileStopped = null, Action<string> progress = null, bool mayPrompt = true)
         {
             string exe = Paths.FindClashVergeExe();
             if (exe == null) return L.T("未找到 Clash Verge", "Clash Verge not found");
@@ -147,8 +148,8 @@ namespace ExitLock
             if (stuck > 0)
             {
                 App.Log("verge: old core pid " + stuck + " still running, Clash Verge cannot start a new one; ending it");
-                if (progress != null) progress(L.T("旧的 Clash 内核无响应，新内核无法启动。正在结束旧内核（Windows 将弹出管理员授权，请选择「是」）…", "The old Clash core is stuck and the new one cannot start. Ending the old core (Windows asks for administrator approval: click Yes)…"));
-                err = EndCore(stuck);
+                if (progress != null && mayPrompt) progress(L.T("旧的 Clash 内核无响应，新内核无法启动。正在结束旧内核（Windows 将弹出管理员授权，请选择「是」）…", "The old Clash core is stuck and the new one cannot start. Ending the old core (Windows asks for administrator approval: click Yes)…"));
+                err = EndCore(stuck, mayPrompt);
                 if (err != null) return err;
             }
             else App.Log("verge: the core did not start, and what blocked it is gone; starting Clash Verge again");
@@ -268,9 +269,10 @@ namespace ExitLock
 
         /// <summary>
         /// Ends a stuck core. The service's core runs as SYSTEM, so this asks Windows for admin
-        /// rights (one UAC prompt, for taskkill). Returns an error message, or null once it is gone.
+        /// rights (one UAC prompt, for taskkill), unless <paramref name="mayPrompt"/> is false. Returns an error
+        /// message, or null once it is gone.
         /// </summary>
-        static string EndCore(int pid)
+        static string EndCore(int pid, bool mayPrompt)
         {
             try
             {
@@ -283,6 +285,11 @@ namespace ExitLock
             catch (ArgumentException) { return null; }         // gone already
             catch (InvalidOperationException) { return null; } // exited meanwhile
             catch (Win32Exception) { }                          // access denied: the service's core
+            if (!mayPrompt)
+            {
+                App.Log("verge: ending core " + pid + " needs admin rights; not asked for in a background run");
+                return StuckText(pid, L.T("需要管理员权限才能结束该进程（后台自动更新不弹出授权）", "ending it needs administrator rights, which a background update does not ask for"));
+            }
             try
             {
                 var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/F /PID " + pid)
