@@ -304,7 +304,7 @@ How each test decides is described in [`docs/acceptance.md`](docs/acceptance.md)
 
 If there is no network while ExitLock is on, the proxy itself is usually the problem and the kill switch is doing its job. Try in order:
 
-1. Open Clash Verge and wait about a minute.
+1. With the built-in core (the default), wait about a minute (the watchdog restarts the core), or click Restart the core on the Help page; with Clash Verge, open Clash Verge and wait about a minute.
 2. Turn off the Protection switch in the main window (or use Pause… to get online for a while).
 3. If the tray app will not open, double-click "ExitLock 恢复网络" on the Desktop.
 4. If scripts cannot run, run `ExitLock.exe --wfp-remove`.
