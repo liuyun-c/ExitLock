@@ -330,7 +330,7 @@ namespace ExitLock
         void SetupBuiltin(string cfg, string path, string note, Action clean)
         {
             string stage = SetupStageFile, go = SetupGoFile;
-            // an earlier run's words are not this one's (the run deletes the go file too, and dates its stage)
+            // an earlier run's words are not this one's (the run also dates its stage and takes no go from before the install)
             DeleteQuietly(stage);
             DeleteQuietly(go);
             _setupSince = DateTime.UtcNow;
@@ -413,7 +413,7 @@ namespace ExitLock
             string stage = _setupStage, go = _setupGo;
             _setupStage = _setupGo = null;
             if (_setupClean != null) { _setupClean(); _setupClean = null; }
-            DeleteQuietly(stage); // the run deletes both; one that never started leaves none either
+            DeleteQuietly(stage); // the elevated run deletes nothing in the user's folder: both go here
             DeleteQuietly(go);
             App.Log("wizard: setup run done code=" + (code.HasValue ? code.Value.ToString() : "none") + " installed=" + installed + " go=" + goSent);
             if (_closed || IsDisposed) return;

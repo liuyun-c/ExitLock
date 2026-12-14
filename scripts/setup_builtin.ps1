@@ -11,7 +11,7 @@
                       -UserSid <sid> -UserAppData <dir> -Mode chain|direct|jump|auto -Core builtin
                       -StageFile <file> -GoFile <file> [-WaitSeconds 600]
   -StageFile and -GoFile are in the signed-in user's data folder:
-    1. any old GoFile is deleted, StageFile says "installing <utc ticks>", core_install.ps1 runs;
+    1. StageFile says "installing <utc ticks>", core_install.ps1 runs;
        a failure ends this run with its exit code.
     2. StageFile says "installed <utc ticks>"; the wizard checks the core (service, TUN, port,
        profile, overseas test, rule sets) and, once all pass, writes "go" to GoFile. This run
@@ -19,8 +19,10 @@
        goes on to step 3; "cancel" (the wizard was closed) or no word in time ends it with exit 20.
     3. StageFile says "protecting <utc ticks>", deploy.ps1 runs; its exit code is this run's.
   GoFile is in a folder the user may write to, so only its one word is read here: never a path,
-  an argument or anything to run (the arguments are the ones given at elevation). Both files
-  are deleted at the end.
+  an argument or anything to run (the arguments are the ones given at elevation). This elevated
+  run deletes nothing there (a link higher up the path could point a delete anywhere): the
+  wizard deletes both files, before the run and after it, as the user. A go file from before
+  the install ended is not taken, so an old one does no harm.
 
   Exit codes: core_install.ps1's when the install fails; 20 when the core is installed but
   protection was not turned on (wizard closed, or the core not ready in time); 2 when the
@@ -64,17 +66,6 @@ function Write-Word([string]$Path, [string]$Text) {
     }
 }
 
-function Remove-Word([string]$Path) {
-    try {
-        if (Test-Path -LiteralPath $Path) {
-            $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-            if ($item.PSIsContainer) { return }
-            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
-        }
-    } catch {
-        Write-Host ('WARN: setup: could not delete ' + $Path + ': ' + $_.Exception.Message)
-    }
-}
 
 # GoFile's word, lower case, with when it was written; $null when there is none. Nothing else is read from it.
 function Read-Word {
@@ -104,8 +95,6 @@ function Invoke-Child([string]$Script, [string[]]$ChildArgs) {
 }
 
 function Finish([int]$Code) {
-    Remove-Word $GoFile
-    Remove-Word $StageFile
     exit $Code
 }
 
@@ -116,7 +105,6 @@ if (-not $StageFile -or -not $GoFile) {
 
 # 1. the core
 $startedAt = [DateTime]::UtcNow
-Remove-Word $GoFile
 Write-Word $StageFile ('installing ' + $startedAt.Ticks)
 $coreArgs = @('-ConfigFile', $ConfigFile, '-ProfileFile', $ProfileFile)
 if ($CoreSource) { $coreArgs += @('-CoreSource', $CoreSource) }

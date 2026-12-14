@@ -1874,7 +1874,7 @@ $sbWords = @([regex]::Matches($sb, '\$w\.Word -eq ''(\w+)''') | ForEach-Object {
 $sbStatic = $sb.StartsWith('#Requires -RunAsAdministrator') -and $sbCore -gt 0 -and $sbWait -gt $sbCore -and $sbDeploy -gt $sbWait -and
     @([IO.File]::ReadAllBytes($sbPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
     ($sbWords -join ',') -eq 'cancel,go' -and [regex]::Matches($sb, '\$w\.Word').Count -eq 2 -and
-    $sb -notmatch 'Invoke-Expression|\biex\b|Start-Process|Get-Content|\. \$' -and
+    $sb -notmatch 'Invoke-Expression|\biex\b|Start-Process|Get-Content|Remove-Item|\.Delete\(|\. \$' -and
     $sb.Contains('& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @ChildArgs 2>&1') -and
     $sbRunner.Contains('RepoScript("setup_builtin.ps1")') -and $sbRunner.Contains('" -Mode " + mode + " -Core builtin -StageFile " + Quote(stageFile) + " -GoFile " + Quote(goFile)') -and
     $sbRunner.Contains('public const int SetupNotProtected = 20;') -and
@@ -1950,16 +1950,16 @@ $sbGoRun = Invoke-SetupBuiltin 0 5 '' 'go' 600         # installed, the wizard's
 $sbCancel = Invoke-SetupBuiltin 0 0 'cancel' '' 600    # the wizard closed during the install: 20 once installed
 $sbLate = Invoke-SetupBuiltin 0 0 '' 'cancel' 600      # closed while waiting: 20
 $sbStale = Invoke-SetupBuiltin 0 0 'go' '' 4           # a go written before the install ended does not count: 20 after the wait
-$sbRun = $sbFail.Code -eq 3 -and $sbFail.Out.Contains('stub core') -and -not $sbFail.Out.Contains('stub deploy') -and -not $sbFail.Left -and
+$sbRun = $sbFail.Code -eq 3 -and $sbFail.Out.Contains('stub core') -and -not $sbFail.Out.Contains('stub deploy') -and
     $sbGoRun.Code -eq 5 -and $sbGoRun.Saw -like 'installed *' -and
     $sbGoRun.Out.Contains('stub core config=[C:\D x\guard-core-pending.yaml] profile=[C:\D x\guard-pending.yaml] source=[none] sid=[S-1-5-21-1] appdata=[C:\Users\A B\AppData\Roaming]') -and
     $sbGoRun.Out.Contains('stub core: a line on stderr') -and
     $sbGoRun.Out.Contains('stub deploy mode=[chain] core=[builtin] appdata=[C:\Users\A B\AppData\Roaming] sid=[S-1-5-21-1] skip=False') -and
     $sbGoRun.Out.IndexOf('stub core') -lt $sbGoRun.Out.IndexOf('stub deploy') -and
-    $sbGoRun.Out.Contains('TEST 1 PASS stub acceptance line') -and -not $sbGoRun.Left -and
-    $sbCancel.Code -eq 20 -and -not $sbCancel.Out.Contains('stub deploy') -and $sbCancel.Out.Contains('the setup wizard was closed') -and -not $sbCancel.Left -and
-    $sbLate.Code -eq 20 -and -not $sbLate.Out.Contains('stub deploy') -and -not $sbLate.Left -and
-    $sbStale.Code -eq 20 -and -not $sbStale.Out.Contains('stub deploy') -and $sbStale.Out.Contains('not ready within 4 s') -and -not $sbStale.Left
+    $sbGoRun.Out.Contains('TEST 1 PASS stub acceptance line') -and
+    $sbCancel.Code -eq 20 -and -not $sbCancel.Out.Contains('stub deploy') -and $sbCancel.Out.Contains('the setup wizard was closed') -and
+    $sbLate.Code -eq 20 -and -not $sbLate.Out.Contains('stub deploy') -and
+    $sbStale.Code -eq 20 -and -not $sbStale.Out.Contains('stub deploy') -and $sbStale.Out.Contains('not ready within 4 s')
 if ($sbStatic -and $sbRun) { Write-Host 'PASS setup_builtin.ps1 installs the core, waits for the wizard, then turns protection on in one elevated run' }
 else { Write-Host ("FAIL setup_builtin.ps1 : static=$sbStatic run=$sbRun fail=" + $sbFail.Code + ' go=' + $sbGoRun.Code + ' cancel=' + $sbCancel.Code + ' late=' + $sbLate.Code + ' stale=' + $sbStale.Code + "`n" + $sbGoRun.Out); $fail++ }
 
