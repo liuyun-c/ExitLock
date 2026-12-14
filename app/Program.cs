@@ -1072,7 +1072,7 @@ namespace ExitLock
             {
                 Release r = Updater.Latest();
                 sb.AppendLine("tag=" + r.Tag + " version=" + r.Version + " newer=" + Updater.IsNewer(r));
-                sb.AppendLine("zip=" + r.ZipName + " size=" + r.ZipSize + " sha256=" + (r.Sha256 ?? "(none)"));
+                sb.AppendLine("zip=" + r.ZipName + " size=" + r.ZipSize + " sha256=" + (r.Sha256 ?? "(none)") + " signed=" + r.Signed);
                 sb.AppendLine("summary:\n" + Updater.Summary(r));
                 string why = Updater.CannotReplace();
                 sb.AppendLine("cannotReplace=" + (why ?? "null"));

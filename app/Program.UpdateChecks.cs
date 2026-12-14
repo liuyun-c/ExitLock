@@ -92,6 +92,19 @@ namespace ExitLock
             check(tray.Contains("$why = 'did not finish starting within " + Updater.StartGraceSeconds + " s'") && tray.IndexOf("$p.Kill()", StringComparison.Ordinal) > 0 &&
                   tray.IndexOf("Remove-Item -LiteralPath $started", StringComparison.Ordinal) < tray.IndexOf("-ArgumentList '" + Updater.AfterUpdateSwitch, StringComparison.Ordinal),
                 "apply.ps1: an old started mark is removed first; a new version that does not come up is ended");
+
+            // the latest release is offered only with its <zip>.sig, from this repo's own release files
+            string dl = Paths.RepoUrl + "/releases/download/v99.0.0/";
+            Func<string, string> release = sig => "{\"tag_name\":\"v99.0.0\",\"html_url\":\"" + Paths.RepoUrl + "/releases/tag/v99.0.0\",\"body\":\"- x\",\"assets\":[" +
+                "{\"name\":\"ExitLock-v99.0.0.zip\",\"browser_download_url\":\"" + dl + "ExitLock-v99.0.0.zip\",\"size\":5,\"digest\":\"sha256:" + new string('a', 64) + "\"}" +
+                (sig == null ? "" : ",{\"name\":\"ExitLock-v99.0.0.zip.sig\",\"browser_download_url\":\"" + sig + "\",\"size\":512}") + "]}";
+            Release signedRel = Updater.Parse(release(dl + "ExitLock-v99.0.0.zip.sig"));
+            Release unsignedRel = Updater.Parse(release(null));
+            Release elsewhere = Updater.Parse(release("https://example.com/ExitLock-v99.0.0.zip.sig"));
+            check(signedRel.Signed && Updater.IsNewer(signedRel) && signedRel.ZipName == "ExitLock-v99.0.0.zip" && signedRel.Sha256 == new string('a', 64),
+                "update check: a newer release with its .sig is offered");
+            check(!unsignedRel.Signed && !Updater.IsNewer(unsignedRel) && !elsewhere.Signed && !Updater.IsNewer(elsewhere),
+                "update check: a release without its .sig (or with one from elsewhere) is not offered");
         }
 
         /// <summary>

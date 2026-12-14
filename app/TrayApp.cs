@@ -2063,7 +2063,7 @@ namespace ExitLock
             }
             if (err != null)
             {
-                if (Dialog.Show(owner, Updater.Explain(err) + L.T("。\n\n也可打开发布页，手动下载新版本并解压覆盖。", ".\n\nYou can also open the release page, download the new version and unpack it over the old one."), L.T("ExitLock · 检查更新失败", "ExitLock · Update check failed"),
+                if (Dialog.Show(owner, Updater.Explain(err) + L.T("。\n\n可稍后再检查，或打开发布页查看。", ".\n\nCheck again later, or open the release page to have a look."), L.T("ExitLock · 检查更新失败", "ExitLock · Update check failed"),
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, L.T("打开发布页", "Open release page"), L.T("关闭", "Close")) == DialogResult.Yes)
                     Shell.Open(Updater.ReleasesPage);
                 return;
@@ -2114,7 +2114,7 @@ namespace ExitLock
                     }
                     if (res == DialogResult.Cancel) return;
                     App.Log("update download: " + f.Error);
-                    if (Dialog.Show(owner, (f.Error == null ? L.T("未知错误", "Unknown error") : Updater.Explain(f.Error)) + L.T("。\n\n可再次尝试更新，或打开发布页手动下载新版本并解压覆盖。", ".\n\nTry the update again, or open the release page, download the new version and unpack it over the old one."),
+                    if (Dialog.Show(owner, (f.Error == null ? L.T("未知错误", "Unknown error") : Updater.Explain(f.Error)) + L.T("。\n\n可再次尝试更新；一直不成功时，可打开发布页查看说明。", ".\n\nTry the update again; if it keeps failing, open the release page to read more."),
                             L.T("ExitLock · 更新失败", "ExitLock · Update failed"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                             L.T("打开发布页", "Open release page"), L.T("关闭", "Close")) == DialogResult.Yes)
                         Shell.Open(r.Page);

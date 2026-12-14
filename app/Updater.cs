@@ -25,13 +25,14 @@ namespace ExitLock
         public string ZipName = "", ZipUrl = "";
         public string Sha256;        // from GitHub's asset digest; null when it lists none
         public long ZipSize;
+        public bool Signed;          // <zip>.sig is on the release too: only then is it offered
     }
 
     /// <summary>
     /// 检查更新 and 更新. Asks GitHub for the latest release (at most once a day on its own, any
     /// time when asked), and replaces this folder with it: the zip is checked against the size
     /// and SHA-256 GitHub lists for it and against the release signature (<zip>.sig, see
-    /// <see cref="ReleaseSignature"/>; a release without one is not installed), and unpacked under
+    /// <see cref="ReleaseSignature"/>; a release without one is not offered), and unpacked under
     /// %TEMP%; then a short PowerShell script waits for ExitLock to exit, copies the new files
     /// over this folder and starts the new ExitLock. The kill switch is the system's (WFP filters
     /// and scheduled tasks), so the network stays protected while the tray app is away.
@@ -69,21 +70,42 @@ namespace ExitLock
             return new Version(v.Major, v.Minor, Math.Max(0, v.Build)); // 0.4 == 0.4.0
         }
 
+        /// <summary>
+        /// A release to offer: newer than this version, and with its signature file. One without
+        /// &lt;zip&gt;.sig cannot be installed (the signature check refuses it), so it is not offered
+        /// at all: no balloon, no 更新 button.
+        /// </summary>
         public static bool IsNewer(Release r)
         {
             Version cur = Current;
-            return r != null && r.Version != null && cur != null && r.Version > cur;
+            return r != null && r.Version != null && cur != null && r.Version > cur && r.Signed;
         }
+
+        static string _unsignedLogged; // the unsigned release last logged, so each is logged once
 
         // ------------------------------------------------------------ checking
 
         /// <summary>The latest release (network; throws on failure). Remembered for <see cref="Cached"/>.</summary>
         public static Release Latest()
         {
-            string json = Get(Api, 15000);
+            Release r = Parse(Get(Api, 15000));
+            Version cur = Current;
+            if (!r.Signed && cur != null && r.Version > cur && _unsignedLogged != r.Tag)
+            {
+                _unsignedLogged = r.Tag;
+                App.Log("update: " + r.Tag + " has no signature file (" + (r.ZipName.Length > 0 ? r.ZipName : "ExitLock-" + r.Tag + ".zip") + ".sig): not offered");
+            }
+            Save(r);
+            return r;
+        }
+
+        /// <summary>The release in GitHub's latest-release answer (throws when its version cannot be read).</summary>
+        internal static Release Parse(string json)
+        {
             var d = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(json);
             var r = new Release { Tag = Str(d, "tag_name"), Page = Str(d, "html_url"), Notes = Str(d, "body") };
             r.Version = ParseVersion(r.Tag);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             object assets;
             if (d.TryGetValue("assets", out assets) && assets is IEnumerable && !(assets is string))
             {
@@ -92,22 +114,22 @@ namespace ExitLock
                     var a = o as Dictionary<string, object>;
                     if (a == null) continue;
                     string name = Str(a, "name"), url = Str(a, "browser_download_url");
-                    if (!name.StartsWith("ExitLock-", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                     // only this repo's own release files
                     if (!url.StartsWith(Downloads, StringComparison.OrdinalIgnoreCase)) continue;
+                    names.Add(name);
+                    if (r.ZipName.Length > 0 || !name.StartsWith("ExitLock-", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                     r.ZipName = name;
                     r.ZipUrl = url;
                     object size;
                     if (a.TryGetValue("size", out size) && size != null) { try { r.ZipSize = Convert.ToInt64(size); } catch { } }
                     string digest = Str(a, "digest");
                     if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) r.Sha256 = digest.Substring(7).Trim().ToLowerInvariant();
-                    break;
                 }
             }
+            r.Signed = r.ZipName.Length > 0 && names.Contains(r.ZipName + ".sig");
             if (r.Version == null) throw new InvalidDataException(L.T("无法识别 GitHub 返回的版本号：", "GitHub returned a version number that cannot be read: ") + r.Tag);
             // this repo's pages only (the "/": not a repo whose name starts the same)
             if (!r.Page.StartsWith(Paths.RepoUrl + "/", StringComparison.OrdinalIgnoreCase)) r.Page = ReleasesPage;
-            Save(r);
             return r;
         }
 
@@ -124,6 +146,7 @@ namespace ExitLock
                 var r = new Release { Tag = l[1], Page = l[2], ZipName = l[3], ZipUrl = l[4], Sha256 = l[5].Length > 0 ? l[5] : null };
                 long.TryParse(l[6], out r.ZipSize);
                 r.Notes = Encoding.UTF8.GetString(Convert.FromBase64String(l[7]));
+                r.Signed = l.Length >= 9 && l[8] == "signed"; // (not known from before 0.15.0: not offered until the next check)
                 r.Version = ParseVersion(r.Tag);
                 return r.Version == null ? null : r;
             }
@@ -137,7 +160,7 @@ namespace ExitLock
                 File.WriteAllLines(CachePath, new[]
                 {
                     DateTime.Now.ToString("o"), r.Tag, r.Page, r.ZipName, r.ZipUrl, r.Sha256 ?? "", r.ZipSize.ToString(),
-                    Convert.ToBase64String(Encoding.UTF8.GetBytes(r.Notes ?? "")),
+                    Convert.ToBase64String(Encoding.UTF8.GetBytes(r.Notes ?? "")), r.Signed ? "signed" : "",
                 }, new UTF8Encoding(false));
             }
             catch (Exception e) { App.Log("update cache: " + e.Message); }
@@ -283,7 +306,7 @@ namespace ExitLock
                 {
                     var resp = e.Response as HttpWebResponse;
                     if (resp != null && (int)resp.StatusCode == 404)
-                        throw new InvalidDataException(L.T("该版本未附带签名文件，无法确认其出自 ExitLock 的发布者，已停止自动更新。如有需要，可到发布页手动下载", "This release has no signature file, so it cannot be confirmed to come from ExitLock's publisher. The automatic update was stopped. You can download it from the release page yourself"));
+                        throw new InvalidDataException(L.T("该版本未附带签名文件，无法确认其出自 ExitLock 的发布者，已停止更新", "This release has no signature file, so it cannot be confirmed to come from ExitLock's publisher. The update was stopped"));
                     if (attempt >= 2 || e.Status == WebExceptionStatus.ProtocolError) throw;
                     App.Log("update: signature download, try again: " + e.Message);
                 }
