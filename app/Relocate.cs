@@ -24,7 +24,7 @@ namespace ExitLock
         internal static readonly string[] ReleaseFiles =
         {
             "ExitLock.exe", "ExitLock.exe.config", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
-            "README.md", "README.en.md", "LICENSE", "先看这里.txt",
+            "README.md", "README.en.md", "LICENSE", "\u5148\u770B\u8FD9\u91CC.txt", // (the file name of README-first.txt in the zip)
         };
         internal static readonly string[] ReleaseDirs = { "config", "core", "docs", "runtimes", "scripts", "data" };
 
