@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Windows.Forms;
 
 namespace ExitLock
@@ -17,14 +19,24 @@ namespace ExitLock
         //     there stays until 「改回自动判断」.
         //   - 安装内核 (page 3) runs the install, waits on the same page until the core passes the checks
         //     of 服务和 TUN (page 4, shown only on request: 「查看详细检查」), then turns protection on
-        //     (deploy.ps1, as page 5 does) by itself. Two UAC prompts, as before: the install's and
-        //     protection's.
+        //     (deploy.ps1, as page 5 does) by itself. One UAC prompt: scripts\setup_builtin.ps1 runs
+        //     core_install.ps1, waits for the wizard's word (the checks run here, unelevated), then runs
+        //     deploy.ps1 (see SetupBuiltin below). Picked up after an earlier run (the core installed),
+        //     and after a run that installed the core but did not turn protection on, protection is its
+        //     own run (Deploy), one prompt too.
         // Clash Verge and the other clients keep all seven steps.
 
         static readonly string[] ExpressSteps = { L.T("欢迎", "Welcome"), L.T("粘贴链接", "Paste links"), L.T("安装并保护", "Install and protect"), L.T("完成", "Done") };
         static readonly string[] PhaseNames = { L.T("安装内置内核", "Install the built-in core"), L.T("等待内核就绪", "Wait for the core"), L.T("开启断网保护并验收", "Turn protection on and check it") };
 
         bool _modeExplicit;      // picked on 连接方式: the mode no longer follows the boxes
+        // the one administrator run (setup_builtin.ps1): its two files while it runs, else null
+        string _setupStage, _setupGo;
+        DateTime _setupSince;    // UTC: a stage written before this is an earlier run's
+        bool _setupInstalled, _setupGoSent, _closed;
+        string _setupNote;       // the core check's line, before the install's
+        Action _setupClean;      // the pending profile and core config deleted
+        System.Windows.Forms.Timer _stageTimer;
         bool _waitReady;         // page 3: waiting for the core's checks, protection next by itself
         DateTime _waitSince;
         string _tunFirstFail;    // RenderTun: the first check that failed, with what to do
@@ -47,7 +59,7 @@ namespace ExitLock
         static string SideNote(bool express)
         {
             return express
-                ? L.T("约需 3-5 分钟，期间将弹出\n两次管理员确认（UAC）", "About 3-5 minutes; Windows\nasks for approval (UAC)\ntwice")
+                ? L.T("约需 3-5 分钟，期间将弹出\n一次管理员确认（UAC）", "About 3-5 minutes; Windows\nasks for approval (UAC)\nonce")
                 : L.T("约需 5-10 分钟，期间将弹出\n数次管理员确认（UAC）", "About 5-10 minutes; Windows\nasks for approval (UAC)\na few times");
         }
 
@@ -251,18 +263,24 @@ namespace ExitLock
             Poll();
         }
 
-        /// <summary>The checks of 服务和 TUN, while page 3 waits: all passed, protection (deploy.ps1) starts.</summary>
+        /// <summary>
+        /// The checks of 服务和 TUN, while page 3 waits (or page 4, during the one administrator run): all
+        /// passed, protection starts: the run's word "go" (<see cref="SetupGo"/>), else its own run (deploy.ps1).
+        /// </summary>
         void ReadyChecked(CoreCheck.Readiness r)
         {
             if (r.All)
             {
+                bool setup = _setupStage != null;
+                if (setup && !_setupGoSent && !SetupGo()) return; // not written: again at the next check
                 _waitReady = false;
-                _poll.Stop();
+                if (_page == 3) _poll.Stop();
                 _p3Detail.Visible = false;
                 _p3Help.Visible = false;
                 Phase(1, Mark.Ok, PhaseNames[1] + L.T("：虚拟网卡已连接，外网测试通过，分流规则集已下载", ": the virtual adapter is up, the overseas test passed, the rule sets are in"));
-                App.Log("wizard: the built-in core is ready, turning protection on");
-                Deploy();
+                App.Log("wizard: the built-in core is ready, turning protection on" + (setup ? " (the setup run goes on)" : ""));
+                if (setup) ShowDeploying();
+                else Deploy();
                 return;
             }
             int secs = (int)(DateTime.Now - _waitSince).TotalSeconds;
@@ -271,6 +289,183 @@ namespace ExitLock
             // the first download of the rule sets takes some tens of seconds: the details and the help only after a while
             _p3Detail.Visible = secs >= 20;
             _p3Help.Visible = secs >= 90;
+        }
+
+        // ------------------------------------------------------------ 3. one administrator run
+
+        static string SetupStageFile { get { return Path.Combine(Paths.DataDir, "setup-stage.txt"); } }
+        static string SetupGoFile { get { return Path.Combine(Paths.DataDir, "setup-go.txt"); } }
+
+        /// <summary>
+        /// setup_builtin.ps1's stage file ("installing", "installed" or "protecting", then the UTC ticks it
+        /// was written at): the word, or null for anything else.
+        /// </summary>
+        internal static string ParseSetupStage(string text, out long ticks)
+        {
+            ticks = 0;
+            if (string.IsNullOrEmpty(text)) return null;
+            string[] parts = text.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2) return null;
+            string word = parts[0];
+            if (word != "installing" && word != "installed" && word != "protecting") return null;
+            if (!long.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ticks) || ticks <= 0)
+            {
+                ticks = 0;
+                return null;
+            }
+            return word;
+        }
+
+        static void DeleteQuietly(string path)
+        {
+            try { if (path != null && File.Exists(path)) File.Delete(path); } catch (Exception e) { App.Log("wizard: " + path + " not deleted: " + e.Message); }
+        }
+
+        /// <summary>
+        /// The built-in core's install, its checks and protection with one administrator prompt
+        /// (setup_builtin.ps1): the run installs the core and says so in its stage file (<see cref="ReadStage"/>),
+        /// the wizard checks the core as <see cref="StartReadyWait"/> does and writes "go" once all pass, and
+        /// the run turns protection on. Its end: <see cref="SetupDone"/>.
+        /// </summary>
+        void SetupBuiltin(string cfg, string path, string note, Action clean)
+        {
+            string stage = SetupStageFile, go = SetupGoFile;
+            // an earlier run's words are not this one's (the run deletes the go file too, and dates its stage)
+            DeleteQuietly(stage);
+            DeleteQuietly(go);
+            _setupSince = DateTime.UtcNow;
+            _setupInstalled = _setupGoSent = false;
+            _setupNote = note;
+            _setupClean = clean;
+            _setupStage = stage;
+            _setupGo = go;
+            Status3(note + L.T("正在安装内置内核…", "Installing the built-in core…"), null);
+            bool started = Run(ScriptAction.SetupBuiltin(cfg, path, ModeArg, stage, go), SetupDone);
+            if (!started)
+            {
+                _setupStage = _setupGo = null;
+                _setupClean = null;
+                clean();
+                FailInstall(L.T("无法开始安装：另一个操作仍在运行，请等待完成后再次点击「", "Cannot start the install: another task is still running. Wait for it, then click ") + InstallLabel + L.T("」。", " again."), false);
+                return;
+            }
+            App.Log("wizard: setup run started (install, checks, protection with one administrator prompt)");
+            if (_stageTimer == null)
+            {
+                _stageTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+                _stageTimer.Tick += (s, e) => ReadStage();
+            }
+            _stageTimer.Start();
+        }
+
+        /// <summary>Every second while the core installs: the run's stage file says installed, the checks start.</summary>
+        void ReadStage()
+        {
+            if (_setupStage == null || _setupInstalled) { _stageTimer.Stop(); return; }
+            string text = null;
+            try { if (File.Exists(_setupStage)) text = File.ReadAllText(_setupStage, Encoding.UTF8); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            long ticks;
+            string word = ParseSetupStage(text, out ticks);
+            if (word == null || word == "installing" || ticks < _setupSince.Ticks) return;
+            SetupInstalled(true);
+        }
+
+        /// <summary>The run installed the core: what the install's end did on its own (CoreInstall), then the checks.</summary>
+        void SetupInstalled(bool wait)
+        {
+            _setupInstalled = true;
+            if (_stageTimer != null) _stageTimer.Stop();
+            if (_setupClean != null) { _setupClean(); _setupClean = null; }
+            CoreHost.Refresh();
+            _installed = true;
+            if (_imported != null && !_carried) Backup.RestoreData(_imported);
+            RememberSubscriptions();
+            Status3(_setupNote + L.T("内置内核已安装并启动。", "The built-in core is installed and running."), true);
+            App.Log("wizard: setup run: the built-in core is installed");
+            UpdateButtons();
+            if (wait) StartReadyWait();
+        }
+
+        /// <summary>All checks passed during the run: its word to go on to protection. False when it could not be written.</summary>
+        bool SetupGo()
+        {
+            try { File.WriteAllText(_setupGo, "go", new UTF8Encoding(false)); }
+            catch (Exception e)
+            {
+                App.Log("wizard: setup run: go not written: " + e.Message);
+                return false;
+            }
+            _setupGoSent = true;
+            return true;
+        }
+
+        /// <summary>
+        /// The run's end. Not started (UAC) or the install failed: as the install's own run. Protection ran:
+        /// as its own run (<see cref="DeployDone"/>). The core installed but protection not turned on (exit
+        /// 20: not ready in time): 「开启保护」, its own run, the second administrator prompt only here.
+        /// </summary>
+        void SetupDone(int? code)
+        {
+            if (_stageTimer != null) _stageTimer.Stop();
+            bool installed = _setupInstalled, goSent = _setupGoSent;
+            string stage = _setupStage, go = _setupGo;
+            _setupStage = _setupGo = null;
+            if (_setupClean != null) { _setupClean(); _setupClean = null; }
+            DeleteQuietly(stage); // the run deletes both; one that never started leaves none either
+            DeleteQuietly(go);
+            App.Log("wizard: setup run done code=" + (code.HasValue ? code.Value.ToString() : "none") + " installed=" + installed + " go=" + goSent);
+            if (_closed || IsDisposed) return;
+            CoreHost.Refresh();
+            string note = _setupNote ?? "";
+            if (code == null)
+            {
+                FailInstall(note + L.T("未开始：管理员确认（UAC）中未选择「是」。请再次点击「", "Not started: Yes was not chosen when Windows asked for approval (UAC). Click ") + InstallLabel + L.T("」。", " again."), false);
+                return;
+            }
+            bool notProtected = code.Value == ScriptAction.SetupNotProtected;
+            if ((goSent && !notProtected) || code.Value == 0)
+            {
+                if (!installed) SetupInstalled(false);
+                DeployDone(code);
+                return;
+            }
+            if (!installed && !notProtected)
+            {
+                FailInstall(note + L.T("安装失败（退出码 ", "The install failed (exit code ") + code.Value + L.T("）。执行窗口中有具体的错误信息，修正后请再次点击「", "). The run window has the details; fix it and click ") + InstallLabel + L.T("」。", " again."));
+                return;
+            }
+            // installed, protection not on: its own run from here (another administrator prompt)
+            if (!installed) SetupInstalled(false);
+            _busy = false;
+            _waitReady = false;
+            if (_page == 3) _poll.Stop();
+            _p5Deploy.Enabled = true;
+            _p5Status.Set(null, "");
+            Phase(0, Mark.Ok, PhaseNames[0]);
+            Phase(1, Mark.Warn, PhaseNames[1] + (notProtected
+                ? L.T("：等待 10 分钟后检查仍未全部通过", ": the checks had not all passed after 10 minutes")
+                : L.T("：未完成（退出码 ", ": did not finish (exit code ") + code.Value + L.T("）", ")")) +
+                (string.IsNullOrEmpty(_tunFirstFail) ? "" : "\n" + _tunFirstFail));
+            Phase(2, Mark.Warn, PhaseNames[2] + L.T("：尚未开启。内核的检查全部通过后点击「开启保护」，将再次弹出管理员确认（UAC）。", ": not on yet. Once the core's checks pass, click Turn protection on; Windows asks for approval (UAC) again."));
+            _p3Detail.Visible = true;
+            _p3Help.Visible = true;
+            UpdateButtons();
+        }
+
+        /// <summary>The wizard closed during the run, before the word to go on: the run ends after the install (exit 20).</summary>
+        void SetupCancel()
+        {
+            _closed = true;
+            if (_stageTimer != null) { _stageTimer.Stop(); _stageTimer.Dispose(); _stageTimer = null; }
+            if (_setupStage == null || _setupGoSent) return;
+            try
+            {
+                File.WriteAllText(_setupGo, "cancel", new UTF8Encoding(false));
+                App.Log("wizard: closed during the setup run: cancel written, protection is not turned on");
+            }
+            catch (Exception e) { App.Log("wizard: setup run: cancel not written: " + e.Message); }
         }
 
         /// <summary>Preview: page 3 installed and waiting for the core (the rule sets still missing), or protection failed.</summary>

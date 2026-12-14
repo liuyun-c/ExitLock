@@ -1586,7 +1586,7 @@ namespace ExitLock
             }
             _runner.Finished += r =>
             {
-                if (a.Key == "harden" || a.Key == "on") FolderAcl.Forget(); // deploy.ps1 tightens the folder too
+                if (a.Key == "harden" || a.Key == "on" || a.Key == "setup-builtin") FolderAcl.Forget(); // deploy.ps1 tightens the folder too
                 RefreshNow();
                 if (done != null)
                 {

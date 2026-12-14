@@ -84,10 +84,10 @@ namespace ExitLock
                 else if (e.Kind == "state:off") r = runBefore(e.Time, new[] { "off", "pause" }); // (before 0.8 a pause was written as plain off)
                 else if (e.Kind == "state:ok")
                 {
-                    r = runBefore(e.Time, new[] { "on", "resume" });
+                    r = runBefore(e.Time, new[] { "on", "setup-builtin", "resume" });
                     if (r == null && backs.Any(b => Math.Abs((e.Time - b.Time).TotalMinutes) <= 3)) return true;
                 }
-                else if (e.Kind == "wd:repaired") return runBefore(e.Time, new[] { "on", "resume", "direct", "pause", "harden" }) != null;
+                else if (e.Kind == "wd:repaired") return runBefore(e.Time, new[] { "on", "setup-builtin", "resume", "direct", "pause", "harden" }) != null;
                 if (r == null) return false;
                 if (r.Detail.Length == 0) r.Detail = e.Detail;
                 return true;
@@ -272,6 +272,7 @@ namespace ExitLock
                 case "off": return L.T("关闭断网保护", "Turn protection off");
                 case "offquit": return CoreHost.Current.IsBuiltin ? L.T("关闭保护并停止内置内核", "Turn protection off and stop the built-in core") : CoreHost.For(L.T("关闭保护并退出 Clash Verge", "Turn protection off and quit Clash Verge"));
                 case "core-install": return L.T("安装内置内核", "Install the built-in core");
+                case "setup-builtin": return L.T("安装内置内核并开启保护", "Install the built-in core and turn protection on");
                 case "core-update": return L.T("更新内置内核", "Update the built-in core");
                 case "core-restart": return L.T("重启内置内核", "Restart the built-in core");
                 case "core-client": return L.T("识别其他客户端的内核", "Find another client's core");
@@ -321,7 +322,7 @@ namespace ExitLock
             }
 
             List<TestResult> tests = RunnerForm.ParseTests(text);
-            if (key == "acceptance" || key == "on") tests = tests.Where(x => RunnerForm.QuietTests.Contains(x.Number)).ToList();
+            if (key == "acceptance" || key == "on" || key == "setup-builtin") tests = tests.Where(x => RunnerForm.QuietTests.Contains(x.Number)).ToList();
             int pass = tests.Count(x => x.State == "PASS"), fail = tests.Count(x => x.State == "FAIL");
             if (fail > 0)
             {

@@ -1859,6 +1859,110 @@ $puRun = $puAll.Code -eq 0 -and $puAll.Out.Contains('stub pause helpers=True') -
 if ($puStatic -and $puRun) { Write-Host 'PASS post_update.ps1 runs the watchdog update and the browser fix in one elevated run' }
 else { Write-Host ("FAIL post_update.ps1 : static=$puStatic run=$puRun all=" + $puAll.Code + ' firstFails=' + $puFirstFails.Code + ' browsersOnly=' + $puBrowsersOnly.Code + ' none=' + $puNone.Code); $fail++ }
 
+# The built-in core in the setup wizard with one administrator prompt (scripts\setup_builtin.ps1):
+# core_install.ps1, then a wait for the wizard's word in a file (the core's checks run unelevated in the
+# wizard), then deploy.ps1, each with the arguments the tray gives it on its own. The go file is in a
+# folder the user may write to: only its one word (go, cancel) is read, and only a word written in time counts.
+$sbPath = Join-Path (Split-Path $app -Parent) 'scripts\setup_builtin.ps1'
+$sb = [IO.File]::ReadAllText($sbPath)
+$sbRunner = [IO.File]::ReadAllText((Join-Path $app 'Runner.cs'))
+$sbWizard = [IO.File]::ReadAllText((Join-Path $app 'WizardForm.Express.cs')) + [IO.File]::ReadAllText((Join-Path $app 'WizardForm.cs'))
+$sbCore = $sb.IndexOf("Invoke-Child 'core_install.ps1' `$coreArgs")
+$sbWait = $sb.IndexOf("Write-Word `$StageFile ('installed '")
+$sbDeploy = $sb.IndexOf("Invoke-Child 'deploy.ps1' `$deployArgs")
+$sbWords = @([regex]::Matches($sb, '\$w\.Word -eq ''(\w+)''') | ForEach-Object { $_.Groups[1].Value })
+$sbStatic = $sb.StartsWith('#Requires -RunAsAdministrator') -and $sbCore -gt 0 -and $sbWait -gt $sbCore -and $sbDeploy -gt $sbWait -and
+    @([IO.File]::ReadAllBytes($sbPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
+    ($sbWords -join ',') -eq 'cancel,go' -and [regex]::Matches($sb, '\$w\.Word').Count -eq 2 -and
+    $sb -notmatch 'Invoke-Expression|\biex\b|Start-Process|Get-Content|\. \$' -and
+    $sb.Contains('& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @ChildArgs 2>&1') -and
+    $sbRunner.Contains('RepoScript("setup_builtin.ps1")') -and $sbRunner.Contains('" -Mode " + mode + " -Core builtin -StageFile " + Quote(stageFile) + " -GoFile " + Quote(goFile)') -and
+    $sbRunner.Contains('public const int SetupNotProtected = 20;') -and
+    $sbWizard.Contains('Run(ScriptAction.SetupBuiltin(cfg, path, ModeArg, stage, go), SetupDone)') -and $sbWizard.Contains('if (Express) { SetupBuiltin(cfg, path, note, clean); return; }') -and
+    $sbWizard.Contains('File.WriteAllText(_setupGo, "go", ') -and $sbWizard.Contains('File.WriteAllText(_setupGo, "cancel", ') -and $sbWizard.Contains('SetupCancel();')
+# Run here (without its #Requires line) next to stand-ins for the two scripts, started as the tray would,
+# with a stand-in for the wizard that writes its word once the stage file says installed.
+$sbDir = Join-Path $work 'setup-builtin'
+$sbData = Join-Path $sbDir 'data dir'
+New-Item -ItemType Directory -Force -Path $sbData | Out-Null
+$sbCopy = Join-Path $sbDir 'setup_builtin.ps1'
+$sbStage = Join-Path $sbData 'setup-stage.txt'
+$sbGo = Join-Path $sbData 'setup-go.txt'
+Set-Content -LiteralPath $sbCopy -Encoding ASCII -Value ($sb -replace '(?m)^#Requires -RunAsAdministrator\r?\n', '')
+Set-Content -LiteralPath (Join-Path $sbDir 'core_install.ps1') -Encoding ASCII -Value @'
+param([string]$ConfigFile = 'none', [string]$ProfileFile = 'none', [string]$CoreSource = 'none', [string]$UserSid = 'none', [string]$UserAppData = 'none')
+Write-Host ('stub core config=[' + $ConfigFile + '] profile=[' + $ProfileFile + '] source=[' + $CoreSource + '] sid=[' + $UserSid + '] appdata=[' + $UserAppData + ']')
+[Console]::Error.WriteLine('stub core: a line on stderr')
+if ($env:EXITLOCK_TEST_GO_EARLY) {
+    # a word in the go file while the core installs: <word>|<file>
+    $w = $env:EXITLOCK_TEST_GO_EARLY.Split('|')
+    [IO.File]::WriteAllText($w[1], $w[0])
+    Start-Sleep -Milliseconds 300
+}
+exit [int]$env:EXITLOCK_TEST_CORE_EXIT
+'@
+Set-Content -LiteralPath (Join-Path $sbDir 'deploy.ps1') -Encoding ASCII -Value @'
+param([string]$Mode = 'none', [string]$Core = 'none', [string]$UserAppData = 'none', [string]$UserSid = 'none', [switch]$SkipAcceptance)
+Write-Host ('stub deploy mode=[' + $Mode + '] core=[' + $Core + '] appdata=[' + $UserAppData + '] sid=[' + $UserSid + '] skip=' + $SkipAcceptance)
+Write-Host 'TEST 1 PASS stub acceptance line'
+exit [int]$env:EXITLOCK_TEST_DEPLOY_EXIT
+'@
+# $Wizard: the word the stand-in wizard writes once the stage says installed ('' for none);
+# $GoEarly: the word the stand-in core writes while it installs ('' for none).
+function Invoke-SetupBuiltin([int]$CoreExit, [int]$DeployExit, [string]$GoEarly, [string]$Wizard, [int]$Wait) {
+    $env:EXITLOCK_TEST_CORE_EXIT = [string]$CoreExit
+    $env:EXITLOCK_TEST_DEPLOY_EXIT = [string]$DeployExit
+    if ($GoEarly) { $env:EXITLOCK_TEST_GO_EARLY = $GoEarly + '|' + $sbGo } else { Remove-Item Env:\EXITLOCK_TEST_GO_EARLY -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $sbStage, $sbGo -Force -ErrorAction SilentlyContinue
+    $a = @('-ConfigFile', 'C:\D x\guard-core-pending.yaml', '-ProfileFile', 'C:\D x\guard-pending.yaml', '-UserSid', 'S-1-5-21-1',
+           '-UserAppData', 'C:\Users\A B\AppData\Roaming', '-Mode', 'chain', '-Core', 'builtin', '-StageFile', $sbStage, '-GoFile', $sbGo, '-WaitSeconds', [string]$Wait)
+    $job = Start-Job -ScriptBlock {
+        param($Ps, $File, $Joined)
+        $argv = @($Joined -split "`n")
+        $o = (& $Ps -NoProfile -ExecutionPolicy Bypass -File $File @argv 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        New-Object PSObject -Property @{ Out = $o; Code = $LASTEXITCODE }
+    } -ArgumentList $ps51, $sbCopy, ($a -join "`n")
+    $saw = ''
+    if ($Wizard) {
+        $until = (Get-Date).AddSeconds(90)
+        while ((Get-Date) -lt $until -and @('Completed', 'Failed', 'Stopped') -notcontains [string]$job.State) {
+            $t = ''
+            try { if (Test-Path -LiteralPath $sbStage) { $t = [IO.File]::ReadAllText($sbStage) } } catch { }
+            if ($t -like 'installed *') {
+                $saw = $t
+                Start-Sleep -Milliseconds 200
+                [IO.File]::WriteAllText($sbGo, $Wizard)
+                break
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    [void](Wait-Job -Job $job -Timeout 120)
+    $r = @(Receive-Job -Job $job -ErrorAction SilentlyContinue) | Select-Object -Last 1
+    Remove-Job -Job $job -Force
+    Remove-Item Env:\EXITLOCK_TEST_CORE_EXIT, Env:\EXITLOCK_TEST_DEPLOY_EXIT, Env:\EXITLOCK_TEST_GO_EARLY -ErrorAction SilentlyContinue
+    $left = (Test-Path -LiteralPath $sbStage) -or (Test-Path -LiteralPath $sbGo)
+    if ($null -eq $r) { return @{ Out = ''; Code = -99; Saw = $saw; Left = $left } }
+    return @{ Out = [string]$r.Out; Code = $r.Code; Saw = $saw; Left = $left }
+}
+$sbFail = Invoke-SetupBuiltin 3 0 '' '' 600            # the install fails: its exit code, no deploy
+$sbGoRun = Invoke-SetupBuiltin 0 5 '' 'go' 600         # installed, the wizard's go: deploy with its arguments, its exit code
+$sbCancel = Invoke-SetupBuiltin 0 0 'cancel' '' 600    # the wizard closed during the install: 20 once installed
+$sbLate = Invoke-SetupBuiltin 0 0 '' 'cancel' 600      # closed while waiting: 20
+$sbStale = Invoke-SetupBuiltin 0 0 'go' '' 4           # a go written before the install ended does not count: 20 after the wait
+$sbRun = $sbFail.Code -eq 3 -and $sbFail.Out.Contains('stub core') -and -not $sbFail.Out.Contains('stub deploy') -and -not $sbFail.Left -and
+    $sbGoRun.Code -eq 5 -and $sbGoRun.Saw -like 'installed *' -and
+    $sbGoRun.Out.Contains('stub core config=[C:\D x\guard-core-pending.yaml] profile=[C:\D x\guard-pending.yaml] source=[none] sid=[S-1-5-21-1] appdata=[C:\Users\A B\AppData\Roaming]') -and
+    $sbGoRun.Out.Contains('stub core: a line on stderr') -and
+    $sbGoRun.Out.Contains('stub deploy mode=[chain] core=[builtin] appdata=[C:\Users\A B\AppData\Roaming] sid=[S-1-5-21-1] skip=False') -and
+    $sbGoRun.Out.IndexOf('stub core') -lt $sbGoRun.Out.IndexOf('stub deploy') -and
+    $sbGoRun.Out.Contains('TEST 1 PASS stub acceptance line') -and -not $sbGoRun.Left -and
+    $sbCancel.Code -eq 20 -and -not $sbCancel.Out.Contains('stub deploy') -and $sbCancel.Out.Contains('the setup wizard was closed') -and -not $sbCancel.Left -and
+    $sbLate.Code -eq 20 -and -not $sbLate.Out.Contains('stub deploy') -and -not $sbLate.Left -and
+    $sbStale.Code -eq 20 -and -not $sbStale.Out.Contains('stub deploy') -and $sbStale.Out.Contains('not ready within 4 s') -and -not $sbStale.Left
+if ($sbStatic -and $sbRun) { Write-Host 'PASS setup_builtin.ps1 installs the core, waits for the wizard, then turns protection on in one elevated run' }
+else { Write-Host ("FAIL setup_builtin.ps1 : static=$sbStatic run=$sbRun fail=" + $sbFail.Code + ' go=' + $sbGoRun.Code + ' cancel=' + $sbCancel.Code + ' late=' + $sbLate.Code + ' stale=' + $sbStale.Code + "`n" + $sbGoRun.Out); $fail++ }
+
 # QUIC off in Chrome and Edge (QuicAllowed=0, DWORD): set with the WebRTC policies, read back by the
 # fix, checked by acceptance test 12, recorded by the backup and put back (or removed) by restore.ps1.
 $qScr = Join-Path (Split-Path $app -Parent) 'scripts'

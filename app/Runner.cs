@@ -167,6 +167,35 @@ namespace ExitLock
             };
         }
 
+        /// <summary>
+        /// The setup wizard's built-in core in one administrator run (scripts\setup_builtin.ps1): the install
+        /// (core_install.ps1, the arguments of <see cref="CoreInstall"/>), a wait until the wizard writes "go"
+        /// to <paramref name="goFile"/> once the core passes its checks, then protection (deploy.ps1, the
+        /// arguments of <see cref="On"/>). <paramref name="stageFile"/> tells the wizard where it stands.
+        /// Exit 20 (<see cref="SetupNotProtected"/>): the core is installed, protection not turned on (the
+        /// wizard closed, or the core not ready in time).
+        /// </summary>
+        public static ScriptAction SetupBuiltin(string configFile, string profileFile, string mode, string stageFile, string goFile)
+        {
+            return new ScriptAction
+            {
+                Key = "setup-builtin", Title = L.T("安装内置内核并开启保护", "Install the built-in core and turn protection on"), Script = RepoScript("setup_builtin.ps1"),
+                Args = "-ConfigFile " + Quote(configFile) + " -ProfileFile " + Quote(profileFile) +
+                       (CoreHost.BundledCore() != null ? " -CoreSource " + Quote(CoreHost.BundledCore()) : "") +
+                       " -UserSid " + Quote(FolderAcl.UserSid) + " -UserAppData " + Quote(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)) +
+                       " -Mode " + mode + " -Core builtin -StageFile " + Quote(stageFile) + " -GoFile " + Quote(goFile),
+                Elevated = true, MustNotInterrupt = true, ParseTests = true,
+                Running = L.T("正在安装内置内核，内核就绪后开启断网保护（只需一次管理员确认）：", "Installing the built-in core, then turning protection on once it is ready (one administrator approval): ") +
+                          (Paths.FindClashVergeExe() != null ? L.T("退出 Clash Verge、", "Clash Verge quit, ") : "") +
+                          L.T("安装并启动内核 → 等待虚拟网卡、外网测试和分流规则集 → 写入过滤规则 → 普通验收，约需 3-5 分钟…", "the core installed and started → its virtual adapter, the overseas test and the rule sets awaited → the filters → acceptance; about 3-5 minutes…"),
+                Success = L.T("内置内核已安装，断网保护已开启，普通验收全部通过。", "The built-in core is installed, protection is on, and the acceptance passed."),
+                Failure = L.T("未能全部完成，请查看下方标红的项目和日志中的 FAIL 行。\n如内核已安装而保护未开启（退出码 20），可在向导中点击「开启保护」；如仅验收未通过，断网保护本身可能已开启。", "Not everything finished; see the items in red below and the FAIL lines in the log.\nIf the core is installed but protection is not on (exit code 20), click Turn protection on in the wizard; if only the acceptance failed, protection itself may already be on."),
+            };
+        }
+
+        /// <summary>setup_builtin.ps1's exit code: the core is installed, protection was not turned on.</summary>
+        public const int SetupNotProtected = 20;
+
         /// <summary>设置 → 内核 → 更新内核: a newer core, checked against the config first; the old one comes back if it does not start.</summary>
         public static ScriptAction CoreUpdate(string exe, string sha256)
         {
@@ -991,7 +1020,8 @@ namespace ExitLock
         public static LastRun Read()
         {
             if (Preview) return Override;
-            return Find(n => n.StartsWith("run-acceptance-", StringComparison.Ordinal) || n.StartsWith("run-on-", StringComparison.Ordinal),
+            return Find(n => n.StartsWith("run-acceptance-", StringComparison.Ordinal) || n.StartsWith("run-on-", StringComparison.Ordinal) ||
+                             n.StartsWith("run-setup-builtin-", StringComparison.Ordinal),
                 "SUMMARY pass=", ref _cacheKey, ref _cache);
         }
 

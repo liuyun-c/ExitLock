@@ -8,8 +8,9 @@ namespace ExitLock
     {
         /// <summary>
         /// Part of --logic-selftest: the setup wizard's jump box (one link, several pasted at once, or a
-        /// subscription address), the mode that follows from what was filled in, and the nodes of a
-        /// subscription ticked by default (notices such as the traffic left are not).
+        /// subscription address), the mode that follows from what was filled in, the nodes of a
+        /// subscription ticked by default (notices such as the traffic left are not), and the stage
+        /// file of the built-in core's one administrator run (setup_builtin.ps1).
         /// </summary>
         static void WizardChecks(Action<bool, string> check)
         {
@@ -32,6 +33,16 @@ namespace ExitLock
             // a raw space in a link's name stays in that link; links split where the next scheme starts
             List<string> parts = WizardLinks.Split("ss://abc@h.example:1#HK 01 trojan://p@h.example:2#B");
             check(parts.Count == 2 && parts[0] == "ss://abc@h.example:1#HK 01" && parts[1] == "trojan://p@h.example:2#B", "wizard: links split at the next scheme " + string.Join(" | ", parts));
+
+            // setup_builtin.ps1's stage file, as the wizard reads it
+            long ticks;
+            check(WizardForm.ParseSetupStage("installed 638700000000000000\r\n", out ticks) == "installed" && ticks == 638700000000000000L &&
+                  WizardForm.ParseSetupStage("installing 5", out ticks) == "installing" && ticks == 5 &&
+                  WizardForm.ParseSetupStage("protecting 7", out ticks) == "protecting", "wizard: the setup run's stage");
+            check(WizardForm.ParseSetupStage(null, out ticks) == null && WizardForm.ParseSetupStage("", out ticks) == null &&
+                  WizardForm.ParseSetupStage("installed", out ticks) == null && WizardForm.ParseSetupStage("installed x", out ticks) == null &&
+                  WizardForm.ParseSetupStage("installed -5", out ticks) == null && WizardForm.ParseSetupStage("go 5", out ticks) == null &&
+                  WizardForm.ParseSetupStage("installed 5 more", out ticks) == null && ticks == 0, "wizard: a stage file not understood");
 
             check(WizardLinks.AutoMode(true, true) == "chain" && WizardLinks.AutoMode(true, false) == "jump" &&
                   WizardLinks.AutoMode(false, true) == "direct" && WizardLinks.AutoMode(false, false) == null, "wizard: the mode from what is filled in");

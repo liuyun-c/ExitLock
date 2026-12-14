@@ -75,7 +75,7 @@ A regular proxy client aims to get you connected. ExitLock aims to never leak, k
 ## Quick start
 
 1. Download `ExitLock-v*.zip` from [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) and extract it to a fixed place such as `D:\ExitLock` (a folder whose name starts with ExitLock, not on the Desktop).
-2. Double-click `ExitLock.exe` and follow the setup wizard. With the default built-in core it takes three steps: paste your nodes' share links or a subscription address (the connection mode follows from what you paste), install and turn protection on, done. About 3-5 minutes, with two administrator prompts.
+2. Double-click `ExitLock.exe` and follow the setup wizard. With the default built-in core it takes three steps: paste your nodes' share links or a subscription address (the connection mode follows from what you paste), install and turn protection on, done. About 3-5 minutes, with one administrator prompt.
 3. Once it is done, a green shield in the tray means protected. If you cannot get online, see [Emergency and rollback](#emergency-and-rollback) first; "ExitLock 恢复网络" (restore network) on the Desktop turns protection off at any time.
 
 The full steps are under [Installation](#installation).
@@ -203,7 +203,7 @@ Chosen in the first step of the deploy wizard: the built-in core by default, Cla
    |---|---|
    | Welcome | Picks the proxy core, checks the system, admin rights and other proxy clients |
    | Paste links | Paste the jump share links (several at once if you like) or a subscription address (`https://`), and the residential SOCKS5. A subscription is downloaded and its nodes picked for you (notices such as traffic left or the expiry date are skipped); Pick nodes… changes the choice, and Nodes updates it later. The connection mode follows from what is filled in: jump and residential make a chain, a jump alone is direct, a residential alone is residential only (with a warning that SOCKS5 is not encrypted); Change the mode… picks it by hand |
-   | Install and protect | Generates the routing profile and validates it with the core, installs the built-in core, waits until the core and TUN are ready, then turns protection on by itself: backs up the current settings, sets the browsers' WebRTC handling, installs the kill switch and the self-healing tasks, runs the regular acceptance tests 1-9. The progress shows on the same page; two administrator prompts in all |
+   | Install and protect | Generates the routing profile and validates it with the core, installs the built-in core, waits until the core and TUN are ready, then turns protection on by itself: backs up the current settings, sets the browsers' WebRTC handling, installs the kill switch and the self-healing tasks, runs the regular acceptance tests 1-9. The progress shows on the same page; one administrator prompt in all |
    | Done | Optionally runs the disruptive tests 1-3 |
 
    With Clash Verge there are two more steps, about 10 minutes: Welcome → Connection mode → Nodes → Write profile (into Clash Verge) → Service and TUN (install the service and turn on TUN mode in Clash Verge; the wizard detects when everything is ready) → Turn on protection → Done. With another client: Welcome → Find the core → Service and TUN → Turn on protection → Done (the nodes stay in that client).

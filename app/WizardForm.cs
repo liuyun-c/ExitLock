@@ -545,7 +545,8 @@ namespace ExitLock
         void Go(int page)
         {
             if (page < 0 || page >= _pages.Count) return;
-            if (page != 3) _waitReady = false; // off the install page: no longer waiting to turn protection on by itself
+            // off the install page: no longer waiting to turn protection on by itself (the setup run still waits for its word)
+            if (page != 3 && _setupStage == null) _waitReady = false;
             _pages[_page].Visible = false;
             _page = page;
             _pages[_page].Visible = true;
@@ -570,7 +571,8 @@ namespace ExitLock
         void UpdateButtons()
         {
             _back.Visible = _page > 0 && _page < 6;
-            _back.Enabled = !_busy && _page > 0 && _page < 6 && !_deployed;
+            // (详细检查 during the setup run: back to the install page)
+            _back.Enabled = (!_busy || (_setupStage != null && _page == 4)) && _page > 0 && _page < 6 && !_deployed;
             _next.Text = _page == 6 ? L.T("完成", "Done") : _page == 0 ? (_resume != null ? L.T("继续", "Continue") : L.T("开始", "Start")) : L.T("下一步", "Next");
             bool can;
             switch (_page)
@@ -625,7 +627,8 @@ namespace ExitLock
         string Subtitle(int page)
         {
             if (Express && page == 2) return L.T("粘贴跳板链接或订阅地址，有住宅时一并填写；连接方式将根据所填内容自动判断。", "Paste the jump link or subscription address, and the residential if you have one; the connection mode follows from what you fill in.");
-            if (Express && page == 3) return L.T("安装内置内核并开启断网保护，自动依次完成，期间将弹出两次管理员确认（UAC）。", "Install the built-in core and turn protection on, one after the other by itself; Windows asks for approval (UAC) twice.");
+            if (Express && page == 3) return L.T("安装内置内核并开启断网保护，自动依次完成，期间将弹出一次管理员确认（UAC）。", "Install the built-in core and turn protection on, one after the other by itself; Windows asks for approval (UAC) once.");
+            if (Express && page == 4 && _setupStage != null) return L.T("内置内核的详细检查，全部通过后将自动开启保护。", "The built-in core's checks in detail; once all pass, protection is turned on by itself.");
             if (Express && page == 4) return L.T("内置内核的详细检查，全部通过后点击「下一步」开启保护。", "The built-in core's checks in detail; once all pass, click Next to turn protection on.");
             if (page == 3 && _core == Core.Builtin) return L.T("确认配置无误后，安装内置内核。", "Check the profile, then install the built-in core.");
             if (page == 3 && _core == Core.Client) return L.T("识别 ", "Find ") + ClientName + L.T(" 的内核，断网保护将只放行该内核联网。", "'s core; protection lets only that core online.");
@@ -707,7 +710,9 @@ namespace ExitLock
             if (!_deployed && !_preview && e.CloseReason == CloseReason.UserClosing)
             {
                 bool typed = !_installed && (_tbJ1.Text.Trim().Length > 0 || _tbJ2.Text.Trim().Length > 0 || _tbRes.Text.Trim().Length > 0);
-                string what = _installed
+                string what = _setupStage != null && !_setupGoSent
+                    ? L.T("断网保护尚未开启，真实 IP 仍未受到保护。\n关闭向导后，正在进行的内置内核安装会继续完成，但不会开启断网保护。下次打开 ExitLock 时将回到此处继续。", "Protection is not on yet, so the real IP is not protected.\nOnce the wizard is closed, the built-in core's install that is running finishes, but protection is not turned on. Next time ExitLock opens, it comes back here.")
+                    : _installed
                     ? (_core == Core.Client
                         ? L.T("已识别 ", "") + ClientName + L.T(" 的内核，但断网保护尚未开启，真实 IP 仍未受到保护。\n下次打开 ExitLock 时将回到此处继续。", "'s core is found, but protection is not on yet, so the real IP is not protected.\nNext time ExitLock opens, it comes back here.")
                         : _core == Core.Builtin
@@ -725,6 +730,7 @@ namespace ExitLock
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            SetupCancel(); // the setup run, if waiting for the word to go on, ends after the install
             _poll.Stop();
             _poll.Dispose();
             _subTimer.Stop();
@@ -1277,7 +1283,9 @@ namespace ExitLock
         {
             if (_preview)
             {
-                Run(_core == Core.Client ? ScriptAction.ClientRegister(ClientName) : _core == Core.Builtin ? ScriptAction.CoreInstall("(preview)", "(preview)") : ScriptAction.InstallProfile("(preview)"), null);
+                Run(_core == Core.Client ? ScriptAction.ClientRegister(ClientName)
+                    : _core == Core.Builtin ? (Express ? ScriptAction.SetupBuiltin("(preview)", "(preview)", ModeArg, "(preview)", "(preview)") : ScriptAction.CoreInstall("(preview)", "(preview)"))
+                    : ScriptAction.InstallProfile("(preview)"), null);
                 return;
             }
             if (_core == Core.Client) { RegisterClient(); return; }
@@ -1391,7 +1399,10 @@ namespace ExitLock
             }
         }
 
-        /// <summary>内置内核: its config from the profile, then core_install.ps1 (task, start, TUN).</summary>
+        /// <summary>
+        /// 内置内核: its config from the profile, then core_install.ps1 (task, start, TUN); with the fewer
+        /// steps, the install, its checks and protection in one administrator run (SetupBuiltin).
+        /// </summary>
         void InstallBuiltin(string path, string note)
         {
             string cfg = Path.Combine(Paths.DataDir, "guard-core-pending.yaml");
@@ -1407,6 +1418,7 @@ namespace ExitLock
                 FailInstall(L.T("生成内核配置失败：", "Building the core's config failed: ") + e.Message);
                 return;
             }
+            if (Express) { SetupBuiltin(cfg, path, note, clean); return; }
             Status3(note + L.T("正在安装内置内核…", "Installing the built-in core…"), null);
             bool started = Run(ScriptAction.CoreInstall(cfg, path), code =>
             {
@@ -1692,7 +1704,8 @@ namespace ExitLock
             _p4Help.Visible = !r.All && (DateTime.Now - _p4FailSince.Value).TotalSeconds >= 45;
             _p4Ok = r.All;
             UpdateButtons();
-            if (_waitReady && _page == 3) ReadyChecked(r); // the built-in core's install page: protection next, once all pass
+            // the built-in core's install page: protection next, once all pass (during the setup run, from 详细检查 too)
+            if (_waitReady && (_page == 3 || _setupStage != null)) ReadyChecked(r);
         }
 
         // ------------------------------------------------------------ 5. deploy
@@ -1720,11 +1733,7 @@ namespace ExitLock
         void Deploy()
         {
             _busy = true;
-            _p5Deploy.Enabled = false;
-            UpdateButtons();
-            _p5Status.Set(Mark.Wait, L.T("正在部署，进度请查看执行窗口…", "Setting up; the run window shows the progress…"));
-            _p5Help.Visible = false;
-            if (Express) { _p3Help.Visible = false; Phase(2, Mark.Wait, PhaseNames[2] + L.T("：正在进行，进度请查看执行窗口（约 30 秒）…", ": in progress, the run window shows it (about 30 seconds)…")); }
+            ShowDeploying();
             bool started = Run(ScriptAction.On(_core == Core.Client ? "auto" : ModeArg, false, CoreArg), DeployDone);
             if (!started)
             {
@@ -1734,6 +1743,16 @@ namespace ExitLock
                 if (Express) Phase(2, Mark.Warn, PhaseNames[2] + L.T("：无法开始，另一个操作仍在运行。请等待其完成（见执行窗口）后，点击「开启保护」。", ": cannot start, another task is still running. Wait for it (see the run window), then click Turn protection on."));
                 UpdateButtons();
             }
+        }
+
+        /// <summary>Protection is being turned on (its own run, or the setup run after its word).</summary>
+        void ShowDeploying()
+        {
+            _p5Deploy.Enabled = false;
+            UpdateButtons();
+            _p5Status.Set(Mark.Wait, L.T("正在部署，进度请查看执行窗口…", "Setting up; the run window shows the progress…"));
+            _p5Help.Visible = false;
+            if (Express) { _p3Help.Visible = false; Phase(2, Mark.Wait, PhaseNames[2] + L.T("：正在进行，进度请查看执行窗口（约 30 秒）…", ": in progress, the run window shows it (about 30 seconds)…")); }
         }
 
         void DeployDone(int? code)
