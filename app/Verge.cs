@@ -435,6 +435,7 @@ namespace ExitLock
                     Match m = Regex.Match(resp, @"^HTTP/\d\.\d (\d{3})");
                     if (m.Success) status = int.Parse(m.Groups[1].Value);
                     if (status == 401 || status == 403) ForgetEndpoint(); // another secret now
+                    CallWorked();
                     int body = resp.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                     return body < 0 ? null : resp.Substring(body + 4);
                 }
@@ -442,9 +443,24 @@ namespace ExitLock
             catch (Exception e)
             {
                 ForgetEndpoint();
-                App.Log("core api " + method + " " + Regex.Replace(path, @"\?.*$", "") + ": " + e.GetType().Name);
+                CallFailed(method + " " + Regex.Replace(path, @"\?.*$", "") + ": " + e.GetType().Name);
                 return null;
             }
+        }
+
+        // Calls that failed in a row. Logged when the API stops answering and when it answers again, not
+        // for each call (the traffic meter, the checks and the main window call it every few seconds).
+        static int _callFails;
+
+        static void CallFailed(string what)
+        {
+            if (Interlocked.Increment(ref _callFails) == 1) App.Log("core api " + what + " (more failures are not logged until it answers again)");
+        }
+
+        static void CallWorked()
+        {
+            int n = Interlocked.Exchange(ref _callFails, 0);
+            if (n > 0) App.Log("core api answers again (after " + n + " failed call" + (n == 1 ? "" : "s") + ")");
         }
 
         /// <summary>A stream to the core's API: its named pipe, or TCP to 127.0.0.1.</summary>

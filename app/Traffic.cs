@@ -138,7 +138,8 @@ namespace ExitLock
 
     /// <summary>
     /// Reads the core's connections every 2 seconds (every 5 while the main window is hidden; not at
-    /// all without a residential, see <see cref="IntervalFor"/>) and adds what each one moved since the last read
+    /// all without a residential, see <see cref="IntervalFor"/>; every 30-60 s while the core does not answer,
+    /// see <see cref="Backoff"/>) and adds what each one moved since the last read
     /// to the residential it goes out through (the first proxy of its chain, when that is a residential
     /// of the profile in use). The first read after start (or after the core was unreachable) only sets
     /// the baseline, so bytes from before are not counted again. Runs in the tray app.
@@ -155,6 +156,7 @@ namespace ExitLock
         Dictionary<string, string> _keys = new Dictionary<string, string>(StringComparer.Ordinal); // residential proxy name -> key
         DateTime _keysAt = DateTime.MinValue, _flushAt = DateTime.Now;
         bool _logged;
+        int _fails;                        // reads in a row the core did not answer (see Backoff)
 
         public TrafficMeter(Func<bool> windowShown = null)
         {
@@ -171,6 +173,19 @@ namespace ExitLock
         {
             return !residential ? 0 : windowShown ? FastMs : SlowMs;
         }
+
+        /// <summary>
+        /// <paramref name="every"/> after <paramref name="fails"/> reads in a row that got no answer (the core
+        /// down, or its API not up yet): 30 s after one or two, 60 s after more; as it was after an answer.
+        /// Each failed read may wait seconds for the pipe, and would be tried again every few seconds.
+        /// </summary>
+        public static int Backoff(int every, int fails)
+        {
+            if (every <= 0 || fails <= 0) return every;
+            return Math.Max(every, fails <= 2 ? BackoffMs : MaxBackoffMs);
+        }
+
+        public const int BackoffMs = 30000, MaxBackoffMs = 60000;
 
         void RefreshKeys()
         {
@@ -227,13 +242,19 @@ namespace ExitLock
                 RefreshKeys();
                 bool shown;
                 try { shown = _windowShown == null || _windowShown(); } catch { shown = true; }
-                int every = IntervalFor(_keys.Count > 0, shown);
+                int every = Backoff(IntervalFor(_keys.Count > 0, shown), _fails);
                 DateTime now = DateTime.Now;
                 // (half a tick early is on time: the timer does not fire to the millisecond)
                 if (every > 0 && _readAt <= now && (now - _readAt).TotalMilliseconds < every - TickMs / 2) return;
                 _readAt = now;
                 object[] conns = every == 0 ? null : Verge.Connections();
-                if (conns == null) { _last = null; return; }
+                if (conns == null)
+                {
+                    _last = null;
+                    if (every > 0) _fails++;
+                    return;
+                }
+                _fails = 0;
                 DateTime day = DateTime.Today;
                 _last = Count(conns, _last, _keys, (key, up, down) => Traffic.Add(day, key, up, down));
                 if ((DateTime.Now - _flushAt).TotalSeconds >= 60)
