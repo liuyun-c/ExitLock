@@ -489,22 +489,24 @@ try {
         $direct = @(Get-Content -LiteralPath $directFile -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
     $plan = [ExitLockWfp.Guard]::MakePlan([string[]]$paths, (Get-TunName $tunCfg), [string[]]$direct)
+    # Open, not removed: the sublayer and the boot-time copies stay (wfp.cs Open), as they apply only
+    # at start-up, before BFE; a restart while Clash Verge is quit is covered until this script runs.
     if ($vergeOpen) {
         $s = [ExitLockWfp.Guard]::Read()
-        if ($s.SubLayer -or $s.Filters -gt 0 -or $s.BootFilters -gt 0) {
+        if ($s.Filters -gt 0 -or $s.DirectFilters -gt 0) {
             Stop-IfOff
             Stop-IfPaused
             if (-not $wasOpen) { [System.IO.File]::WriteAllText($quitFile, $now.ToString('o')) }
             try {
-                $n = [ExitLockWfp.Guard]::Remove()
+                $n = [ExitLockWfp.Guard]::Open()
                 $after = [ExitLockWfp.Guard]::Read()
-                if (-not $after.Known -or $after.SubLayer -or $after.Filters -gt 0 -or $after.BootFilters -gt 0) { throw ('still there: ' + $after) }
+                if (-not $after.Known -or $after.On -or $after.Filters -gt 0 -or $after.DirectFilters -gt 0) { throw ('still there: ' + $after) }
             } catch {
                 # Still filtered: the app must not say the network is direct.
                 Remove-Item -LiteralPath $quitFile -Force -ErrorAction SilentlyContinue
                 throw ('WFP filters could not be removed for direct access: ' + $_)
             }
-            Log ('Clash Verge was quit: WFP filters removed (' + $n + '); direct access until it runs again')
+            Log ('Clash Verge was quit: WFP filters removed (' + $n + ', boot-time copies kept); direct access until it runs again')
         } else {
             if (-not $wasOpen) { [System.IO.File]::WriteAllText($quitFile, $now.ToString('o')) }
             Log 'Clash Verge is quit: filters left off'

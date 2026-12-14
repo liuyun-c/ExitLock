@@ -516,11 +516,17 @@ namespace ExitLockWfp
         /// <summary>The kill switch is in place: the sublayer and its four block-everything-else filters.</summary>
         public bool On { get { return Known && SubLayer && BlockAll; } }
 
+        /// <summary>
+        /// Open for a pause or a quit Clash Verge (Guard.Open): the sublayer and the boot-time copies are there,
+        /// no persistent filter is. The network is open while Windows runs.
+        /// </summary>
+        public bool Opened { get { return Known && SubLayer && Filters == 0 && DirectFilters == 0 && BootFilters > 0; } }
+
         public override string ToString()
         {
             if (!Known) return "unknown: " + Error;
             if (!SubLayer && Filters == 0 && BootFilters == 0) return "absent";
-            var sb = new StringBuilder(On ? "on" : "incomplete");
+            var sb = new StringBuilder(On ? "on" : Opened ? "open (boot-time copies only)" : "incomplete");
             sb.Append(": sublayer=").Append(SubLayer).Append(" filters=").Append(Filters).Append('/').Append(Slots)
               .Append(" boot=").Append(BootFilters).Append('/').Append(Slots).Append(" blockAll=").Append(BlockAll);
             if (DirectFilters > 0 || DirectBootFilters > 0) sb.Append(" direct=").Append(DirectFilters).Append('+').Append(DirectBootFilters);
@@ -999,6 +1005,40 @@ namespace ExitLockWfp
             }
         }
 
+        /// <summary>
+        /// Opens the network for a pause or a quit Clash Verge. Unlike <see cref="Remove"/> (protection
+        /// off, restore, uninstall), it deletes only the persistent filters, the block filters first, and keeps
+        /// the sublayer and the boot-time copies. Boot-time filters are enforced from the moment TCP/IP starts
+        /// until BFE starts, and no longer once BFE runs (WFP takes them out of the stack then; see the top of
+        /// this file), so while Windows runs they block nothing; after a restart in this state they still cover
+        /// the start-up until BFE, and the watchdog's first run decides from there. One transaction; if that
+        /// fails, one by one, the block filters first. Returns how many filters were deleted. Needs admin.
+        /// </summary>
+        public static int Open()
+        {
+            using (Engine e = Engine.Open(false, "ExitLock kill switch: open for now"))
+            {
+                e.Begin();
+                bool done = false;
+                int n = 0;
+                try
+                {
+                    n = DeleteOurs(e, true, true);
+                    e.Commit();
+                    done = true;
+                }
+                catch (Exception) { }
+                finally
+                {
+                    if (!done) e.AbortQuiet();
+                }
+                if (done) return n;
+
+                // Best effort outside a transaction: each delete takes effect at once.
+                return DeleteOurs(e, false, true);
+            }
+        }
+
         /// <summary>Self-tests: deletes only the persistent filters or only the boot-time copies. Needs admin.</summary>
         public static int DeleteCopies(bool boot)
         {
@@ -1016,26 +1056,35 @@ namespace ExitLockWfp
 
         static int DeleteOurs(Engine e, bool strict)
         {
+            return DeleteOurs(e, strict, false);
+        }
+
+        /// <param name="keepBoot">leave the boot-time copies of our slots in place (<see cref="Open"/>)</param>
+        static int DeleteOurs(Engine e, bool strict, bool keepBoot)
+        {
+            var slots = new List<string>(AllSlots);
+            slots.AddRange(DirectSlots);
+            var boot = new List<Guid>();
+            foreach (string slot in slots) boot.Add(KeyOf(slot + "#boot"));
+
             // The block filters first: deleting them is what opens the network.
             var keys = new List<Guid>();
             foreach (string slot in AllSlots)
             {
                 if (!slot.StartsWith("block/")) continue;
                 keys.Add(KeyOf(slot));
-                keys.Add(KeyOf(slot + "#boot"));
+                if (!keepBoot) keys.Add(KeyOf(slot + "#boot"));
             }
             try
             {
-                foreach (Guid g in EnumOurs(e)) if (!keys.Contains(g)) keys.Add(g);
+                foreach (Guid g in EnumOurs(e)) if (!keys.Contains(g) && !(keepBoot && boot.Contains(g))) keys.Add(g);
             }
             catch (WfpException) { if (strict) throw; }
-            var slots = new List<string>(AllSlots);
-            slots.AddRange(DirectSlots);
             foreach (string slot in slots)
             {
                 Guid a = KeyOf(slot), b = KeyOf(slot + "#boot");
                 if (!keys.Contains(a)) keys.Add(a);
-                if (!keys.Contains(b)) keys.Add(b);
+                if (!keepBoot && !keys.Contains(b)) keys.Add(b);
             }
 
             int n = 0;

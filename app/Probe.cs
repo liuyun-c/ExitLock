@@ -108,6 +108,7 @@ namespace ExitLock
                 if (Wfp != null && Wfp.On)
                     return L.T("WFP 过滤规则 ", "WFP filters ") + Wfp.Filters + "/" + Wfp.Slots + L.T(" 条，开机副本 ", ", boot copies ") + Wfp.BootFilters + L.T(" 条", "");
                 if (LegacyFirewall) return L.T("旧版防火墙方案：出站默认阻断 · 放行规则 ", "Old firewall scheme: outbound blocked by default · allow rules ") + GuardRules + L.T(" 条", "");
+                if (Wfp != null && Wfp.Opened) return L.T("过滤规则已暂时移除（网络放行），只保留开机副本 ", "Filters taken off for now (network open); boot copies kept: ") + Wfp.BootFilters + L.T(" 条", "");
                 if (Wfp != null && Wfp.Known && (Wfp.SubLayer || Wfp.Filters > 0)) return L.T("WFP 过滤规则不全（", "WFP filters incomplete (") + Wfp.Filters + "/" + Wfp.Slots + L.T(" 条）", ")");
                 return L.T("未找到断网保护的过滤规则", "No protection filters found");
             }

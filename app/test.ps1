@@ -1202,8 +1202,9 @@ $want = 'running:running window:running core:running strict:strict noproc:unknow
         'notseen:notseen notseenold:notseen notseenjust:starting notseenopen:open seengone:open uninst:uninstalled uninstopen:uninstalled ' +
         'uninstrun:running uninststrict:strict uninstsetup:setup'
 if ($got -eq $want) { Write-Host 'PASS watchdog Clash Verge quit handling' } else { Write-Host "FAIL watchdog Clash Verge quit : $got"; $fail++ }
-# Only 'open' takes the filters off, and the step that does it removes them only from there.
-$openOnly = ([regex]::Matches($wd, 'Guard\]::Remove\(\)')).Count -eq 1 -and $wd -match '(?s)if \(\$vergeOpen\) \{\s+\$s = \[ExitLockWfp\.Guard\]::Read\(\).{0,400}Guard\]::Remove\(\)'
+# Only 'open' takes the filters off, and the step that does it opens them only from there (Open: the
+# boot-time copies stay; Remove, which takes them too, is not called by the watchdog at all).
+$openOnly = ([regex]::Matches($wd, 'Guard\]::(Remove|Open)\(\)')).Count -eq 1 -and $wd -match '(?s)if \(\$vergeOpen\) \{\s+\$s = \[ExitLockWfp\.Guard\]::Read\(\).{0,400}Guard\]::Open\(\)'
 if ($openOnly) { Write-Host 'PASS watchdog removes filters only for a quit Clash Verge' } else { Write-Host 'FAIL watchdog filter removal is not limited to the open step'; $fail++ }
 # Seen in this sign-in (verge-seen.txt, the watchdog's Update-VergeSeen): a new sign-in starts
 # unseen and keeps where clash-verge.exe ran; running marks it seen; nobody signed in changes only

@@ -3,7 +3,8 @@
   Pauses the ExitLock kill switch for a while (the tray's 暂停保护), or ends a pause now.
 
   pause.ps1 -Minutes N   Writes when the pause ends to pause-until.txt in the admin-only guard dir,
-                         stops a running watchdog and removes the WFP filters. The watchdog tasks stay
+                         stops a running watchdog and removes the WFP filters (their boot-time copies
+                         stay: they apply only at start-up, before BFE). The watchdog tasks stay
                          registered: every run sees the pause and leaves the filters off until that
                          time, then puts them back (within a minute of it), whether or not the tray
                          is running, also after a restart.
@@ -122,12 +123,14 @@ Log ('pause start: ' + $Minutes + ' min, until ' + $until.ToLocalTime().ToString
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match 'ExitLock\\watchdog\.ps1' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-# 3. Remove the filters (all or none, in one transaction).
+# 3. Remove the filters (all or none, in one transaction). The sublayer and the boot-time copies stay
+#    (wfp.cs Open): they apply only while Windows starts, before BFE, so a restart during the pause is
+#    covered until the watchdog's first run, and they block nothing now.
 try {
-    $n = [ExitLockWfp.Guard]::Remove()
+    $n = [ExitLockWfp.Guard]::Open()
     $s = [ExitLockWfp.Guard]::Read()
-    Log ('WFP filters removed: ' + $n + '; now ' + $s)
-    if (-not $s.Known -or $s.SubLayer -or $s.Filters -gt 0 -or $s.BootFilters -gt 0) { throw ('still there: ' + $s) }
+    Log ('WFP filters removed: ' + $n + ' (boot-time copies kept); now ' + $s)
+    if (-not $s.Known -or $s.On -or $s.Filters -gt 0 -or $s.DirectFilters -gt 0) { throw ('still there: ' + $s) }
 } catch {
     # Not paused after all: drop the end time, so the watchdog keeps (or puts back) the filters.
     Remove-Item -LiteralPath $pauseFile -Force -ErrorAction SilentlyContinue

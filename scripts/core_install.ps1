@@ -191,7 +191,9 @@ function Update-Filters($H) {
     if (-not (Test-Path -LiteralPath $src)) { return }
     if (-not ('ExitLockWfp.Guard' -as [type])) { Add-Type -Path $src }
     $s = [ExitLockWfp.Guard]::Read()
-    if (-not $s.SubLayer -and $s.Filters -eq 0) { return }
+    # (Opened: paused or Clash Verge quit, the boot-time copies only; the watchdog puts the filters back later.
+    #  An older wfp.cs in the guard dir has no Opened: $null.)
+    if ((-not $s.SubLayer -and $s.Filters -eq 0) -or $s.Opened) { return }
     $direct = @()
     $directFile = Join-Path $guard 'direct-apps.txt'
     if (Test-Path -LiteralPath $directFile) {

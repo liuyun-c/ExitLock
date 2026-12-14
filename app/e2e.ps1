@@ -243,6 +243,19 @@ try {
     Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 180) 'core back within 3 minutes'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
 
+    Step 'pause.ps1: the network opens, the sublayer and the boot-time copies stay'
+    $code = Invoke-Script (Join-Path $scripts 'pause.ps1') @('-Minutes', '5')
+    Check ($code -eq 0) 'pause.ps1 -Minutes 5' ('exit ' + $code)
+    $s = [ExitLockWfp.Guard]::Read()
+    Check ($s.Opened -and $s.BootFilters -eq $s.Slots -and $s.DirectBootFilters -gt 0) 'persistent filters off, boot-time copies kept' ([string]$s)
+    # Boot-time filters apply only before BFE starts: with only them left, nothing is blocked now.
+    $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
+    Check (-not $probe.StartsWith('blocked')) 'a connection around the TUN gets out while paused' $probe
+    $code = Invoke-Script (Join-Path $scripts 'pause.ps1') @('-Resume')
+    Check ($code -eq 0) 'pause.ps1 -Resume' ('exit ' + $code)
+    Check ([ExitLockWfp.Guard]::Read().On) 'filters back after the pause'
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the pause'
+
     Step 'off.ps1: protection off'
     $code = Invoke-Script (Join-Path $guard 'off.ps1') @()
     Check ($code -eq 0) 'off.ps1' ('exit ' + $code)
