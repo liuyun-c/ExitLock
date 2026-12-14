@@ -258,7 +258,36 @@ namespace ExitLock
             if (e.Mode == PowerModes.Suspend) History.Mark("sleep");
             // Back from sleep: the TUN and the core may still be coming up, and the last
             // results are from before the sleep. Check everything, the slow checks too.
-            if (e.Mode == PowerModes.Resume) Post(() => { _pace.Reset(); CheckSoon(5000, true); });
+            if (e.Mode == PowerModes.Resume)
+            {
+                Interlocked.Exchange(ref _resumedAt, DateTime.UtcNow.Ticks);
+                Post(() =>
+                {
+                    // the exits as seen before the sleep no longer hold (nor does a check started then)
+                    _exitEpoch++;
+                    if (_exits != null) _carry = _exits;
+                    _exits = null;
+                    _overseasFailStreak = 0;
+                    _pace.Reset();
+                    Update();
+                    CheckSoon(5000, true);
+                });
+            }
+        }
+
+        long _resumedAt; // UTC ticks of the last wake from sleep (0: none)
+
+        /// <summary>
+        /// Woken from sleep less than 5 minutes ago: Wi-Fi and the proxy may still be coming back, so a failed
+        /// download means nothing yet (no subscription check, no jump switch), as in the first 5 minutes after start.
+        /// </summary>
+        bool JustResumed
+        {
+            get
+            {
+                long t = Interlocked.Read(ref _resumedAt);
+                return t != 0 && (DateTime.UtcNow - new DateTime(t, DateTimeKind.Utc)).TotalMinutes < 5;
+            }
         }
 
         void OnTimeChanged(object sender, EventArgs e)
@@ -1014,7 +1043,7 @@ namespace ExitLock
         {
             if ((DateTime.Now - _subsCheck).TotalMinutes < 10) return;
             _subsCheck = DateTime.Now;
-            if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5) return;
+            if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5 || JustResumed) return;
             if ((_verdict.State != Overall.Protected && _verdict.State != Overall.OverseasDown) || CoreHost.Current.IsClient) return;
             List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked) && !RetryLater(s.Url)).ToList();
             if (due.Count == 0) return;
@@ -1059,6 +1088,7 @@ namespace ExitLock
                         if (nodes == null)
                         {
                             KeyValuePair<string, string> t;
+                            if (JustResumed) continue; // (started before a sleep: not counted against the subscription)
                             if (SubFailed(s, why, out t)) tell.Add(t);
                             continue;
                         }
@@ -1191,6 +1221,7 @@ namespace ExitLock
             try
             {
                 if (ed == null || ed.JumpGroup == null || ed.JumpProblem != null) return null;
+                if (JustResumed) return null; // (a check started before the sleep: the network may not be back)
                 List<string> members;
                 string now = Verge.GroupNow(ed.JumpGroup, out members);
                 if (now == null || members == null) return null;
