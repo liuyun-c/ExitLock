@@ -1084,8 +1084,8 @@ namespace ExitLock
                     {
                         if (jump != null)
                             Balloon(10000, L.T("已换用能连通的跳板", "Switched to a jump that works"),
-                                L.T("原来的跳板连不上，订阅也下载不了，已换到「", "The jump in use did not answer and the subscription could not be downloaded, so ExitLock switched to "") + jump +
-                                L.T("」。断网保护一直开启。", "". Protection stayed on throughout."), ToolTipIcon.Info, ShowNodes);
+                                L.T("原来的跳板连不上，订阅也下载不了，已换到「", "The jump in use did not answer and the subscription could not be downloaded, so ExitLock switched to \"") + jump +
+                                L.T("」。断网保护一直开启。", "\". Protection stayed on throughout."), ToolTipIcon.Info, ShowNodes);
                         if (ok)
                             Balloon(10000, L.T("订阅中的跳板已自动更新", "Jumps updated from your subscription"),
                                 L.T(c + " 个跳板的设置已按订阅更新并生效。", c + (c == 1 ? " jump was" : " jumps were") + " updated from the subscription and applied."), ToolTipIcon.Info, ShowNodes);
