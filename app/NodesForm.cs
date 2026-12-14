@@ -78,6 +78,8 @@ namespace ExitLock
         readonly TextBox _tbJump, _tbExit, _tbRoute;
         readonly ToggleSwitch _tgSaver;   // 省流: heavy sites through the jump only
         readonly Control _saverRow;
+        readonly ToggleSwitch _tgStrict;  // 严格模式: nothing direct, domestic sites included
+        readonly Control _strictRow;
         readonly Label _lbPath, _lbAfter, _lbRouteHelp, _lbJumpHelp, _lbModeTitle, _lbExitHelp;
         readonly RouteView _routeNow, _routeAfter;
         readonly Section _secJump, _secExit;
@@ -159,6 +161,14 @@ namespace ExitLock
                     "Video and download sites (YouTube, Netflix, Steam and the like) go through the jump only and see its IP; AI services and other sites still go through the residential. Chained only."),
                 _tgSaver);
             mode.Add(_saverRow);
+            // 严格模式: domestic sites through the overseas exit too (any mode; the text never changes)
+            _tgStrict = new ToggleSwitch();
+            _tgStrict.Click += (s, e) => ToggleStrict();
+            _strictRow = SwitchRow(mw, L.T("严格模式", "Strict mode"),
+                L.T("国内网站也经过海外出口，不再直连，网页无法借国内服务器看到你的真实 IP。国内网站会变慢、耗住宅流量，微信语音等 UDP 会不通。",
+                    "Domestic sites go through the overseas exit too, nothing goes direct, so a page cannot use a server in China to see your real IP. Domestic sites get slower and use residential traffic, and UDP such as WeChat calls stops working."),
+                _tgStrict);
+            mode.Add(_strictRow);
             _hintMode = Hint(mw, false);
             mode.Add(_hintMode);
             _body.Controls.Add(mode);
@@ -959,6 +969,7 @@ namespace ExitLock
             _lbAfter.ForeColor = PendingSwitch && ok ? Theme.Accent : Theme.Muted;
             _modeRow.Visible = _lbModeTitle.Visible = _saverRow.Visible = jumpsOk;
             _tgSaver.Checked = ok && _ed.SaverOn;
+            _tgStrict.Checked = ok && _ed.StrictOn;
             _rbOnly.Checked = only;
             _rbVia.Checked = !only && ok && pick != null && _ed.Exits.Any(x => x.Name == pick);
             // Deployed with 「只用跳板」: 经过住宅 waits for a residential.
@@ -1054,6 +1065,7 @@ namespace ExitLock
             _rbVia.Enabled = jumps && _ed.Exits.Count > 0;
             _btnAddExit.Enabled = _openers[1].Enabled = ok;
             _tgSaver.Enabled = jumps && !_directView;
+            _tgStrict.Enabled = ok;
             _btnAddRoute.Enabled = _openers[2].Enabled = ok;
             _btnTestJumps.Enabled = jumps && _testsRunning == 0;
             _btnTestExits.Enabled = ok && _testsRunning == 0 && _ed.Exits.Count > 0;

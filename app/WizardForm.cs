@@ -1323,6 +1323,8 @@ namespace ExitLock
             // through the jump alone from the first profile on (the names are the profile's now: Build named them)
             _subEntry = _imported == null && UsesJumps ? SubscriptionEntryNow() : null;
             if (_subEntry != null) yaml = WizardLinks.WithSubscriptionRoutes(yaml, new[] { _subEntry.Host });
+            // two jumps or more: a dead one gives way to the next on its own (管理节点 → 自动切换 turns it off)
+            if (_imported == null && UsesJumps) yaml = WizardLinks.WithAutoJump(yaml);
             _builtYaml = yaml;
 
             DeletePending();

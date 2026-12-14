@@ -451,6 +451,18 @@ namespace ExitLock
             Render();
         }
 
+        void ToggleStrict()
+        {
+            if (_ed == null || _ed.Problem != null) return;
+            try
+            {
+                if (_ed.StrictOn) _ed.RemoveStrict(); else _ed.AddStrict();
+                SetHint(_hintMode, null, "");
+            }
+            catch (Exception e) { SetHint(_hintMode, false, e.Message); }
+            Render();
+        }
+
         /// <summary>A title and a line of text on the left, a switch on the right.</summary>
         static Control SwitchRow(int width, string title, string text, ToggleSwitch toggle)
         {

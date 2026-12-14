@@ -555,6 +555,9 @@ namespace ExitLock
         }
 
         /// <summary>管理节点 with a form made elsewhere (previews).</summary>
+        /// <summary>管理节点 is open (its page exists, with whatever it has pending).</summary>
+        public bool NodesOpen { get { return _nodesHost != null && !_nodesHost.IsDisposed; } }
+
         public void OpenNodes(NodesForm f)
         {
             if (_nodesError != null) { _pages.Controls.Remove(_nodesError); _nodesError.Dispose(); _nodesError = null; }

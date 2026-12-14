@@ -148,6 +148,29 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// The first profile with 跳板自动切换 on when it has two jumps or more (ProfileEditor.AddAutoJump,
+        /// first in the jump group, so the core uses it from the start): a jump that stops answering
+        /// gives way to the next without the user. The profile as it was with fewer jumps, or when the
+        /// group cannot go in.
+        /// </summary>
+        public static string WithAutoJump(string yaml)
+        {
+            try
+            {
+                var ed = new ProfileEditor("wizard.yaml", new UTF8Encoding(false).GetBytes(yaml ?? ""));
+                if (ed.Problem != null || ed.JumpProblem != null || !ed.Chain || ed.AutoJumpGroup != null) return yaml;
+                if (ed.Jumps.Count(j => !j.Dead && !j.Auto && j.IsProxy) < 2) return yaml;
+                ed.AddAutoJump(true);
+                return ed.ToText();
+            }
+            catch (Exception e)
+            {
+                App.Log("wizard auto jump: " + e.Message);
+                return yaml;
+            }
+        }
+
+        /// <summary>
         /// The first profile with ExitLock's subscription rules (the subscription hosts through the jump group
         /// alone, as 管理节点 writes them: ProfileEditor.SetSubscriptionRoutes). The profile as it was when it
         /// has no residential (everything goes through the jump then) or the rules cannot go in.

@@ -141,9 +141,11 @@ rules:
   # the packet DIRECT: QUIC (HTTP/3), WebRTC and game traffic to overseas sites
   # would leave with your real IP. So UDP that would go overseas is refused
   # here (browsers fall back to TCP through the residential), and the UDP
-  # REJECT just above MATCH catches the rest. NTP (port 123) stays direct so
-  # Windows keeps its clock: time servers only learn that this PC asks the time.
-  - AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT
+  # REJECT just above MATCH catches the rest. NTP (port 123) to the usual time
+  # servers stays direct so Windows keeps its clock: they only learn that this PC
+  # asks the time. Port 123 to any other server is not let out (a page could point
+  # a STUN request at its own server on port 123 to see the real IP).
+  - AND,((NETWORK,UDP),(DST-PORT,123),(OR,((DOMAIN-SUFFIX,time.windows.com),(DOMAIN-SUFFIX,time.nist.gov),(DOMAIN-SUFFIX,ntp.org),(DOMAIN-SUFFIX,time.apple.com),(DOMAIN-SUFFIX,time.google.com),(DOMAIN-SUFFIX,time.cloudflare.com),(DOMAIN-SUFFIX,ntp.aliyun.com),(DOMAIN-SUFFIX,ntp.tencent.com),(DOMAIN-SUFFIX,ntp.ntsc.ac.cn)))),DIRECT
   - AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT
   # Overseas list MUST come before the China lists: the China lists contain some
   # overseas tracking domains (googletagmanager, doubleclick ...).

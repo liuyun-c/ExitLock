@@ -745,7 +745,7 @@ namespace ExitLock
 
         // Same sources as acceptance.ps1 (tests 3 and 6). 1.1.1.1 needs no DNS and
         // falls through to MATCH, so it shows the residential exit.
-        const string DomesticUrl = "https://myip.ipip.net";
+        internal const string DomesticUrl = "https://myip.ipip.net";
         const string OverseasUrl = "https://1.1.1.1/cdn-cgi/trace";
         const string OverseasFallbackUrl = "https://cf.ipsuper.com/cdn-cgi/trace";
         // The AI services' own edges (AiService.Trace): these go through their domain rules at the

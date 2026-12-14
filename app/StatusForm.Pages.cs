@@ -610,8 +610,9 @@ namespace ExitLock
                 L.T("超过 7 天未验收时，在后台运行一次普通验收（不断网），未通过时通知。", "Runs the quiet tests in the background once the last run is over 7 days old; tells you only of a failure."), weekT, false));
             var subT = new ToggleSwitch { Checked = _app == null || _app.SubscriptionCheckOn };
             subT.Click += (s, e) => { if (_app != null) { _app.ToggleSubscriptionCheck(); subT.Checked = _app.SubscriptionCheckOn; } };
-            general.Add(Setting(gw, L.T("每天检查订阅更新", "Check subscriptions daily"),
-                L.T("从订阅导入的跳板：每天经代理下载一次订阅，设置有变化或已被删除时通知，在「管理节点」中确认后生效。", "Jumps imported from a subscription: it is downloaded through the proxy once a day, and you are told when a jump changed or was removed there; the change goes in once you confirm it in Nodes."), subT, false));
+            general.Add(Setting(gw, L.T("自动更新订阅", "Update subscriptions automatically"),
+                L.T("从订阅导入的跳板：每 " + SubscriptionSync.CheckHours + " 小时经代理下载一次订阅，有变化时自动生效（先由内核校验，外网不通会自动恢复原配置）。当前跳板连不上时会换一个能用的跳板再下载，连续失败会通知你。",
+                    "Jumps imported from a subscription: it is downloaded through the proxy every " + SubscriptionSync.CheckHours + " hours, and a change goes in on its own (checked by the core first; the old profile comes back if overseas access does not). When the jump in use does not answer, another that does is used; you are told when downloads keep failing."), subT, false));
             general.Add(Setting(gw, "语言 · Language", L.T("重新启动 ExitLock 后生效。", "Takes effect after a restart."), LanguagePicker(), false));
             bool shortcut = File.Exists(Shell.EmergencyShortcutPath);
             general.Add(Setting(gw, L.T("桌面「恢复网络」快捷方式", "Desktop \"Get the network back\" shortcut"),

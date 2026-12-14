@@ -357,8 +357,10 @@ namespace ExitLock
                     else if (k == "to-direct") ed.SwitchToDirect();
                     else if (k == "to-chain") ed.SwitchToChain(v.Split(new[] { " | " }, StringSplitOptions.RemoveEmptyEntries).Select(LinkParser.ParseJump).ToList());
                     else if (k == "udp-guard") ed.AddUdpGuard();
+                    else if (k == "narrow-ntp") ed.NarrowNtp();
                     else if (k == "sniffer") ed.AddSniffer();
                     else if (k == "saver") { if (v == "0") ed.RemoveSaver(); else ed.AddSaver(); }
+                    else if (k == "strict") { if (v == "0") ed.RemoveStrict(); else ed.AddStrict(); }
                     else if (k == "ai-gate" || k == "claude-gate") ed.AddAiGates();
                     else if (k == "auto-jump") { if (v == "0") ed.RemoveAutoJump(); else ed.AddAutoJump(); }
                     // the subscription addresses (space-separated URLs; none: no subscription left), as 管理节点 saves them
@@ -386,8 +388,10 @@ namespace ExitLock
                 sb.AppendLine("proxies=" + string.Join(",", ed.ProxyNames));
                 sb.AppendLine("groups=" + string.Join(",", ed.GroupNames));
                 sb.AppendLine("udpGuard=" + (ed.UdpGuardMissing ? "missing" : "ok"));
+                sb.AppendLine("ntp=" + (ed.WideNtp ? "wide" : "ok"));
                 sb.AppendLine("sniffer=" + (ed.SnifferMissing ? "missing" : "ok"));
                 sb.AppendLine("saver=" + (ed.SaverOn ? "on" : "off"));
+                sb.AppendLine("strict=" + (ed.StrictOn ? "on" : "off"));
                 sb.AppendLine("subRoutes=" + string.Join(",", ed.SubscriptionRoutes.Select(Mask)));
                 sb.AppendLine("claudeGroup=" + (ed.ClaudeGroup ?? "") + (ed.AiGroups.Count > 0 && ed.AiGroups[0].Missing ? " missing" : ""));
                 sb.AppendLine("aiGroups=" + string.Join(",", ed.AiGroups.Select(a => a.Service.Id + ":" + (a.Group ?? (a.Missing ? (a.NoRules ? "norules" : "missing") : "")))));
@@ -746,7 +750,7 @@ namespace ExitLock
             // subscription's host through the jump alone (wizard-subscription.yaml, for the core to check); none of those
             // rules without a residential (everything goes through the jump then)
             List<JumpNode> wizardNodes = WizardLinks.DefaultPicks(Subscription.Parse(subText, out unknown));
-            string wizardFirst = WizardLinks.WithSubscriptionRoutes(ProfileBuilder.Build(true, wizardNodes, LinkParser.ParseResidential("192.0.2.5:1080:user1:example")), new[] { "sub.example.com" });
+            string wizardFirst = WizardLinks.WithAutoJump(WizardLinks.WithSubscriptionRoutes(ProfileBuilder.Build(true, wizardNodes, LinkParser.ParseResidential("192.0.2.5:1080:user1:example")), new[] { "sub.example.com" }));
             File.WriteAllText(Path.Combine(outDir, "wizard-subscription.yaml"), wizardFirst, new UTF8Encoding(false));
             var wizardEd = new ProfileEditor(null, new UTF8Encoding(false).GetBytes(wizardFirst));
             check(wizardNodes.Count == 4 && wizardEd.Problem == null && wizardEd.Chain && wizardEd.Jumps.Count(j => j.IsProxy && !j.Dead) == 4 &&
@@ -755,6 +759,16 @@ namespace ExitLock
                   "wizard: the first profile from a subscription " + wizardNodes.Count + "/" + (wizardEd.Problem ?? "") + "/" + string.Join(",", wizardEd.SubscriptionRoutes));
             string wizardJumpOnly = ProfileBuilder.Build(true, Subscription.Parse(subText, out unknown).Take(1).ToList(), null);
             check(WizardLinks.WithSubscriptionRoutes(wizardJumpOnly, new[] { "sub.example.com" }) == wizardJumpOnly, "wizard: no subscription rules without a residential");
+            // 跳板自动切换 on from the first profile with two jumps or more: first in the jump group (the core's
+            // default), the jumps in their order, the dead node still last (acceptance check 9); not with one jump
+            WizardAutoJumpCheck(check, wizardEd);
+            check(WizardLinks.WithAutoJump(wizardJumpOnly) == wizardJumpOnly && WizardLinks.WithAutoJump(wizardFirst) == wizardFirst &&
+                  WizardLinks.WithAutoJump("not a profile") == "not a profile", "wizard: no automatic jump switching with one jump, or twice");
+            string wizardJumpOnly2 = WizardLinks.WithAutoJump(ProfileBuilder.Build(true, Subscription.Parse(subText, out unknown).Take(2).ToList(), null));
+            File.WriteAllText(Path.Combine(outDir, "wizard-jump-only-auto.yaml"), wizardJumpOnly2, new UTF8Encoding(false));
+            var jumpOnlyAuto = new ProfileEditor(null, new UTF8Encoding(false).GetBytes(wizardJumpOnly2));
+            check(jumpOnlyAuto.Problem == null && jumpOnlyAuto.AutoJumpGroup != null && jumpOnlyAuto.AutoJumpMembers.Count == 2,
+                  "wizard: automatic jump switching with two jumps and no residential");
 
             // 切换内核: ExitLock's own profile carries over to the new core; another config never does
             BackupContent carried = WizardForm.Carried(new UTF8Encoding(false).GetString(ed.ToBytes()));
@@ -762,6 +776,16 @@ namespace ExitLock
             check(WizardForm.Carried(composed) == null && WizardForm.Carried(File.ReadAllText(Path.Combine(testdata, "subscription.yaml"), Encoding.UTF8)) == null && WizardForm.Carried("") == null, "others not carried");
 
             return fails.Count == 0 ? "PASS core hosts, built-in config, subscriptions" : "FAIL " + string.Join("; ", fails);
+        }
+
+        /// <summary>The setup wizard's first profile: 跳板自动切换 first in the jump group, over the jumps in order, the dead node last.</summary>
+        static void WizardAutoJumpCheck(Action<bool, string> check, ProfileEditor ed)
+        {
+            string auto = ed.AutoJumpGroup;
+            List<string> order = ed.JumpOrder;
+            check(auto != null && ed.Jumps.Count > 0 && ed.Jumps[0].Name == auto && ed.Jumps[ed.Jumps.Count - 1].Dead &&
+                  ed.AutoJumpMembers.SequenceEqual(order) && order.Count == 4,
+                  "wizard: automatic jump switching first in the jump group " + (auto ?? "none") + "/" + string.Join(",", ed.Jumps.Select(j => j.Name)));
         }
 
         static string LogicSelfTest()

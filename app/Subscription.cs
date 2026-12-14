@@ -112,17 +112,18 @@ namespace ExitLock
     /// 订阅更新: the subscriptions jumps came from are remembered (subscriptions.json in the data folder,
     /// with the addresses: they often carry a token, so only there, like the profile with the nodes), and
     /// downloaded again: a jump whose settings changed there (a new password, port or server) gets them,
-    /// one the subscription no longer has is removed. Nodes not picked when importing stay out. The
-    /// changes are pending in 管理节点 like any other and go in with 保存并生效 (checked by the core first).
+    /// one the subscription no longer has is removed. Nodes not picked when importing stay out. In 管理节点
+    /// the changes are pending like any other and go in with 保存并生效; the tray's check every
+    /// <see cref="CheckHours"/> hours applies them on its own the same way (checked by the core first).
     /// </summary>
     static class SubscriptionSync
     {
-        public const int CheckHours = 24;
+        public const int CheckHours = 6;
         internal static string FilePath { get { return Path.Combine(Paths.DataDir, "subscriptions.json"); } }
         static string OffPath { get { return Path.Combine(Paths.DataDir, "subscription-check.off"); } }
         static readonly object Lock = new object();
 
-        /// <summary>The daily check in the tray (Settings).</summary>
+        /// <summary>The tray's check every few hours (Settings).</summary>
         public static bool CheckOn { get { return !File.Exists(OffPath); } }
 
         public static void SetCheckOn(bool on)

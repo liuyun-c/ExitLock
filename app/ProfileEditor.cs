@@ -119,8 +119,9 @@ namespace ExitLock
         public bool SnifferMissing { get; private set; }
         // 跳板自动切换: a fallback group of the jump nodes, itself a member of the jump group.
         // Selected there, the residentials go through the first jump that answers; the exit
-        // (the residential) stays, so the IP sites see does not change. Never with 只用跳板,
-        // where the jump is the exit. null when the profile has none.
+        // (the residential) stays, so the IP sites see does not change. With 只用跳板 the jump
+        // is the exit, so a switch changes that IP (the exit check then expects a new one).
+        // null when the profile has none.
         public string AutoJumpGroup { get; private set; }
         public readonly List<string> AutoJumpMembers = new List<string>();
         public const string AutoJumpUrl = "https://www.gstatic.com/generate_204";
@@ -421,9 +422,11 @@ namespace ExitLock
         /// 跳板自动切换: adds a fallback group of the jump nodes (in the jump group's order) right
         /// after the jump group, and puts it into the jump group before the dead node. Selecting
         /// it there is what turns it on; the jump group stays a select group, so acceptance
-        /// check 9 can still pick the dead node. Returns the group's name.
+        /// check 9 can still pick the dead node. Returns the group's name. <paramref name="first"/>: put it
+        /// first in the jump group instead, so a core that has no selection recorded uses it (the
+        /// setup wizard's new profile: on from the start).
         /// </summary>
-        public string AddAutoJump()
+        public string AddAutoJump(bool first = false)
         {
             RequireJumps();
             if (AutoJumpGroup != null) throw new InvalidOperationException(L.T("已启用跳板自动切换", "Automatic jump switching is there already"));
@@ -454,7 +457,7 @@ namespace ExitLock
                 _lines.InsertRange(at, block);
                 Analyze();
                 YamlItem g = Group(JumpGroup);
-                AddMember(g, name, g.Members.FindIndex(m => Jumps.Any(j => j.Dead && j.Name == m)));
+                AddMember(g, name, first ? 0 : g.Members.FindIndex(m => Jumps.Any(j => j.Dead && j.Name == m)));
                 Analyze();
                 if (Problem != null || JumpProblem != null || AutoJumpGroup != name)
                     throw new InvalidOperationException(L.T("添加跳板自动切换失败：", "Adding automatic jump switching failed: ") + (Problem ?? JumpProblem ?? L.T("跳板组不匹配", "the jump group does not match")));
@@ -840,7 +843,51 @@ namespace ExitLock
             return host;
         }
 
-        public const string UdpNtpRule = "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT";
+        /// <summary>
+        /// The time servers NTP may reach DIRECT (UdpNtpRule): Windows' own and the common public ones.
+        /// Any other UDP to port 123 follows the UDP rules below it (overseas: refused), so a page or
+        /// program cannot point a STUN request at its own server on port 123 to see the real IP.
+        /// </summary>
+        public static readonly string[] NtpServers =
+        {
+            "time.windows.com", "time.nist.gov", "ntp.org", "time.apple.com", "time.google.com",
+            "time.cloudflare.com", "ntp.aliyun.com", "ntp.tencent.com", "ntp.ntsc.ac.cn",
+        };
+        public static readonly string UdpNtpRule = "AND,((NETWORK,UDP),(DST-PORT,123),(OR,(" +
+            string.Join(",", NtpServers.Select(d => "(DOMAIN-SUFFIX," + d + ")")) + "))),DIRECT";
+        /// <summary>The NTP rule of 0.14 and earlier: any server on port 123, DIRECT.</summary>
+        public const string WideNtpRule = "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT";
+
+        static bool IsWideNtp(string rule)
+        {
+            return Regex.IsMatch(rule, @"^AND\s*,\s*\(\(NETWORK\s*,\s*UDP\)\s*,\s*\(DST-PORT\s*,\s*123\)\)\s*,\s*DIRECT\s*$", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>The profile still sends any UDP to port 123 DIRECT (<see cref="WideNtpRule"/>).</summary>
+        public bool WideNtp { get { return Problem == null && _rules.Any(IsWideNtp); } }
+
+        /// <summary>
+        /// The wide NTP rule becomes <see cref="UdpNtpRule"/>: only the named time servers go DIRECT on port 123.
+        /// </summary>
+        public void NarrowNtp()
+        {
+            RequireOk();
+            if (!WideNtp) throw new InvalidOperationException(L.T("时间同步规则已是只放行时间服务器", "The time sync rule allows only time servers already"));
+            Mutate(() =>
+            {
+                for (int i = 0; i < _rules.Count; i++)
+                {
+                    if (!IsWideNtp(_rules[i])) continue;
+                    int line = _ruleLines[i];
+                    _lines[line] = Regex.Match(_lines[line], @"^\s*-\s*").Value + UdpNtpRule;
+                }
+                Analyze();
+                if (Problem != null || WideNtp)
+                    throw new InvalidOperationException(L.T("修改时间同步规则失败：", "Changing the time sync rule failed: ") + (Problem ?? L.T("规则未写入", "the rule did not go in")));
+            });
+            Changes.Add(L.T("堵住时间同步端口：123 端口的 UDP 只直连常用时间服务器，其他一律按海外规则处理，网页无法借此探测真实 IP",
+                            "Close the time sync port: UDP to port 123 goes direct only to the usual time servers; anything else follows the overseas rules, so a page cannot use it to see the real IP"));
+        }
         public const string UdpOverseasRule = "AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT";
         public const string UdpRejectRule = "NETWORK,UDP,REJECT";
 
@@ -855,7 +902,7 @@ namespace ExitLock
         /// UDP; past the last rule it sends the packet DIRECT. So QUIC, WebRTC and game traffic
         /// to overseas sites left with the real IP. After this, UDP that would go overseas is
         /// refused (right before the geolocation-!cn rule, and right before MATCH for the rest);
-        /// NTP stays direct so Windows keeps its clock.
+        /// NTP to the usual time servers stays direct so Windows keeps its clock.
         /// </summary>
         public void AddUdpGuard()
         {
@@ -879,7 +926,7 @@ namespace ExitLock
                 if (Problem != null || UdpGuardMissing)
                     throw new InvalidOperationException(L.T("添加 UDP 规则失败：", "Adding the UDP rules failed: ") + (Problem ?? L.T("规则未写入", "the rules did not go in")));
             });
-            Changes.Add(L.T("添加 UDP 防泄漏规则：拒绝发往海外的 UDP（QUIC、WebRTC 等），防止其绕过住宅或在代理之外泄漏真实 IP；时间同步（NTP）仍为直连", "Add the UDP leak rules: overseas UDP (QUIC, WebRTC and so on) is rejected, so it no longer goes around the residential or leaks the real IP outside the proxy; time sync (NTP) still goes direct"));
+            Changes.Add(L.T("添加 UDP 防泄漏规则：拒绝发往海外的 UDP（QUIC、WebRTC 等），防止其绕过住宅或在代理之外泄漏真实 IP；发往常用时间服务器的时间同步（NTP）仍为直连", "Add the UDP leak rules: overseas UDP (QUIC, WebRTC and so on) is rejected, so it no longer goes around the residential or leaks the real IP outside the proxy; time sync (NTP) to the usual time servers still goes direct"));
         }
 
         /// <summary>The sniffer block of config\guard*.example.yaml, one line each.</summary>

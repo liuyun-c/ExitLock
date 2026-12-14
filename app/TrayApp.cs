@@ -957,18 +957,35 @@ namespace ExitLock
 
         DateTime _subsCheck = DateTime.MinValue;
         bool _subsChecking;
+        // per subscription address: failed downloads in a row, the last one, and whether the user was told
+        readonly Dictionary<string, SubFailure> _subFails = new Dictionary<string, SubFailure>(StringComparer.Ordinal);
+
+        sealed class SubFailure
+        {
+            public int Count;
+            public DateTime Last;
+            public string Error = "";
+            public bool Told;
+        }
+
+        /// <summary>Failed downloads in a row after which the user is told (once, until one works again).</summary>
+        const int SubFailsToTell = 3;
+        /// <summary>A failed download is tried again after this long, not after <see cref="SubscriptionSync.CheckHours"/>.</summary>
+        const int SubRetryMinutes = 60;
 
         /// <summary>
-        /// Once a day per subscription the jumps came from: downloaded through the proxy and compared with
-        /// the profile, nothing written. When a jump changed there (or is gone) a balloon says so, and a
-        /// click opens 管理节点, which makes the changes (pending) for 保存并生效. While protected, and
-        /// also while only the overseas exit is down: a jump whose password the provider changed is
-        /// exactly what takes it down, and what the subscription would tell.
-        /// The download goes through the TUN and the profile's rules like any other request. 管理节点
-        /// writes a rule per subscription host to the jump group (ProfileEditor.SetSubscriptionRoutes),
-        /// so it needs a working jump only, not the residential, and uses no residential traffic. A
-        /// profile saved before those rules gets them as a pending change the next time 管理节点 opens
-        /// (the profile is not written from here); until then the host falls to the overseas rules.
+        /// Every few hours per subscription the jumps came from: downloaded through the proxy and compared
+        /// with the profile. A change (a jump with a new password, port or server, or one the provider
+        /// dropped) goes in on its own, as 保存并生效 would make it: checked by the core first, the old
+        /// profile backed up, and put back when overseas access does not come up with the new one. With
+        /// 管理节点 open (or 一键补齐 running) it is left to the user, as before: a balloon opens 管理节点.
+        /// While protected, and also while only the overseas exit is down: a jump whose password the
+        /// provider changed is exactly what takes it down, and what the subscription would tell.
+        /// The download goes through the TUN and the profile's rules like any other request; the
+        /// subscription hosts go through the jump group alone (ProfileEditor.SetSubscriptionRoutes). When
+        /// it fails and the jump in use does not answer, another jump that does is picked (跳板自动切换
+        /// first) and the download tried once more. A failed one is tried again after an hour; after
+        /// <see cref="SubFailsToTell"/> failures in a row the user is told, once.
         /// </summary>
         void CheckSubscriptions()
         {
@@ -976,12 +993,17 @@ namespace ExitLock
             _subsCheck = DateTime.Now;
             if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5) return;
             if ((_verdict.State != Overall.Protected && _verdict.State != Overall.OverseasDown) || CoreHost.Current.IsClient) return;
-            List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked)).ToList();
+            List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked) && !RetryLater(s.Url)).ToList();
             if (due.Count == 0) return;
+            // 管理节点 open (its own pending changes) or 一键补齐 running: nothing is applied from here
+            bool mayApply = !(_form != null && !_form.IsDisposed && _form.NodesOpen) && !_after.Busy && CoreHost.Current.CanEditProfile;
             _subsChecking = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 int changed = 0;
+                bool applied = false;
+                string applyMsg = null, switchedTo = null;
+                var tell = new List<KeyValuePair<string, string>>();
                 string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                 try
                 {
@@ -989,20 +1011,59 @@ namespace ExitLock
                     string path = ProfileEditor.CurrentProfilePath(out err);
                     ProfileEditor ed = path == null ? null : ProfileEditor.Load(path);
                     if (ed == null || ed.Problem != null || !ed.Chain) return;
+                    var fetched = new List<KeyValuePair<SubscriptionEntry, List<JumpNode>>>();
                     foreach (SubscriptionEntry s in due)
                     {
-                        try
+                        List<JumpNode> nodes = null;
+                        string why = null;
+                        for (int attempt = 0; attempt < 2 && nodes == null; attempt++)
                         {
-                            int unknown;
-                            List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
-                            if (nodes.Count == 0) continue; // an empty answer says nothing; tried again tomorrow
-                            SyncResult r = SubscriptionSync.Sync(ed, s, nodes);
-                            changed += r.Updated + r.Removed;
-                            s.Checked = stamp;
+                            try
+                            {
+                                int unknown;
+                                nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
+                                if (nodes.Count == 0) { why = L.T("订阅返回的内容中没有节点", "the subscription answered with no nodes"); nodes = null; break; }
+                            }
+                            catch (Exception e)
+                            {
+                                why = e.Message;
+                                App.Log("subscription check " + s.Host + ": " + e.Message);
+                                // the jump in use may be what fails: once, another that answers
+                                if (attempt == 0 && switchedTo == null) switchedTo = OtherJump(ed);
+                                if (switchedTo == null) break;
+                            }
                         }
-                        catch (Exception e) { App.Log("subscription check " + s.Host + ": " + e.Message); }
+                        if (nodes == null)
+                        {
+                            KeyValuePair<string, string> t;
+                            if (SubFailed(s, why, out t)) tell.Add(t);
+                            continue;
+                        }
+                        SubWorked(s.Url);
+                        fetched.Add(new KeyValuePair<SubscriptionEntry, List<JumpNode>>(s, nodes));
+                        s.Checked = stamp;
                     }
-                    // only the times: the jump lists change in 管理节点, when the user saves
+                    // what changed, on a copy of each entry (the stored lists change only with the profile)
+                    foreach (var f in fetched)
+                    {
+                        SyncResult r = SubscriptionSync.Sync(ed, Copy(f.Key), f.Value);
+                        changed += r.Updated + r.Removed;
+                    }
+                    if (changed > 0 && mayApply)
+                    {
+                        var after = new List<SubscriptionEntry>();
+                        applied = AfterUpdate.ApplyProfile(null, e =>
+                        {
+                            foreach (var f in fetched)
+                            {
+                                SubscriptionEntry c = Copy(f.Key);
+                                SubscriptionSync.Sync(e, c, f.Value);
+                                after.Add(c);
+                            }
+                        }, after, "subscription", out applyMsg);
+                        App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
+                    }
+                    // the times (the jump lists changed above, with the profile, or wait for 管理节点)
                     List<SubscriptionEntry> all = SubscriptionSync.Read();
                     foreach (SubscriptionEntry s in due.Where(d => d.Checked == stamp))
                     {
@@ -1016,16 +1077,103 @@ namespace ExitLock
                 finally
                 {
                     _subsChecking = false;
-                    if (changed > 0)
+                    int c = changed;
+                    bool ok = applied;
+                    string msg = applyMsg, jump = switchedTo;
+                    Post(() =>
                     {
-                        int c = changed;
-                        Post(() => Balloon(15000, L.T("订阅中的跳板有更新", "Jumps changed in your subscription"),
-                            L.T(c + " 个跳板的设置已变化或已被删除。点击打开「管理节点」查看，确认后点击「保存并生效」。",
-                                c + (c == 1 ? " jump was" : " jumps were") + " changed or removed. Click to open Nodes, look it over and click Save and apply."),
-                            ToolTipIcon.Info, ShowNodes));
-                    }
+                        if (jump != null)
+                            Balloon(10000, L.T("已换用能连通的跳板", "Switched to a jump that works"),
+                                L.T("原来的跳板连不上，订阅也下载不了，已换到「", "The jump in use did not answer and the subscription could not be downloaded, so ExitLock switched to "") + jump +
+                                L.T("」。断网保护一直开启。", "". Protection stayed on throughout."), ToolTipIcon.Info, ShowNodes);
+                        if (ok)
+                            Balloon(10000, L.T("订阅中的跳板已自动更新", "Jumps updated from your subscription"),
+                                L.T(c + " 个跳板的设置已按订阅更新并生效。", c + (c == 1 ? " jump was" : " jumps were") + " updated from the subscription and applied."), ToolTipIcon.Info, ShowNodes);
+                        else if (c > 0)
+                            Balloon(15000, L.T("订阅中的跳板有更新", "Jumps changed in your subscription"),
+                                (msg != null ? L.T("未能自动生效：", "Not applied on its own: ") + FirstLine(msg) + "\n" : "") +
+                                L.T(c + " 个跳板的设置已变化或已被删除。点击打开「管理节点」查看，确认后点击「保存并生效」。",
+                                    c + (c == 1 ? " jump was" : " jumps were") + " changed or removed. Click to open Nodes, look it over and click Save and apply."),
+                                ToolTipIcon.Info, ShowNodes);
+                        foreach (var t in tell)
+                            Balloon(15000, L.T("订阅下载失败", "The subscription could not be downloaded"),
+                                L.T("「", "\"") + t.Key + L.T("」已连续 ", "\" failed ") + SubFailsToTell + L.T(" 次下载失败：", " times in a row: ") + t.Value +
+                                L.T("\n订阅可能已过期或地址已更换，请到机场官网确认。现有跳板照常使用。", "\nThe subscription may have expired or moved; check with your provider. The jumps you have keep working."),
+                                ToolTipIcon.Warning, ShowNodes);
+                    });
                 }
             });
+        }
+
+        static SubscriptionEntry Copy(SubscriptionEntry s)
+        {
+            return new SubscriptionEntry { Url = s.Url, Checked = s.Checked, Nodes = new List<KeyValuePair<string, string>>(s.Nodes) };
+        }
+
+        bool RetryLater(string url)
+        {
+            lock (_subFails)
+            {
+                SubFailure f;
+                return _subFails.TryGetValue(url, out f) && (DateTime.Now - f.Last).TotalMinutes < SubRetryMinutes;
+            }
+        }
+
+        /// <summary>A failed download counted; true (with the host and the reason) when the user is to be told now.</summary>
+        bool SubFailed(SubscriptionEntry s, string why, out KeyValuePair<string, string> tell)
+        {
+            tell = new KeyValuePair<string, string>(s.Host, why ?? "");
+            lock (_subFails)
+            {
+                SubFailure f;
+                if (!_subFails.TryGetValue(s.Url, out f)) _subFails[s.Url] = f = new SubFailure();
+                f.Count++;
+                f.Last = DateTime.Now;
+                f.Error = why ?? "";
+                if (f.Count < SubFailsToTell || f.Told) return false;
+                f.Told = true;
+                return true;
+            }
+        }
+
+        void SubWorked(string url)
+        {
+            lock (_subFails) _subFails.Remove(url);
+        }
+
+        /// <summary>
+        /// The jump in use does not answer: another that does is picked in the jump group (跳板自动切换
+        /// first, then the jumps in their order), as the user would in 管理节点. Not when the dead node is
+        /// picked (acceptance check 9 picks it on purpose), nor when the jump in use answers (it is not why
+        /// the download failed). Returns the one picked, or null. Off the UI thread.
+        /// </summary>
+        string OtherJump(ProfileEditor ed)
+        {
+            try
+            {
+                if (ed == null || ed.JumpGroup == null || ed.JumpProblem != null) return null;
+                List<string> members;
+                string now = Verge.GroupNow(ed.JumpGroup, out members);
+                if (now == null || members == null) return null;
+                if (ed.Jumps.Any(j => j.Dead && j.Name == now)) return null;
+                string why;
+                if (Verge.Delay(now, out why).HasValue) return null;
+                var tries = new List<string>();
+                if (ed.AutoJumpGroup != null && ed.AutoJumpGroup != now) tries.Add(ed.AutoJumpGroup);
+                tries.AddRange(ed.JumpOrder.Where(j => j != now && j != ed.AutoJumpGroup && ed.Jumps.Any(x => x.Name == j && x.IsProxy && !x.Dead)));
+                foreach (string t in tries.Where(members.Contains))
+                {
+                    if (!Verge.Delay(t, out why).HasValue) continue;
+                    // only the jump: with 只用跳板 it is the exit too, so the exit check expects a new IP
+                    Post(ExpectExitChange);
+                    string err = Verge.Select(ed.JumpGroup, t);
+                    if (err != null) { App.Log("subscription check: could not switch the jump: " + err); return null; }
+                    App.Log("subscription check: the jump in use did not answer; switched the jump group to another that does");
+                    return t;
+                }
+            }
+            catch (Exception e) { App.Log("subscription check: other jump: " + e.Message); }
+            return null;
         }
 
         static bool Due(string checkedAt)

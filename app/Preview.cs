@@ -538,7 +538,7 @@ namespace ExitLock
             add("Claude.exe", "statsig.anthropic.com", 443, "DomainSuffix", "anthropic.com", res, 3000, 9000);
             add("WeChat.exe", "weixin.qq.com", 443, "DomainSuffix", "weixin.qq.com", "DIRECT", 22000, 160000);
             add("WeChat.exe", "203.119.205.56", 8080, "GeoIP", "CN", "DIRECT", 1400, 5100);
-            add("", "time.windows.com", 123, "AND", "(NETWORK,UDP),(DST-PORT,123)", "DIRECT", 90, 90);
+            add("", "time.windows.com", 123, "AND", "(NETWORK,UDP),(DST-PORT,123),(OR,((DOMAIN-SUFFIX,time.windows.com),...))", "DIRECT", 90, 90);
             return s;
         }
 

@@ -111,7 +111,7 @@ namespace ExitLock
         /// <summary>
         /// What a profile made by an earlier version lacks, added as pending changes (as 管理节点 does when it
         /// reads the profile): the UDP rules (without them UDP to overseas sites, QUIC and WebRTC, leaves
-        /// DIRECT), the sniffer block, and with AI 闸门 on the groups it switches. Each one on its own; one
+        /// DIRECT), the narrower NTP rule (only time servers on port 123), the sniffer block, and with AI 闸门 on the groups it switches. Each one on its own; one
         /// that fails is logged and left out.
         /// </summary>
         public static void AddPendingFixes(ProfileEditor ed)
@@ -121,6 +121,11 @@ namespace ExitLock
             {
                 try { ed.AddUdpGuard(); }
                 catch (Exception e) { App.Log("udp guard: " + e.Message); }
+            }
+            if (ed.Problem == null && ed.WideNtp)
+            {
+                try { ed.NarrowNtp(); }
+                catch (Exception e) { App.Log("ntp rule: " + e.Message); }
             }
             if (ed.Problem == null && ed.SnifferMissing)
             {
@@ -149,6 +154,17 @@ namespace ExitLock
             try { ed.SetSubscriptionRoutes(SubscriptionSync.Hosts(SubscriptionSync.Read(), null, ed)); }
             catch (Exception e) { App.Log("subscription routes: " + e.Message); }
             return ed;
+        }
+
+        /// <summary>The profile at <paramref name="path"/> as it is; null when it cannot be read or 管理节点 could not edit it.</summary>
+        static ProfileEditor Plain(string path)
+        {
+            try
+            {
+                ProfileEditor ed = ProfileEditor.Load(path);
+                return ed.Problem == null ? ed : null;
+            }
+            catch (Exception e) { App.Log("profile: " + e.Message); return null; }
         }
 
         static readonly object Gate = new object();
@@ -217,6 +233,17 @@ namespace ExitLock
         /// </summary>
         public static bool ApplyProfile(Action<string> progress, out string message)
         {
+            return ApplyProfile(progress, null, null, "after update", out message);
+        }
+
+        /// <summary>
+        /// As <see cref="ApplyProfile(Action{string}, out string)"/>, with the changes <paramref name="edit"/> makes
+        /// (on the profile as read, without 一键补齐's own) in place of 一键补齐's: 订阅更新 applying a refreshed
+        /// subscription on its own. <paramref name="subs"/>: the subscriptions as they are after those changes,
+        /// kept for 订阅更新 once the profile is written (as 管理节点 keeps them). <paramref name="tag"/>: for the log.
+        /// </summary>
+        internal static bool ApplyProfile(Action<string> progress, Action<ProfileEditor> edit, List<SubscriptionEntry> subs, string tag, out string message)
+        {
             if (progress == null) progress = _ => { };
             CoreHost h = CoreHost.Current;
             string err = null;
@@ -226,13 +253,18 @@ namespace ExitLock
                 message = L.T("未应用新配置：", "The new profile was not applied: ") + (err ?? L.T("节点请在 ", "change the nodes in ") + h.Name + L.T(" 中修改。", " itself."));
                 return false;
             }
-            ProfileEditor ed = WithPending(path);
+            ProfileEditor ed = edit == null ? WithPending(path) : Plain(path);
+            if (ed != null && edit != null)
+            {
+                try { edit(ed); }
+                catch (Exception e) { App.Log(tag + ": " + e.Message); ed = null; }
+            }
             if (ed == null)
             {
                 message = L.T("无法读取配置文件，新配置未应用。请打开「管理节点」查看。", "The profile could not be read, so the new profile was not applied. Open Nodes to see why.");
                 return false;
             }
-            bool mtu = h.IsBuiltin && BuiltinMtuMissing();
+            bool mtu = edit == null && h.IsBuiltin && BuiltinMtuMissing();
             var items = new List<string>(ed.Changes);
             if (mtu) items.Add(L.T("内置内核的虚拟网卡 MTU 设为 1500", "the built-in core's virtual adapter MTU set to 1500"));
             if (items.Count == 0)
@@ -243,7 +275,7 @@ namespace ExitLock
             byte[] next = ed.ToBytes(), prev = ed.OriginalBytes;
             string prevConfig = null;
             try { if (h.IsBuiltin && File.Exists(CoreHost.BuiltinConfigPath)) prevConfig = File.ReadAllText(CoreHost.BuiltinConfigPath, Encoding.UTF8); }
-            catch (Exception e) { App.Log("after update: built-in config not read: " + e.Message); }
+            catch (Exception e) { App.Log(tag + ": built-in config not read: " + e.Message); }
             string backup = null;
             if (ed.Dirty)
             {
@@ -256,7 +288,7 @@ namespace ExitLock
                     File.WriteAllBytes(pending, next);
                     bad = CoreCheck.Validate(pending);
                 }
-                catch (Exception e) { App.Log("after update: no core check: " + e.Message); }
+                catch (Exception e) { App.Log(tag + ": no core check: " + e.Message); }
                 finally { try { File.Delete(pending); } catch { } }
                 if (bad != null)
                 {
@@ -277,13 +309,14 @@ namespace ExitLock
                 }
                 try
                 {
-                    List<SubscriptionEntry> subs = SubscriptionSync.Read();
-                    SubscriptionSync.Prune(subs, ed);
-                    SubscriptionSync.Write(subs);
+                    List<SubscriptionEntry> kept = SubscriptionSync.Read();
+                    if (subs != null) SubscriptionSync.Merge(kept, subs);
+                    SubscriptionSync.Prune(kept, ed);
+                    SubscriptionSync.Write(kept);
                 }
                 catch (Exception e) { App.Log("subscriptions: " + e.Message); }
             }
-            App.Log("after update: profile " + (ed.Dirty ? "written (" + ed.Changes.Count + " changes)" : "unchanged") +
+            App.Log(tag + ": profile " + (ed.Dirty ? "written (" + ed.Changes.Count + " changes)" : "unchanged") +
                     (mtu ? ", the built-in core's config composed again for the TUN mtu" : "") + "; loading it into " + h.Name);
 
             // 3. Loaded into the core, then overseas access checked.
@@ -299,7 +332,7 @@ namespace ExitLock
             NodesForm.Outcome o = NodesForm.WaitLive(t0, ed.Needles(), null);
             if (o.Loaded && o.Egress)
             {
-                App.Log("after update: profile applied");
+                App.Log(tag + ": profile applied");
                 message = L.T("已生效：", "Applied: ") + string.Join(L.T("；", "; "), items);
                 return true;
             }
@@ -308,7 +341,7 @@ namespace ExitLock
             string what = !o.Loaded
                 ? h.DisplayStart + L.T("未能加载新配置。", " did not load the new profile.")
                 : L.T("新配置已加载，但无法访问外网（", "The new profile loaded, but overseas access stayed down (") + o.Detail + L.T("）。", ").");
-            App.Log("after update: profile not live (loaded=" + o.Loaded + " egress=" + o.Egress + "), going back");
+            App.Log(tag + ": profile not live (loaded=" + o.Loaded + " egress=" + o.Egress + "), going back");
             progress(L.T("正在恢复修改前的配置…", "Putting back the previous profile…"));
             try
             {

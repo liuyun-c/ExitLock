@@ -193,9 +193,16 @@ if (Test-Path $chainYaml) {
 # A profile made before the templates had UDP rules: the generated chain profile without them.
 $noUdpYaml = Join-Path $work 'chain-no-udp-rules.yaml'
 if (Test-Path $chainYaml) {
-    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - (AND,\(\(NETWORK,UDP\),\((DST-PORT,123|GEOSITE,geolocation-!cn)\)\),(DIRECT|REJECT)|NETWORK,UDP,REJECT)\r?\n', ''
+    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - (AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT|AND,\(\(NETWORK,UDP\),\(GEOSITE,geolocation-!cn\)\),REJECT|NETWORK,UDP,REJECT)\r?\n', ''
     if ($t -match 'NETWORK,UDP') { throw 'could not build the no-UDP-rules fixture' }
     [IO.File]::WriteAllText($noUdpYaml, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# A profile from 0.14 and earlier: any UDP to port 123 went DIRECT.
+$wideNtpYaml = Join-Path $work 'chain-wide-ntp.yaml'
+if (Test-Path $chainYaml) {
+    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT\r?$', '  - AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'
+    if ($t -notmatch '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,123\)\),DIRECT') { throw 'could not build the wide-NTP fixture' }
+    [IO.File]::WriteAllText($wideNtpYaml, $t, (New-Object Text.UTF8Encoding($false)))
 }
 # A profile made before the templates had a sniffer block: the generated chain profile without it.
 $noSnifferYaml = Join-Path $work 'chain-no-sniffer.yaml'
@@ -321,6 +328,17 @@ $edits = [ordered]@{
     'edit-cn-udp-missing' = @($cnYaml, @('check'), @('udpGuard=missing$', 'changes=0$'))
     'edit-cn-udp-guard' = @($cnYaml, @('udp-guard=1'), @('udpGuard=ok$', 'changes=1$'))
     'edit-udp-guard-then-to-direct' = @($noUdpYaml, @('udp-guard=1', 'to-direct=1'), @('mode=direct', 'udpGuard=ok$', 'changes=2$'))
+    # NTP: only the usual time servers on port 123 (templates); a 0.14 profile gets it from the node manager.
+    'edit-template-ntp-narrow' = @($chainYaml, @('check'), @('ntp=ok$'))
+    'edit-direct-template-ntp-narrow' = @($directYaml, @('check'), @('ntp=ok$'))
+    'edit-wide-ntp-found' = @($wideNtpYaml, @('check'), @('ntp=wide$', 'changes=0$'))
+    # Strict mode: nothing direct past the overseas rule; with saving its rules stay first.
+    'edit-strict-on' = @($chainYaml, @('strict=1'), @('strict=on$', 'changes=1$', 'udpGuard=ok$'))
+    'edit-direct-strict-on' = @($directYaml, @('strict=1'), @('strict=on$', 'changes=1$'))
+    'edit-cn-strict-on' = @($cnYaml, @('strict=1'), @('strict=on$', 'changes=1$'))
+    'edit-strict-saver' = @($chainYaml, @('strict=1', 'saver=1'), @('strict=on$', 'saver=on$', 'changes=2$'))
+    'edit-strict-to-direct' = @($chainYaml, @('strict=1', 'to-direct=1'), @('mode=direct', 'strict=on$'))
+    'edit-template-strict-off' = @($chainYaml, @('check'), @('strict=off$'))
     # Sniffing: the templates have it; older profiles get it from the node manager.
     'edit-template-has-sniffer' = @($chainYaml, @('check'), @('sniffer=ok$'))
     'edit-direct-template-has-sniffer' = @($directYaml, @('check'), @('sniffer=ok$'))
@@ -452,6 +470,21 @@ $r = Invoke-Edit 'edit-udp-guard-matches-template' $noUdpYaml @('udp-guard=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
     Write-Host 'FAIL edit-udp-guard-matches-template : the added UDP rules differ from the template''s'; $fail++
 } else { Write-Host 'PASS edit-udp-guard-matches-template (byte-identical to the generated profile)' }
+# Strict mode on and off again: no change at all; on: right after the overseas rule, the overseas exit last.
+$r = Invoke-Edit 'edit-strict-on-off' $chainYaml @('strict=1', 'strict=0')
+if ($r.Code -ne 0 -or (Get-Content ($r.Out + '.summary.txt') -Raw -Encoding UTF8) -notmatch '(?m)^changes=0\r?$' -or
+    [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
+    Write-Host 'FAIL edit-strict-on-off : turning strict mode on and off left a change'; $fail++
+} else { Write-Host 'PASS edit-strict-on-off (byte-identical to the generated profile)' }
+$r = Invoke-Edit 'edit-strict-order' $chainYaml @('strict=1')
+if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - GEOSITE,geolocation-!cn,Overseas\r?\n  # ExitLock strict[^\r\n]*\r?\n  - DOMAIN,myip\.ipip\.net,DIRECT\r?\n  - AND,\(\(NETWORK,UDP\),\(PROCESS-NAME,ExitLock\.exe\),\(OR,[^\r\n]*\)\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - NETWORK,TCP,Overseas\r?\n  - RULE-SET,loyalsoldier-direct,DIRECT') {
+    Write-Host 'FAIL edit-strict-order : the strict rules are not right after the overseas rule'; $fail++
+} else { Write-Host 'PASS edit-strict-order' }
+# Narrowing the NTP rule of a 0.14 profile gives exactly what the template generates.
+$r = Invoke-Edit 'edit-narrow-ntp-matches-template' $wideNtpYaml @('narrow-ntp=1')
+if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
+    Write-Host 'FAIL edit-narrow-ntp-matches-template : the narrowed NTP rule differs from the template''s'; $fail++
+} else { Write-Host 'PASS edit-narrow-ntp-matches-template (byte-identical to the generated profile)' }
 # Adding the sniffer block to a profile without it gives exactly what the template generates.
 $r = Invoke-Edit 'edit-sniffer-matches-template' $noSnifferYaml @('sniffer=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
@@ -487,7 +520,7 @@ foreach ($k in 'edit-subs-none', 'edit-subs-to-direct') {
 }
 # A profile without a geolocation-!cn rule: NTP, then the UDP REJECT, right above MATCH.
 $r = Invoke-Edit 'edit-cn-udp-guard-order' $cnYaml @('udp-guard=1')
-if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,123\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - MATCH,') {
+if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - MATCH,') {
     Write-Host 'FAIL edit-cn-udp-guard-order : NTP and the UDP REJECT are not right above MATCH'; $fail++
 } else { Write-Host 'PASS edit-cn-udp-guard-order' }
 foreach ($k in $editMustFail.Keys) {
