@@ -130,10 +130,11 @@ namespace ExitLock
         /// a second core", and the 「需要更新系统服务」 dialog) until that process is gone, which
         /// took a reboot. So after the start this watches Clash Verge's log; on that error it
         /// ends the old core (it runs as SYSTEM: Windows asks for admin rights once) and starts
-        /// Clash Verge again. <paramref name="progress"/> gets a line to show meanwhile.
+        /// Clash Verge again. <paramref name="progress"/> gets a line to show meanwhile. <paramref name="mayPrompt"/>
+        /// false (a run nobody started, 订阅更新's own): no UAC prompt; a core it cannot end as this user is an error.
         /// </para>
         /// </summary>
-        public static string Restart(Action whileStopped = null, Action<string> progress = null)
+        public static string Restart(Action whileStopped = null, Action<string> progress = null, bool mayPrompt = true)
         {
             string exe = Paths.FindClashVergeExe();
             if (exe == null) return L.T("未找到 Clash Verge", "Clash Verge not found");
@@ -147,8 +148,8 @@ namespace ExitLock
             if (stuck > 0)
             {
                 App.Log("verge: old core pid " + stuck + " still running, Clash Verge cannot start a new one; ending it");
-                if (progress != null) progress(L.T("旧的 Clash 内核无响应，新内核无法启动。正在结束旧内核（Windows 将弹出管理员授权，请选择「是」）…", "The old Clash core is stuck and the new one cannot start. Ending the old core (Windows asks for administrator approval: click Yes)…"));
-                err = EndCore(stuck);
+                if (progress != null && mayPrompt) progress(L.T("旧的 Clash 内核无响应，新内核无法启动。正在结束旧内核（Windows 将弹出管理员授权，请选择「是」）…", "The old Clash core is stuck and the new one cannot start. Ending the old core (Windows asks for administrator approval: click Yes)…"));
+                err = EndCore(stuck, mayPrompt);
                 if (err != null) return err;
             }
             else App.Log("verge: the core did not start, and what blocked it is gone; starting Clash Verge again");
@@ -268,9 +269,10 @@ namespace ExitLock
 
         /// <summary>
         /// Ends a stuck core. The service's core runs as SYSTEM, so this asks Windows for admin
-        /// rights (one UAC prompt, for taskkill). Returns an error message, or null once it is gone.
+        /// rights (one UAC prompt, for taskkill), unless <paramref name="mayPrompt"/> is false. Returns an error
+        /// message, or null once it is gone.
         /// </summary>
-        static string EndCore(int pid)
+        static string EndCore(int pid, bool mayPrompt)
         {
             try
             {
@@ -283,6 +285,11 @@ namespace ExitLock
             catch (ArgumentException) { return null; }         // gone already
             catch (InvalidOperationException) { return null; } // exited meanwhile
             catch (Win32Exception) { }                          // access denied: the service's core
+            if (!mayPrompt)
+            {
+                App.Log("verge: ending core " + pid + " needs admin rights; not asked for in a background run");
+                return StuckText(pid, L.T("需要管理员权限才能结束该进程（后台自动更新不弹出授权）", "ending it needs administrator rights, which a background update does not ask for"));
+            }
             try
             {
                 var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/F /PID " + pid)
@@ -435,6 +442,7 @@ namespace ExitLock
                     Match m = Regex.Match(resp, @"^HTTP/\d\.\d (\d{3})");
                     if (m.Success) status = int.Parse(m.Groups[1].Value);
                     if (status == 401 || status == 403) ForgetEndpoint(); // another secret now
+                    CallWorked();
                     int body = resp.IndexOf("\r\n\r\n", StringComparison.Ordinal);
                     return body < 0 ? null : resp.Substring(body + 4);
                 }
@@ -442,9 +450,24 @@ namespace ExitLock
             catch (Exception e)
             {
                 ForgetEndpoint();
-                App.Log("core api " + method + " " + Regex.Replace(path, @"\?.*$", "") + ": " + e.GetType().Name);
+                CallFailed(method + " " + Regex.Replace(path, @"\?.*$", "") + ": " + e.GetType().Name);
                 return null;
             }
+        }
+
+        // Calls that failed in a row. Logged when the API stops answering and when it answers again, not
+        // for each call (the traffic meter, the checks and the main window call it every few seconds).
+        static int _callFails;
+
+        static void CallFailed(string what)
+        {
+            if (Interlocked.Increment(ref _callFails) == 1) App.Log("core api " + what + " (more failures are not logged until it answers again)");
+        }
+
+        static void CallWorked()
+        {
+            int n = Interlocked.Exchange(ref _callFails, 0);
+            if (n > 0) App.Log("core api answers again (after " + n + " failed call" + (n == 1 ? "" : "s") + ")");
         }
 
         /// <summary>A stream to the core's API: its named pipe, or TCP to 127.0.0.1.</summary>
@@ -700,7 +723,11 @@ namespace ExitLock
                 File.Copy(backup, path, true);
                 throw new InvalidOperationException(L.T("profiles.yaml 修改后校验不一致，已恢复原样", "profiles.yaml did not read back as written, so it was put back as it was"));
             }
-            if (!test) App.Log("profiles.yaml: dropped a group's recorded selection (backup " + Path.GetFileName(backup) + ")");
+            if (!test)
+            {
+                App.Log("profiles.yaml: dropped a group's recorded selection (backup " + Path.GetFileName(backup) + ")");
+                OldFiles.PruneBackups(Path.Combine(Paths.DataDir, "profiles.yaml"));
+            }
             return true;
         }
 

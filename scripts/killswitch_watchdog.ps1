@@ -111,6 +111,12 @@ function Stop-IfPaused {
     Log ('pause over' + $(if ($until) { ' (it was until ' + $until.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') + ')' } else { ' (pause-until.txt unreadable)' }))
     $script:pauseOver = $true
 }
+# A pause under way (Stop-IfPaused ends the run then), for what still runs while paused.
+function Test-PauseActive {
+    $until = Read-UtcFile $pauseFile
+    $now = [datetime]::UtcNow
+    return [bool]($until -and $until -gt $now -and $until -le $now.AddHours(24))
+}
 # Clash Verge's service runs the core that holds the TUN. Stopped (it failed at boot, or crashed),
 # nothing gets online even with Clash Verge open, so it is started again once it has been stopped
 # for 90 s. Not when it is disabled, or manual with Clash Verge closed (Clash Verge starts it then),
@@ -133,6 +139,16 @@ function Get-CoreTaskStep([string]$Status, [bool]$Installing) {
     if ($Status -ne 'Stopped') { return 'clear' }
     if ($Installing) { return 'setup' }
     return 'start'
+}
+# ExitLock's own core that keeps ending (a config or a core it cannot run): started again at once the
+# first 3 times in a row, then every 5 minutes, not every minute for ever. $Count: starts in this series
+# so far, $Last: the last one (UTC). A series ends once the core has kept running 5 minutes after its
+# last start (Repair-CoreTask). Returns start or wait.
+function Get-CoreCrashStep([int]$Count, $Last, [datetime]$Now) {
+    if ($Count -lt 3) { return 'start' }
+    if (-not $Last -or $Last -gt $Now) { return 'start' }
+    if (($Now - $Last).TotalMinutes -ge 5) { return 'start' }
+    return 'wait'
 }
 # core_install.ps1 or deploy.ps1 running (see Get-CoreTaskStep).
 function Test-CoreInstalling {
@@ -257,6 +273,78 @@ function Restart-BuiltinCore([string]$TunName) {
         $up = [bool](Get-NetAdapter -Name $TunName -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
     }
     return $up
+}
+# Step 2 for ExitLock's own core: started again when it ended (Get-CoreTaskStep), at once the first times
+# and then every 5 minutes (Get-CoreCrashStep). core-crash.txt: the series (count, last: its last start
+# UTC, said: what the core says is logged once per series, error: that, waiting: the wait is logged).
+# From the 3rd start in a row core-crashing.txt tells the app (the time UTC, then what the core said),
+# rewritten at each start; both go once the core has kept running 5 minutes. Also while paused (the
+# pause is for the filters; the core is what ran when it began). Returns Running or Stopped.
+function Repair-CoreTask {
+    $label = $coreHost.name + ' core'
+    $crashFile = Join-Path $guard 'core-crash.txt'
+    $flagFile = Join-Path $guard 'core-crashing.txt'
+    $status = if (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue) { 'Running' } else { 'Stopped' }
+    $now = [datetime]::UtcNow
+    $st = Read-KeyFile $crashFile
+    $count = 0
+    [void][int]::TryParse([string]$st['count'], [ref]$count)
+    $last = ConvertTo-Utc $st['last']
+    if ($status -eq 'Running') {
+        if ((Test-Path -LiteralPath $crashFile) -and (-not $last -or $last -gt $now -or ($now - $last).TotalMinutes -ge 5)) {
+            Remove-Item -LiteralPath $crashFile, $flagFile -Force -ErrorAction SilentlyContinue
+            if ($count -ge 3) { Log ($label + ' keeps running again (it had ended ' + $count + ' times in a row)') }
+        }
+        return 'Running'
+    }
+    $step = Get-CoreTaskStep $status ($status -eq 'Stopped' -and (Test-CoreInstalling))
+    if ($step -eq 'setup') {
+        Log ($label + ' is stopped; left alone while it is installed, updated or restarted')
+        return $status
+    }
+    if ($step -ne 'start') { return $status }
+    if ((Get-CoreCrashStep $count $last $now) -eq 'wait') {
+        if ($st['waiting'] -ne [string]$count) {
+            $st['waiting'] = [string]$count
+            Write-KeyFile $crashFile $st
+            Log ($label + ' ended ' + $count + ' times in a row; from now on started again every 5 minutes (next at ' +
+                $last.AddMinutes(5).ToLocalTime().ToString('HH:mm') + '), see core-crashing.txt')
+        }
+        return $status
+    }
+    $mutex = Enter-CoreStart
+    if (-not $mutex) { return $status }
+    try {
+        $count++
+        $st['count'] = [string]$count
+        $st['last'] = $now.ToString('o')
+        Write-KeyFile $crashFile $st
+        if ($count -ge 3 -and $st['said'] -ne '1' -and $coreHost.kind -eq 'builtin' -and (Get-Command Get-BuiltinCoreSays -ErrorAction SilentlyContinue)) {
+            # Once per series: what the core says when run here (its task keeps no output).
+            $r = Get-BuiltinCoreSays 8
+            $lines = @($r.Lines)
+            Log ($label + ' ended ' + ($count - 1) + ' times in a row; run here, it ' + $(if ($r.Up) { 'brought its TUN up' } elseif ($r.Exited) { 'quit by itself' } else { 'kept running without its TUN' }))
+            if ($lines.Count -eq 0) { Log '  core: no error in its output' }
+            foreach ($l in $lines) { Log ('  core: ' + $l) }
+            $said = [string]($lines -join ' / ')
+            if (-not $said) { $said = $(if ($r.Exited) { 'it quit by itself, with no error in its output' } else { 'no error in its output' }) }
+            if ($said.Length -gt 400) { $said = $said.Substring(0, 400) }
+            $st['said'] = '1'
+            $st['error'] = $said
+            Write-KeyFile $crashFile $st
+        }
+        Start-ScheduledTask -TaskName $coreHost.task -ErrorAction Stop | Out-Null
+        Log ($label + ' was not running; started it' + $(if ($count -gt 1) { ' (' + $count + ' times in a row)' } else { '' }))
+        if ($count -ge 3) {
+            try { [IO.File]::WriteAllText($flagFile, $now.ToString('o') + "`r`n" + [string]$st['error'], (New-Object Text.UTF8Encoding($false))) } catch { }
+        }
+    } catch {
+        Log ($label + ' is stopped; could not start it: ' + $_.Exception.Message)
+    } finally {
+        $mutex.ReleaseMutex()
+        $mutex.Dispose()
+    }
+    return $status
 }
 # 退出 Clash Verge 后放行直连 (on unless strict-verge.txt is in the guard dir). Clash Verge quit on
 # purpose leaves neither its window nor its core running (it has the service stop the core), and
@@ -397,6 +485,8 @@ try {
     $runMutex = New-SharedMutex 'Global\ExitLockWatchdog'
     if ($runMutex) { try { [void]$runMutex.WaitOne(120000) } catch [System.Threading.AbandonedMutexException] { } }
     Stop-IfOff
+    # 暂停保护 is for the filters: ExitLock's own core that ended meanwhile is still started again (step 2).
+    if ($coreHost -and $coreHost.task -and (Test-PauseActive)) { [void](Repair-CoreTask) }
     Stop-IfPaused
     # wfp.cs from its DLL, compiled once (corehost.ps1 Import-WfpGuard); an older corehost.ps1
     # next to this script has no such helper: compiled as before.
@@ -532,26 +622,8 @@ try {
     # 2. Clash Verge's service (see Get-ServiceStep), or ExitLock's own core (Get-CoreTaskStep).
     $svcSince = Join-Path $guard 'service-stopped.txt'
     if ($coreHost -and $coreHost.task) {
-        $svcLabel = $coreHost.name + ' core'
-        $status = if (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue) { 'Running' } else { 'Stopped' }
         if (Test-Path -LiteralPath $svcSince) { Remove-Item -LiteralPath $svcSince -Force -ErrorAction SilentlyContinue }
-        $step = Get-CoreTaskStep $status ($status -eq 'Stopped' -and (Test-CoreInstalling))
-        if ($step -eq 'setup') {
-            Log ($svcLabel + ' is stopped; left alone while it is installed, updated or restarted')
-        } elseif ($step -eq 'start') {
-            $mutex = Enter-CoreStart
-            if ($mutex) {
-                try {
-                    Start-ScheduledTask -TaskName $coreHost.task -ErrorAction Stop
-                    Log ($svcLabel + ' was not running; started it')
-                } catch {
-                    Log ($svcLabel + ' is stopped; could not start it: ' + $_.Exception.Message)
-                } finally {
-                    $mutex.ReleaseMutex()
-                    $mutex.Dispose()
-                }
-            }
-        }
+        $status = [string](Repair-CoreTask | Select-Object -Last 1)
     } else {
         $svcName = 'clash_verge_service'
         $svcLabel = 'Clash Verge service'

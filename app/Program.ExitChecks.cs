@@ -66,6 +66,10 @@ namespace ExitLock
             // the traffic meter reads every 2 s with the window shown, 5 s hidden, never without a residential
             check(TrafficMeter.IntervalFor(true, true) == TrafficMeter.FastMs && TrafficMeter.IntervalFor(true, false) == TrafficMeter.SlowMs &&
                   TrafficMeter.IntervalFor(false, true) == 0 && TrafficMeter.IntervalFor(false, false) == 0, "traffic meter interval");
+            // and less often while the core does not answer, as before once it does
+            check(TrafficMeter.Backoff(TrafficMeter.SlowMs, 0) == TrafficMeter.SlowMs && TrafficMeter.Backoff(TrafficMeter.FastMs, 1) == TrafficMeter.BackoffMs &&
+                  TrafficMeter.Backoff(TrafficMeter.SlowMs, 2) == TrafficMeter.BackoffMs && TrafficMeter.Backoff(TrafficMeter.SlowMs, 3) == TrafficMeter.MaxBackoffMs &&
+                  TrafficMeter.Backoff(0, 5) == 0, "traffic meter backoff");
 
             // IPPure without isResidential says nothing about it (not "datacenter")
             var qx = new ExitState { Overseas = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" } };

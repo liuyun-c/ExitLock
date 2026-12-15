@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace ExitLock
@@ -97,6 +98,17 @@ namespace ExitLock
             int tunAt = older.IndexOf("\ntun:", StringComparison.Ordinal);
             check(tunAt > 0 && CoreHost.TunMtuMissing(older.Substring(0, tunAt + 1) + "tun:\n  enable: true\n"), "tun mtu: a tun section at the end");
             check(!CoreHost.TunMtuMissing(profile) && !CoreHost.TunMtuMissing(null) && !CoreHost.TunMtuMissing(""), "tun mtu: not composed by ExitLock");
+
+            // old backups and run logs: the newest of each kind (per profile, per action) kept, never the current
+            // one, never a file without a stamp
+            var files = new System.Collections.Generic.List<string> { "a.yaml", "a.yaml.bak-x", "b.yaml.bak-20260101-000000" };
+            for (int i = 0; i < 25; i++) files.Add("a.yaml.bak-202601" + (i + 1).ToString("00") + "-120000");
+            for (int i = 0; i < 3; i++) files.Add("run-on-2026010" + (i + 1) + "-080000.log");
+            System.Collections.Generic.List<string> drop = OldFiles.Excess(files, 20, "a.yaml.bak-20260101-120000");
+            check(drop.Count == 4 && drop.All(f => f.StartsWith("a.yaml.bak-2026010", StringComparison.Ordinal)) && !drop.Contains("a.yaml.bak-20260101-120000") &&
+                  !drop.Contains("a.yaml.bak-20260106-120000"), "old files: " + string.Join(",", drop));
+            check(OldFiles.Excess(files, 2, null).Count(f => f.StartsWith("run-on-", StringComparison.Ordinal)) == 1 &&
+                  OldFiles.Excess(files, 2, null).Contains("run-on-20260101-080000.log"), "old files: run logs per action");
         }
     }
 }

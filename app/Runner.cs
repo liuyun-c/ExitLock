@@ -720,6 +720,7 @@ namespace ExitLock
             bool isCommand = !string.IsNullOrEmpty(a.Command);
             logPath = Path.Combine(Paths.RunsDir, "run-" + a.Key + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             File.WriteAllText(logPath, "", new UTF8Encoding(false));
+            OldFiles.PruneRuns(logPath);
 
             // The script itself runs in its own "powershell -File" process, exactly as the
             // README tells people to run it by hand: a try/catch around "& script" here

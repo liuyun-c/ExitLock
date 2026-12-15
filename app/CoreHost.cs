@@ -506,12 +506,14 @@ namespace ExitLock
         /// <summary>
         /// After 管理节点 wrote the profile: Clash Verge restarts to load it (<paramref name="whileStopped"/>
         /// runs while it is down), the built-in core reloads its config. Another client's profile is
-        /// not ExitLock's to change. Returns an error, or null.
+        /// not ExitLock's to change. <paramref name="mayPrompt"/>: false where nobody started it (Clash Verge's
+        /// stuck core is then not ended with administrator rights, see <see cref="ExitLock.Verge.Restart"/>).
+        /// Returns an error, or null.
         /// </summary>
-        public static string ApplyProfile(string profilePath, Action whileStopped, Action<string> progress)
+        public static string ApplyProfile(string profilePath, Action whileStopped, Action<string> progress, bool mayPrompt = true)
         {
             CoreHost h = Current;
-            if (h.IsVerge) return ExitLock.Verge.Restart(whileStopped, progress);
+            if (h.IsVerge) return ExitLock.Verge.Restart(whileStopped, progress, mayPrompt);
             if (h.IsBuiltin) return ApplyBuiltin(profilePath, progress);
             return L.T("节点请在 ", "Change the nodes in ") + h.Name + L.T(" 中修改。", " itself.");
         }
@@ -548,11 +550,8 @@ namespace ExitLock
                 lock (ConfigGate)
                 {
                     if (!string.Equals(Path.GetFullPath(profilePath), Path.GetFullPath(BuiltinProfilePath), StringComparison.OrdinalIgnoreCase))
-                        File.Copy(profilePath, BuiltinProfilePath, true);
-                    string tmp = BuiltinConfigPath + ".new";
-                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
-                    if (File.Exists(BuiltinConfigPath)) File.Replace(tmp, BuiltinConfigPath, null);
-                    else File.Move(tmp, BuiltinConfigPath);
+                        AtomicFile.Copy(profilePath, BuiltinProfilePath);
+                    AtomicFile.WriteAllText(BuiltinConfigPath, text, new UTF8Encoding(false));
                 }
             }
             catch (Exception e) { return L.T("无法写入内置内核的配置：", "Could not write the built-in core's config: ") + e.Message; }

@@ -66,14 +66,16 @@ namespace ExitLock
             };
             using (Process p = Process.Start(psi))
             {
+                // Both read in the background: a core that hangs without ending must not hold this up past the minute.
                 var err = p.StandardError.ReadToEndAsync();
-                string output = p.StandardOutput.ReadToEnd();
+                var outp = p.StandardOutput.ReadToEndAsync();
                 if (!p.WaitForExit(60000))
                 {
                     try { p.Kill(); } catch { }
                     throw new System.TimeoutException(L.T("内核校验超时", "The core check timed out"));
                 }
-                output += err.Result;
+                // (ended: the pipes close with it; a few seconds for the last of the output)
+                string output = (outp.Wait(5000) ? outp.Result : "") + (err.Wait(5000) ? err.Result : "");
                 if (output.Contains("test is successful")) return null;
                 Match m = Regex.Matches(output, "level=(?:error|fatal) msg=\"([^\"]*)\"").Cast<Match>().LastOrDefault();
                 string msg = m != null ? m.Groups[1].Value : output.Trim().Split('\n').LastOrDefault() ?? L.T("未知错误", "Unknown error");

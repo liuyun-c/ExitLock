@@ -230,10 +230,22 @@ namespace ExitLock
             _tray.ShowBalloonTip(ms, title, text, icon);
         }
 
+        Timer _netCheck; // the check after a network change: started again by each event (one burst, one check)
+
         void OnNetworkChanged(object sender, EventArgs e)
         {
-            // TUN up/down shows up here; re-check soon, including exits.
-            Post(() => { _pace.Reset(); CheckSoon(3000, false); });
+            // TUN up/down shows up here, often as a burst of events; re-check 3 s after the last, including exits.
+            Post(() =>
+            {
+                _pace.Reset();
+                if (_netCheck == null)
+                {
+                    _netCheck = new Timer { Interval = 3000 };
+                    _netCheck.Tick += (s, a) => { _netCheck.Stop(); _lastExitCheck = DateTime.MinValue; Tick(false); };
+                }
+                _netCheck.Stop();
+                _netCheck.Start();
+            });
         }
 
         void OnSessionEnding(object sender, SessionEndingEventArgs e)
@@ -246,7 +258,36 @@ namespace ExitLock
             if (e.Mode == PowerModes.Suspend) History.Mark("sleep");
             // Back from sleep: the TUN and the core may still be coming up, and the last
             // results are from before the sleep. Check everything, the slow checks too.
-            if (e.Mode == PowerModes.Resume) Post(() => { _pace.Reset(); CheckSoon(5000, true); });
+            if (e.Mode == PowerModes.Resume)
+            {
+                Interlocked.Exchange(ref _resumedAt, DateTime.UtcNow.Ticks);
+                Post(() =>
+                {
+                    // the exits as seen before the sleep no longer hold (nor does a check started then)
+                    _exitEpoch++;
+                    if (_exits != null) _carry = _exits;
+                    _exits = null;
+                    _overseasFailStreak = 0;
+                    _pace.Reset();
+                    Update();
+                    CheckSoon(5000, true);
+                });
+            }
+        }
+
+        long _resumedAt; // UTC ticks of the last wake from sleep (0: none)
+
+        /// <summary>
+        /// Woken from sleep less than 5 minutes ago: Wi-Fi and the proxy may still be coming back, so a failed
+        /// download means nothing yet (no subscription check, no jump switch), as in the first 5 minutes after start.
+        /// </summary>
+        bool JustResumed
+        {
+            get
+            {
+                long t = Interlocked.Read(ref _resumedAt);
+                return t != 0 && (DateTime.UtcNow - new DateTime(t, DateTimeKind.Utc)).TotalMinutes < 5;
+            }
         }
 
         void OnTimeChanged(object sender, EventArgs e)
@@ -701,11 +742,25 @@ namespace ExitLock
             string tip = "ExitLock · " + _verdict.Headline;
             _tray.Text = tip.Length > 63 ? tip.Substring(0, 62) + "…" : tip;
             if (!Notify()) NotifyOnce();
+            NotifyCoreCrash();
             CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
             CheckAfterUpdate();
             if (_form != null && _form.Visible) Render();
+        }
+
+        bool _coreCrashTold; // told about the built-in core that keeps quitting (once, until it keeps running again)
+
+        /// <summary>The watchdog keeps starting the built-in core again (core-crashing.txt): a balloon, once per series.</summary>
+        void NotifyCoreCrash()
+        {
+            string text = Probe.CoreCrashText(_local);
+            if (text == null) { _coreCrashTold = false; return; }
+            if (_coreCrashTold) return;
+            _coreCrashTold = true;
+            App.Log("the built-in core keeps quitting (core-crashing.txt): told");
+            Balloon(15000, L.T("内置内核反复退出", "The built-in core keeps quitting"), FirstLine(text), ToolTipIcon.Warning);
         }
 
         // ------------------------------------------------------------ Clash Verge updates
@@ -922,6 +977,16 @@ namespace ExitLock
                 RefreshNow();
                 return;
             }
+            // one profile writer at a time: 订阅更新 may be applying a subscription on its own
+            int ticket = ProfileApply.TryEnter("after update");
+            if (ticket == 0)
+            {
+                _after.Busy = false;
+                _after.ResultOk = false;
+                _after.Result = prefix + ProfileApply.BusyText;
+                RefreshNow();
+                return;
+            }
             _after.Busy = true;
             _after.Status = L.T("正在应用新配置…", "applying the new profile…");
             ExpectExitChange(); // Clash Verge restarts: the exit may answer from another node for a moment
@@ -940,6 +1005,7 @@ namespace ExitLock
                     }), out msg);
                 }
                 catch (Exception e) { ok = false; msg = e.Message; App.Log("after update: " + e); }
+                finally { ProfileApply.Exit(ticket); }
                 Post(() =>
                 {
                     _after.Busy = false;
@@ -991,7 +1057,7 @@ namespace ExitLock
         {
             if ((DateTime.Now - _subsCheck).TotalMinutes < 10) return;
             _subsCheck = DateTime.Now;
-            if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5) return;
+            if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5 || JustResumed) return;
             if ((_verdict.State != Overall.Protected && _verdict.State != Overall.OverseasDown) || CoreHost.Current.IsClient) return;
             List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked) && !RetryLater(s.Url)).ToList();
             if (due.Count == 0) return;
@@ -1036,6 +1102,7 @@ namespace ExitLock
                         if (nodes == null)
                         {
                             KeyValuePair<string, string> t;
+                            if (JustResumed) continue; // (started before a sleep: not counted against the subscription)
                             if (SubFailed(s, why, out t)) tell.Add(t);
                             continue;
                         }
@@ -1049,19 +1116,35 @@ namespace ExitLock
                         SyncResult r = SubscriptionSync.Sync(ed, Copy(f.Key), f.Value);
                         changed += r.Updated + r.Removed;
                     }
-                    if (changed > 0 && mayApply)
+                    // (管理节点 may have opened meanwhile)
+                    StatusForm form = _form;
+                    if (form != null && !form.IsDisposed && form.NodesOpen) mayApply = false;
+                    // one profile writer at a time: with another one under way (管理节点 saving, 一键补齐), the
+                    // jumps are checked again next time (in 10 minutes) and nothing is said now
+                    int ticket = changed > 0 && mayApply ? ProfileApply.TryEnter("subscription") : 0;
+                    if (changed > 0 && mayApply && ticket == 0)
                     {
-                        var after = new List<SubscriptionEntry>();
-                        applied = AfterUpdate.ApplyProfile(null, e =>
+                        App.Log("subscription check: another profile change is being applied; trying again later");
+                        foreach (var f in fetched) f.Key.Checked = "";
+                        changed = 0;
+                    }
+                    if (ticket != 0)
+                    {
+                        try
                         {
-                            foreach (var f in fetched)
+                            var after = new List<SubscriptionEntry>();
+                            applied = AfterUpdate.ApplyProfile(null, e =>
                             {
-                                SubscriptionEntry c = Copy(f.Key);
-                                SubscriptionSync.Sync(e, c, f.Value);
-                                after.Add(c);
-                            }
-                        }, after, "subscription", out applyMsg);
-                        App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
+                                foreach (var f in fetched)
+                                {
+                                    SubscriptionEntry c = Copy(f.Key);
+                                    SubscriptionSync.Sync(e, c, f.Value);
+                                    after.Add(c);
+                                }
+                            }, after, "subscription", true, out applyMsg);
+                            App.Log("subscription check: " + (applied ? "applied" : "not applied: " + applyMsg));
+                        }
+                        finally { ProfileApply.Exit(ticket); }
                     }
                     // the times (the jump lists changed above, with the profile, or wait for 管理节点)
                     List<SubscriptionEntry> all = SubscriptionSync.Read();
@@ -1152,6 +1235,7 @@ namespace ExitLock
             try
             {
                 if (ed == null || ed.JumpGroup == null || ed.JumpProblem != null) return null;
+                if (JustResumed) return null; // (a check started before the sleep: the network may not be back)
                 List<string> members;
                 string now = Verge.GroupNow(ed.JumpGroup, out members);
                 if (now == null || members == null) return null;
@@ -1283,6 +1367,11 @@ namespace ExitLock
             if (_runner != null && !_runner.IsDisposed && _runner.Busy)
             {
                 Dialog.Show(L.T("仍有脚本正在运行，请等待其结束后再重新启动。", "A script is still running. Restart once it has finished."), "ExitLock");
+                return;
+            }
+            if (ProfileApply.Busy)
+            {
+                Dialog.Show(ApplyingText(L.T("重新启动", "restart")), "ExitLock");
                 return;
             }
             try
@@ -2146,7 +2235,20 @@ namespace ExitLock
                 Dialog.Show(owner, L.T("普通验收正在后台运行（通常不到 1 分钟），请等待完成后再更新。", "The acceptance tests are running in the background (usually under a minute). Wait for them, then update."), "ExitLock");
                 return false;
             }
+            // a profile being applied would be left without its check and rollback
+            if (ProfileApply.Busy || _after.Busy || _subsChecking)
+            {
+                Dialog.Show(owner, ApplyingText(L.T("更新", "update")), "ExitLock");
+                return false;
+            }
             return true;
+        }
+
+        /// <summary>A new profile is being applied: wait for it before <paramref name="what"/> ("更新" / "update").</summary>
+        static string ApplyingText(string what)
+        {
+            return L.T("正在应用新配置（订阅更新或一键补齐，通常 1-2 分钟），请等待完成后再" + what + "。",
+                       "A new profile is being applied (a subscription update or Finish it all; usually 1-2 minutes). Wait for it to finish, then " + what + ".");
         }
 
         protected override void ExitThreadCore()
@@ -2154,6 +2256,12 @@ namespace ExitLock
             if (_runner != null && !_runner.IsDisposed && _runner.Busy)
             {
                 Dialog.Show(L.T("仍有脚本正在运行，请等待其结束后再退出。", "A script is still running. Wait for it to finish, then quit."), "ExitLock");
+                return;
+            }
+            // a profile being applied would be left without its check and rollback: a few seconds for it, then ask to wait
+            if (ProfileApply.Busy && !ProfileApply.WaitIdle(3000))
+            {
+                Dialog.Show(ApplyingText(L.T("退出", "quit")), "ExitLock");
                 return;
             }
             History.Mark("stop");
@@ -2164,6 +2272,7 @@ namespace ExitLock
             if (_showWait != null) _showWait.Unregister(null);
             _timer.Stop();
             if (_updateTimer != null) _updateTimer.Dispose();
+            if (_netCheck != null) _netCheck.Dispose();
             if (_meter != null) _meter.Dispose();
             _tray.Visible = false;
             _tray.Dispose();

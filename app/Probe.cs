@@ -57,6 +57,7 @@ namespace ExitLock
         public bool StrictVerge;          // 退出 Clash Verge 后直接联网 is off (strict-verge.txt): the filters stay while it is quit
         public bool CoreConflict;         // the watchdog found Clash Verge's core beside the chosen core lately (verge-core-conflict.txt)
         public bool VergeUninstalled;     // the watchdog keeps the filters because Clash Verge is uninstalled (verge-uninstalled.txt)
+        public string CoreCrashing;       // ExitLock's own core keeps ending, the watchdog starts it again: what it said ("" for nothing); null when not lately (core-crashing.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
         public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
         public bool BuiltinMtuMissing;    // the built-in core's config was composed without the TUN mtu (before 0.14.0); read by the tray only
@@ -547,6 +548,14 @@ namespace ExitLock
                 var conflict = new FileInfo(Path.Combine(Paths.GuardDir, "verge-core-conflict.txt"));
                 s.CoreConflict = conflict.Exists && (DateTime.UtcNow - conflict.LastWriteTimeUtc).TotalMinutes < 20;
                 s.VergeUninstalled = File.Exists(Path.Combine(Paths.GuardDir, "verge-uninstalled.txt"));
+            }
+            catch { }
+            try
+            {
+                // rewritten at each start of a core that keeps ending (at least every 5 minutes), removed once it keeps running
+                var crash = new FileInfo(Path.Combine(Paths.GuardDir, "core-crashing.txt"));
+                if (crash.Exists && (DateTime.UtcNow - crash.LastWriteTimeUtc).TotalMinutes < 20)
+                    s.CoreCrashing = string.Join(" ", File.ReadAllLines(crash.FullName, Encoding.UTF8).Skip(1)).Trim();
             }
             catch { }
         }
@@ -1537,12 +1546,25 @@ namespace ExitLock
         /// </summary>
         static string CoreConflictText(LocalState l)
         {
-            if (!l.CoreConflict) return null;
+            string crash = CoreCrashText(l);
+            if (!l.CoreConflict) return crash;
             CoreHost host = CoreHost.Current;
-            if (host.IsVerge) return null;
+            if (host.IsVerge) return crash;
             string mine = host.IsBuiltin ? L.T("内置内核", "the built-in core") : L.T(host.Name + " 的内核", host.Name + "'s core");
-            return L.T("Clash Verge 的内核在和" + mine + "抢虚拟网卡：请退出 Clash Verge，或关闭它的开机自启。",
+            return (crash != null ? crash + "\n" : "") + L.T("Clash Verge 的内核在和" + mine + "抢虚拟网卡：请退出 Clash Verge，或关闭它的开机自启。",
                        "Clash Verge's core is fighting " + mine + " for the virtual adapter: quit Clash Verge, or turn off its start at login.");
+        }
+
+        /// <summary>
+        /// ExitLock's own core keeps ending and the watchdog keeps starting it (from the 3rd time in a row, then every
+        /// 5 minutes: scripts\killswitch_watchdog.ps1, step 2), with what the core said. Null when not seen lately.
+        /// </summary>
+        public static string CoreCrashText(LocalState l)
+        {
+            if (l == null || l.CoreCrashing == null || !CoreHost.Current.IsBuiltin) return null;
+            return L.T("内置内核反复退出，自愈任务每 5 分钟重新启动一次。", "The built-in core keeps quitting; the watchdog starts it again every 5 minutes.") +
+                   (l.CoreCrashing.Length > 0 ? L.T("内核输出：", " The core says: ") + l.CoreCrashing : "") +
+                   L.T("\n请在「遇到问题」页点击「重启内核」；如仍反复退出，请导出诊断包反馈。", "\nClick Restart the core on the Help page; if it keeps quitting, export the diagnostics and report it.");
         }
 
         static string OtherClientsAdvice(LocalState l, string lead)

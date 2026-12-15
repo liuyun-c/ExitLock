@@ -811,6 +811,13 @@ namespace ExitLock
             List<SubscriptionEntry> stored = SubscriptionSync.FromJson(SubscriptionSync.ToJson(new List<SubscriptionEntry> { sub }));
             check(stored.Count == 1 && stored[0].Url == sub.Url && stored[0].Nodes.Select(n => n.Key + "=" + n.Value).SequenceEqual(sub.Nodes.Select(n => n.Key + "=" + n.Value)), "subscriptions json");
             check(SubscriptionSync.FromJson("[{\"url\":\"not a url\",\"nodes\":[]}]").Count == 0 && SubscriptionSync.FromJson("garbage?").Count == 0, "subscriptions json bad");
+            // a file that is not a list is told apart from an empty one (Read keeps it aside, not overwritten)
+            bool badJson, badList, badEmpty, badBlank;
+            SubscriptionSync.FromJson("[{\"url\":", out badJson);
+            SubscriptionSync.FromJson("{\"url\":\"https://sub.example.com/x\"}", out badList);
+            SubscriptionSync.FromJson("[]", out badEmpty);
+            SubscriptionSync.FromJson(" \r\n", out badBlank);
+            check(badJson && badList && !badEmpty && !badBlank, "subscriptions json: not a list is bad, empty is not");
             synced.RemoveJump("HK 01");
             SubscriptionSync.Prune(stored, synced);
             check(stored[0].Nodes.Count == 2 && !stored[0].Nodes.Any(n => n.Key == "HK 01"), "prune");
