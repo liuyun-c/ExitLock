@@ -1780,10 +1780,11 @@ namespace ExitLock
         {
             _busy = false;
             _p5Deploy.Enabled = true;
+            // set up (off.ps1 is there), even when a few acceptance checks failed: protection may be on
+            if (code != null && _app != null && File.Exists(Paths.OffScript)) _app.EnableAutostartAfterSetup();
             if (code == 0)
             {
                 _deployed = true;
-                if (_app != null) _app.EnableAutostartAfterSetup();
                 _p5Status.Set(Mark.Ok, L.T("部署完成，普通验收 1-9 全部通过。", "Setup is done, and acceptance 1-9 passed."));
                 if (Express) Phase(2, Mark.Ok, PhaseNames[2]);
                 UpdateButtons();

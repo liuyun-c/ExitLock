@@ -171,7 +171,8 @@ namespace ExitLock
                 finally { try { File.Delete(pending); } catch { } }
                 if (err != null)
                 {
-                    OnUi(() => { EndApply(); SetBusy(false); Render(); Status(L.T("内核校验未通过，配置未写入，没有任何更改：\n", "The core check failed. The profile was not written, and nothing changed:\n") + err, false); });
+                    EndApply();
+                    OnUi(() => { SetBusy(false); Render(); Status(L.T("内核校验未通过，配置未写入，没有任何更改：\n", "The core check failed. The profile was not written, and nothing changed:\n") + err, false); });
                     return;
                 }
 
@@ -185,7 +186,8 @@ namespace ExitLock
                 }
                 catch (Exception e)
                 {
-                    OnUi(() => { EndApply(); SetBusy(false); Render(); Status(L.T("写入配置失败（未作更改）：", "Writing the profile failed (nothing changed): ") + e.Message, false); });
+                    EndApply();
+                    OnUi(() => { SetBusy(false); Render(); Status(L.T("写入配置失败（未作更改）：", "Writing the profile failed (nothing changed): ") + e.Message, false); });
                     return;
                 }
                 App.Log("nodes: profile written (" + changeCount + " changes), loading it into " + CoreHost.Current.Name);
@@ -221,6 +223,7 @@ namespace ExitLock
                 string restartErr = CoreHost.ApplyProfile(_path, whileStopped, m => OnUi(() => Status(m)));
                 if (restartErr != null)
                 {
+                    EndApply();
                     OnUi(() => Done(false, L.T("配置已写入（旧配置备份在 ", "The profile is written (the old one is backed up at ") + Path.GetFileName(backup) + L.T("），但：", "), but: ") + restartErr));
                     return;
                 }
@@ -313,6 +316,7 @@ namespace ExitLock
                     catch { }
                 }
                 string report = sb.ToString();
+                EndApply();
                 OnUi(() => Done(good, report));
             });
         }
@@ -386,16 +390,20 @@ namespace ExitLock
                     }
                 }
                 catch (Exception e) { msg = L.T("恢复失败：", "Going back failed: ") + e.Message + L.T("。备份位于 ", ". The backup is at ") + backup; }
+                EndApply();
                 OnUi(() => Done(false, msg));
             });
         }
 
         int _applyTicket; // ProfileApply's, from 保存并生效 until Done (rollback included)
 
+        /// <summary>
+        /// Gives ProfileApply's gate back; any thread. The background work calls it before posting its end, so
+        /// a quit waiting on the UI thread (TrayApp.ExitThreadCore) sees the gate free.
+        /// </summary>
         void EndApply()
         {
-            ProfileApply.Exit(_applyTicket);
-            _applyTicket = 0;
+            ProfileApply.Exit(Interlocked.Exchange(ref _applyTicket, 0));
         }
 
         void Done(bool ok, string message)

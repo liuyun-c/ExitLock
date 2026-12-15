@@ -396,6 +396,8 @@ namespace ExitLock
         /// </summary>
         void ApplySwitches()
         {
+            // a subscription update's own check of overseas access would see the switch as its failure
+            if (ProfileApply.Busy) { Status(ProfileApply.BusyText, false); return; }
             if (_liveState == 0) { Status(L.T("正在读取当前线路，请稍后再点击「保存并生效」。", "Reading the current route; click Save and apply in a moment.")); return; }
             if (_liveState != 1 || _liveExits == null) { Status(L.T("无法连接内核，暂时无法切换线路，请稍后重试。", "Cannot reach the core, so the route cannot be switched. Try again in a moment."), false); QueryLive(); return; }
             string jumpGroup = _ed.JumpGroup, exitGroup = _ed.ExitGroup;

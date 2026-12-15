@@ -781,6 +781,16 @@ namespace ExitLock
         DateTime _vergeNewSeen;
         QuietRun _quiet;           // the acceptance that runs after a Clash Verge update
 
+        /// <summary>A run window's task or a quiet acceptance is under way (read from any thread).</summary>
+        bool OtherRunBusy
+        {
+            get
+            {
+                RunnerForm r = _runner;
+                return _quiet != null || (r != null && !r.IsDisposed && r.Busy);
+            }
+        }
+
         /// <summary>设置 → Clash Verge 更新后自动验收 (on unless turned off).</summary>
         public bool VergeAcceptanceOn { get { return !File.Exists(VergeAcceptanceOffPath); } }
 
@@ -1071,7 +1081,7 @@ namespace ExitLock
             List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked) && !RetryLater(s.Url)).ToList();
             if (due.Count == 0) return;
             // 管理节点 open (its own pending changes) or 一键补齐 running: nothing is applied from here
-            bool mayApply = !(_form != null && !_form.IsDisposed && _form.NodesOpen) && !_after.Busy && CoreHost.Current.CanEditProfile;
+            bool mayApply = !(_form != null && !_form.IsDisposed && _form.NodesOpen) && !_after.Busy && CoreHost.Current.CanEditProfile && !OtherRunBusy;
             _subsChecking = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1131,6 +1141,8 @@ namespace ExitLock
                     // (管理节点 may have opened meanwhile)
                     StatusForm form = _form;
                     if (form != null && !form.IsDisposed && form.NodesOpen) mayApply = false;
+                    // nor while a run (acceptance picks the dead jump on purpose) or a quiet acceptance is going on
+                    if (OtherRunBusy) mayApply = false;
                     // one profile writer at a time: with another one under way (管理节点 saving, 一键补齐), the
                     // jumps are checked again next time (in 10 minutes) and nothing is said now
                     int ticket = changed > 0 && mayApply ? ProfileApply.TryEnter("subscription") : 0;
@@ -1841,6 +1853,11 @@ namespace ExitLock
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
                 L.T("卸载并退出", "Uninstall and quit"), L.T("保留", "Keep"));
             if (r != DialogResult.Yes) return;
+            if (ProfileApply.Busy)
+            {
+                Dialog.Show(owner, ProfileApply.BusyText, "ExitLock");
+                return;
+            }
             if (!Uninstall.Start(targets))
             {
                 Dialog.Show(owner, L.T("未卸载：管理员确认（UAC）中未选择「是」，没有删除任何文件。", "Not uninstalled: Yes was not chosen when Windows asked for approval (UAC); nothing was deleted."), "ExitLock");

@@ -32,7 +32,16 @@ namespace ExitLock
         /// <summary>The program folder is deleted only when it is ExitLock's own (see <see cref="Relocate.OwnFolder"/>).</summary>
         static bool ExeDirIsOurs
         {
-            get { try { return Relocate.OwnFolder(Paths.ExeDir); } catch (Exception) { return false; } }
+            get
+            {
+                try
+                {
+                    // and nothing loose at its top but the release's own files: no user file is deleted with it
+                    return Relocate.OwnFolder(Paths.ExeDir) &&
+                           Directory.GetFiles(Paths.ExeDir).All(f => Relocate.ReleaseFiles.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase));
+                }
+                catch (Exception) { return false; }
+            }
         }
 
         /// <summary>What a 卸载 deletes, existing folders only.</summary>
@@ -67,6 +76,8 @@ namespace ExitLock
             var sb = new StringBuilder();
             sb.Append("$ErrorActionPreference = 'SilentlyContinue'\r\n");
             sb.Append("Wait-Process -Id ").Append(pid).Append(" -Timeout 60\r\n");
+            // ExitLock did not quit after all: nothing is deleted
+            sb.Append("if (Get-Process -Id ").Append(pid).Append(" -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath $PSCommandPath -Force; exit 1 }\r\n");
             sb.Append("Start-Sleep -Seconds 1\r\n");
             foreach (string d in targets)
                 sb.Append("Remove-Item -LiteralPath '").Append(d.Replace("'", "''")).Append("' -Recurse -Force\r\n");

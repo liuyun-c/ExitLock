@@ -373,6 +373,7 @@ namespace ExitLock
             DateTime t0 = DateTime.Now;
             string applyErr = CoreHost.ApplyProfile(path, null, progress, !unattended);
             string what;
+            bool deadEgress = false; // loaded, but no overseas access: the change itself is suspect
             if (applyErr == null)
             {
                 progress(L.T("正在测试外网…", "Testing overseas access…"));
@@ -383,6 +384,7 @@ namespace ExitLock
                     message = L.T("已生效：", "Applied: ") + string.Join(L.T("；", "; "), items);
                     return true;
                 }
+                deadEgress = o.Loaded && !o.Egress;
                 what = !o.Loaded
                     ? h.DisplayStart + L.T("未能加载新配置。", " did not load the new profile.")
                     : L.T("新配置已加载，但无法访问外网（", "The new profile loaded, but overseas access stayed down (") + o.Detail + L.T("）。", ").");
@@ -397,7 +399,9 @@ namespace ExitLock
             }
 
             // 4. Not loaded, or not running with overseas access: what was there before goes back, the subscriptions too.
-            if (unattended && ed.Dirty) SetRolledBack(print);
+            // Not tried again on its own only when it loaded and overseas access stayed down: a load that failed
+            // (a stuck core, no UAC in the background) may well work next time.
+            if (unattended && ed.Dirty && deadEgress) SetRolledBack(print);
             progress(L.T("正在恢复修改前的配置…", "Putting back the previous profile…"));
             try
             {
