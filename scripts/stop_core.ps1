@@ -8,7 +8,9 @@
   1. Runs off.ps1 (the guard dir's copy). If that fails, the core is left running (exit 1).
   2. Stops the core's task (ExitLockCore) and ends the core process. The task stays registered:
      Windows starts the core again at the next start-up, and turning protection on starts it now.
-  3. A system proxy or PAC pointing at this PC (127.0.0.1) is cleared.
+  3. A system proxy or PAC pointing at this PC (127.0.0.1) is cleared, and the browser lock
+     (browser_proxy.ps1) lifted: the browsers get their own proxy settings back until protection
+     is on again (deploy.ps1 locks them again).
   Exit 0: direct. 1: protection was not turned off. 4: protection is off, but the core's virtual
   adapter is still up (traffic still goes through the proxy).
 
@@ -86,6 +88,24 @@ function Clear-LoopbackProxy {
     Log ('system proxy pointed at this PC, cleared: ' + ($found -join ', '))
 }
 
+# The browser lock lifted (browsers.ps1 next to this script, or the guard dir's copy).
+function Clear-BrowserLock {
+    $lockFile = Join-Path (Split-Path -Parent $OffScript) 'browser-proxy.json'
+    if (-not (Test-Path -LiteralPath $lockFile)) { Log 'browser lock: not on'; return }
+    $lib = ''
+    foreach ($d in $PSScriptRoot, (Split-Path -Parent $OffScript)) {
+        $c = Join-Path $d 'browsers.ps1'
+        if (Test-Path -LiteralPath $c) { $lib = $c; break }
+    }
+    if (-not $lib) { Log 'WARN: browser lock not lifted: browsers.ps1 missing'; return }
+    . $lib
+    $rec = Read-BrowserProxyLock $lockFile
+    if (-not $rec) { Log 'WARN: browser lock not lifted: browser-proxy.json unreadable'; return }
+    if ($DryRun) { Log 'browser lock on: would put the browsers'' own proxy settings back (the lock comes back with protection)'; return }
+    foreach ($line in (Restore-BrowserProxy $rec.before)) { Log ('browser lock: ' + $line) }
+    Log 'browser lock lifted until protection is on again (restart the browsers to apply)'
+}
+
 try {
     Add-Type -TypeDefinition $native -Language CSharp
 } catch {
@@ -123,6 +143,11 @@ if ($DryRun) {
 
 # 3. Nothing on this PC proxies now: a system proxy pointing here would leave browsers offline.
 try { Clear-LoopbackProxy } catch { Log ('WARN: system proxy not checked: ' + $_.Exception.Message) }
+
+# 3b. The browser lock (browser_proxy.ps1) points the browsers at the core, with no direct fallback:
+#     their settings from before go back, so they are online directly too. The record stays, so
+#     turning protection on (deploy.ps1) locks them again.
+try { Clear-BrowserLock } catch { Log ('WARN: browser lock not lifted: ' + $_.Exception.Message) }
 
 if ($DryRun) {
     Log ('virtual adapter (' + $coreHost.tun + '): ' + $(if (Test-TunUp) { 'up' } else { 'not up' }))

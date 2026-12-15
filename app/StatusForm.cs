@@ -90,6 +90,9 @@ namespace ExitLock
         StatusLine _locLine;      // 定位: Windows' and the browsers' location off
         FlatButton _locFix;       // 关闭定位, when any of them gives it out
         bool _locFixShown;
+        StatusLine _lockLine;     // 浏览器锁定: the browsers only through the core (off by default)
+        FlatButton _lockBtn;      // 固定 / 取消固定 / 重新固定, as the row offers
+        BrowserLock.Offer _lockOffer = BrowserLock.Offer.None;
         FlatButton _rtcFix;       // 补全浏览器设置, when a browser's WebRTC setting is missing
         bool _rtcFixShown;
         string _rtcTipShown;      // the WebRTC row's tooltip as last set (it holds the per-browser lines)

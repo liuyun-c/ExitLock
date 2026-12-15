@@ -1,8 +1,8 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  Back to the state before ExitLock: the browsers' location and QUIC settings, the watchdog and its
-  tasks, the WFP filters, the helper scripts and the built-in core (its profile stays in
+  Back to the state before ExitLock: the browsers' proxy (the browser lock), location and QUIC
+  settings, the watchdog and its tasks, the WFP filters, the helper scripts and the built-in core (its profile stays in
   C:\ProgramData\ExitLock\core). Clash Verge's start at login and its service come back as they were
   if installing the built-in core turned them off (core_install.ps1).
 #>
@@ -46,6 +46,28 @@ $backupRoot = $BackupRoot
 $guardDir = 'C:\Program Files\ExitLock'
 $origFile = Join-Path $guardDir 'firewall-original.json'
 $allowFile = Join-Path $guardDir 'firewall-allow-original.json'
+
+# 0a. The browser lock (browser_proxy.ps1): the browsers' proxy settings from before it go back
+#     (browser-proxy.json records them), so they are online directly once the core is gone. Before
+#     the location step, which may remove the guard dir's copy of browsers.ps1. Only warnings here.
+$lockFile = Join-Path $guardDir 'browser-proxy.json'
+if (Test-Path -LiteralPath $lockFile) {
+    try {
+        $lockLib = ''
+        foreach ($c in @((Join-Path $PSScriptRoot 'browsers.ps1'), (Join-Path $guardDir 'browsers.ps1'), $(if ($ScriptsDir) { Join-Path $ScriptsDir 'browsers.ps1' } else { '' }))) {
+            if ($c -and (Test-Path -LiteralPath $c)) { $lockLib = $c; break }
+        }
+        if (-not $lockLib) { throw 'browsers.ps1 missing' }
+        . $lockLib
+        $lockRec = Read-BrowserProxyLock $lockFile
+        if (-not $lockRec) { throw 'browser-proxy.json unreadable' }
+        foreach ($line in (Restore-BrowserProxy $lockRec.before)) { Log ('browser lock: ' + $line) }
+        Remove-Item -LiteralPath $lockFile -Force
+        Log 'browser lock off; browser-proxy.json removed'
+    } catch {
+        Log ('WARN: browser lock not taken off, browser-proxy.json kept: ' + $_.Exception.Message)
+    }
+}
 
 # 0. Location (location_off.ps1, the tray's turn-location-off button): the browsers go back to the
 #    settings recorded before it, Chrome's, Edge's and Brave's policy and Firefox's user.js. A record

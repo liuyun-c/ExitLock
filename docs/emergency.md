@@ -69,10 +69,26 @@ Add-Type -Path 'C:\Program Files\ExitLock\wfp.cs'
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\restore.ps1"
 ```
 
-它会删除过滤规则、自愈任务和内置内核的计划任务，还原浏览器的 QUIC 和定位设置；装有 Clash Verge 的，恢复它的开机自启和服务。浏览器设置按 `C:\Program Files\ExitLock\backup-path.txt` 记录的首次备份还原；也可以指定备份目录：
+它会删除过滤规则、自愈任务和内置内核的计划任务，还原浏览器的 QUIC 和定位设置，以及浏览器锁定前的代理设置；装有 Clash Verge 的，恢复它的开机自启和服务。浏览器设置按 `C:\Program Files\ExitLock\backup-path.txt` 记录的首次备份还原；也可以指定备份目录：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\restore.ps1" -BackupRoot "$env:USERPROFILE\exitlock-backup\deploy-<时间>"
+```
+
+## 6a. 只有浏览器打不开网页
+
+开启了「浏览器」一行的锁定、内核又没有运行时，浏览器会断网（这是有意的：不用真实 IP 连出去）。先在托盘里重启内核或「取消固定」。托盘打不开时，在管理员 PowerShell 中运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\restore.ps1"
+```
+
+只想去掉浏览器锁定、别的不动，可以手动删掉这几项策略（会同时丢掉锁定前浏览器自己的代理策略，一般没有），然后重启浏览器：
+
+```powershell
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome','HKLM:\SOFTWARE\Policies\Microsoft\Edge','HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name ProxySettings -ErrorAction SilentlyContinue
+Remove-Item 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Proxy' -Recurse -ErrorAction SilentlyContinue
+Remove-Item 'C:\Program Files\ExitLock\browser-proxy.json' -ErrorAction SilentlyContinue
 ```
 
 ## 7. 仍然无法上网

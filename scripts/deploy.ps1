@@ -251,6 +251,15 @@ $browsers = Join-Path $root 'browsers.ps1'
 if (Test-Path -LiteralPath $browsers) {
     . $browsers
     foreach ($line in (Set-BrowserWebRtc $UserAppData)) { Log $line }
+    # The browser lock (browser_proxy.ps1), when it is on: put back, for the port the core uses now
+    # (turn off and quit lifted it, and keeps its record for this).
+    $lock = Read-BrowserProxyLock
+    if ($lock) {
+        $lockPort = if ($coreHost.port) { [int]$coreHost.port } else { 7897 }
+        if ([int]$lock.port -ne $lockPort) { Write-BrowserProxyLock $lockPort $lock.before }
+        foreach ($line in (Set-BrowserProxy $lockPort)) { Log ('browser lock: ' + $line) }
+        Copy-Item -LiteralPath $browsers -Destination 'C:\Program Files\ExitLock\browsers.ps1' -Force
+    }
 } else {
     Log 'WARN: browsers.ps1 missing; browser WebRTC settings not changed'
 }

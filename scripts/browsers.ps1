@@ -190,3 +190,159 @@ function Set-BrowserWebRtc([string]$AppData) {
     }
     return $out
 }
+
+# Browsers only through the core (browser_proxy.ps1, the tray's lock-the-browsers button; off by
+# default). Chrome, Edge and Brave get the machine policy ProxySettings (fixed_servers, the core's
+# proxy port on 127.0.0.1), Firefox the machine policy Proxy (manual, locked). Neither falls back to
+# a direct connection when the proxy does not answer: with the core down the browsers have no
+# network, whatever happened to the TUN, the routes or the filters, so they never connect with the
+# real IP. Pages on the LAN (the ranges the kill switch lets out, wfp.cs) and plain host names go
+# direct, as before. The record in browser-proxy.json (admin-only guard dir) says the lock is
+# wanted, its port, and the values the browsers had before, which Restore-BrowserProxy puts back.
+# stop_core.ps1 (turn off and quit) puts them back and keeps the record, so deploy.ps1 sets the
+# lock again; restore.ps1 puts them back and removes the record. The watchdog puts a missing or
+# changed lock back while protection is on.
+$script:ProxyLockFile = 'C:\Program Files\ExitLock\browser-proxy.json'
+$script:ProxyChromium = @(
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Field = 'chrome' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Field = 'brave' })
+$script:FirefoxProxyKey = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Proxy'
+$script:ProxyLan = @('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
+
+# The ProxySettings policy value for Chrome, Edge and Brave (JSON, written as is).
+function Get-ChromiumProxyValue([int]$Port) {
+    $bypass = (@('<local>') + $script:ProxyLan) -join ';'
+    return '{"ProxyMode":"fixed_servers","ProxyServer":"127.0.0.1:' + $Port + '","ProxyBypassList":"' + $bypass + '"}'
+}
+
+# Firefox's Proxy policy values: name, value, kind.
+function Get-FirefoxProxyValues([int]$Port) {
+    return @(
+        @{ Name = 'Mode'; Value = 'manual'; Kind = 'String' },
+        @{ Name = 'Locked'; Value = 1; Kind = 'DWord' },
+        @{ Name = 'HTTPProxy'; Value = ('127.0.0.1:' + $Port); Kind = 'String' },
+        @{ Name = 'UseHTTPProxyForAllProtocols'; Value = 1; Kind = 'DWord' },
+        @{ Name = 'Passthrough'; Value = ((@('<local>') + $script:ProxyLan) -join ', '); Kind = 'String' })
+}
+
+# What the browsers have now, recorded before the lock goes on: chrome, edge and brave hold the
+# ProxySettings value ($null: not set); firefox the values of the Proxy key ($null: no such key),
+# each with its name, value and kind.
+function Get-BrowserProxyBefore {
+    $before = [ordered]@{ recorded = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+    foreach ($b in $script:ProxyChromium) {
+        $v = $null
+        if (Test-Path -LiteralPath $b.Key) { $v = (Get-Item -LiteralPath $b.Key).GetValue('ProxySettings', $null) }
+        $before[$b.Field] = $v
+    }
+    $ff = $null
+    if (Test-Path -LiteralPath $script:FirefoxProxyKey) {
+        $k = Get-Item -LiteralPath $script:FirefoxProxyKey
+        $ff = @()
+        foreach ($n in $k.GetValueNames()) {
+            if (-not $n) { continue }
+            $ff += [ordered]@{ Name = $n; Value = $k.GetValue($n, $null, 'DoNotExpandEnvironmentNames'); Kind = [string]$k.GetValueKind($n) }
+        }
+    }
+    $before['firefox'] = $ff
+    return $before
+}
+
+# The lock's record (browser-proxy.json), or $null when there is none or it cannot be read.
+function Read-BrowserProxyLock([string]$Path = $script:ProxyLockFile) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try { return ([IO.File]::ReadAllText($Path) | ConvertFrom-Json) } catch { return $null }
+}
+
+function Write-BrowserProxyLock([int]$Port, $Before, [string]$Path = $script:ProxyLockFile) {
+    $rec = [ordered]@{ port = $Port; before = $Before }
+    $tmp = $Path + '.tmp'
+    [IO.File]::WriteAllText($tmp, ($rec | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+
+# Puts the lock on; one line per browser for the log.
+function Set-BrowserProxy([int]$Port) {
+    $out = @()
+    $value = Get-ChromiumProxyValue $Port
+    foreach ($b in $script:ProxyChromium) {
+        # Only when missing: New-Item -Force on a key that is there deletes the other policies in it.
+        if (-not (Test-Path -LiteralPath $b.Key)) { New-Item -Path $b.Key -Force | Out-Null }
+        Set-ItemProperty -Path $b.Key -Name 'ProxySettings' -Value $value -Type String
+        $out += ($b.Browser + ' policy ProxySettings: only through 127.0.0.1:' + $Port + ', no direct fallback (restart ' + $b.Browser + ' to apply)')
+    }
+    # Firefox's key holds only this policy: whatever else is in it would mix with the lock.
+    if (Test-Path -LiteralPath $script:FirefoxProxyKey) { Remove-Item -LiteralPath $script:FirefoxProxyKey -Recurse -Force }
+    New-Item -Path $script:FirefoxProxyKey -Force | Out-Null
+    foreach ($v in (Get-FirefoxProxyValues $Port)) {
+        Set-ItemProperty -Path $script:FirefoxProxyKey -Name $v.Name -Value $v.Value -Type $v.Kind
+    }
+    $out += ('Firefox policy Proxy: manual, locked, only through 127.0.0.1:' + $Port + ' (restart Firefox to apply)')
+    return $out
+}
+
+# What differs from the lock on $Port, one line each; none: the lock is in place.
+function Test-BrowserProxy([int]$Port) {
+    $bad = @()
+    $want = Get-ChromiumProxyValue $Port
+    foreach ($b in $script:ProxyChromium) {
+        $v = $null
+        if (Test-Path -LiteralPath $b.Key) { $v = (Get-Item -LiteralPath $b.Key).GetValue('ProxySettings', $null) }
+        if ([string]$v -ne $want) { $bad += ($b.Browser + ' ProxySettings is ' + $(if ($null -eq $v) { 'not set' } else { [string]$v })) }
+    }
+    if (-not (Test-Path -LiteralPath $script:FirefoxProxyKey)) {
+        $bad += 'Firefox Proxy policy not set'
+    } else {
+        $k = Get-Item -LiteralPath $script:FirefoxProxyKey
+        $wanted = @(Get-FirefoxProxyValues $Port)
+        foreach ($v in $wanted) {
+            $now = $k.GetValue($v.Name, $null)
+            if ([string]$now -ne [string]$v.Value) { $bad += ('Firefox Proxy ' + $v.Name + ' is ' + $(if ($null -eq $now) { 'not set' } else { [string]$now })) }
+        }
+        $names = @($wanted | ForEach-Object { $_.Name })
+        foreach ($n in $k.GetValueNames()) {
+            if ($n -and $names -notcontains $n) { $bad += ('Firefox Proxy has ' + $n + ' too') }
+        }
+    }
+    return $bad
+}
+
+# Puts back what the browsers had before the lock ($Before: the record's before); one line per
+# browser for the log. A record without a browser's field leaves that browser as it is.
+function Restore-BrowserProxy($Before) {
+    $out = @()
+    foreach ($b in $script:ProxyChromium) {
+        if (-not $Before.PSObject.Properties[$b.Field]) { $out += ($b.Browser + ': not in the record, left as it is'); continue }
+        $was = $Before.($b.Field)
+        if ($null -eq $was) {
+            if ((Test-Path -LiteralPath $b.Key) -and $null -ne (Get-Item -LiteralPath $b.Key).GetValue('ProxySettings', $null)) {
+                Remove-ItemProperty -Path $b.Key -Name 'ProxySettings'
+            }
+            $out += ($b.Browser + ' policy ProxySettings removed (it was not set before)')
+        } else {
+            if (-not (Test-Path -LiteralPath $b.Key)) { New-Item -Path $b.Key -Force | Out-Null }
+            Set-ItemProperty -Path $b.Key -Name 'ProxySettings' -Value ([string]$was) -Type String
+            $out += ($b.Browser + ' policy ProxySettings as before')
+        }
+    }
+    if ($Before.PSObject.Properties['firefox']) {
+        if (Test-Path -LiteralPath $script:FirefoxProxyKey) { Remove-Item -LiteralPath $script:FirefoxProxyKey -Recurse -Force }
+        if ($null -eq $Before.firefox) {
+            $out += 'Firefox policy Proxy removed (it was not set before)'
+        } else {
+            New-Item -Path $script:FirefoxProxyKey -Force | Out-Null
+            foreach ($v in @($Before.firefox)) {
+                $kind = [string]$v.Kind
+                if ($kind -notin @('String', 'ExpandString', 'DWord', 'QWord', 'MultiString')) { $kind = 'String' }
+                $val = $v.Value
+                if ($kind -eq 'MultiString') { $val = [string[]]@($val) }
+                Set-ItemProperty -Path $script:FirefoxProxyKey -Name ([string]$v.Name) -Value $val -Type $kind
+            }
+            $out += 'Firefox policy Proxy as before'
+        }
+    } else {
+        $out += 'Firefox: not in the record, left as it is'
+    }
+    return $out
+}

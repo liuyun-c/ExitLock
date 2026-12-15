@@ -211,7 +211,7 @@ namespace ExitLock
             int slw = LabelWidth(StateRows, Theme.Body, new string[0], Theme.Small);
             // the leak rows under their own heading: a label column of their own (short labels), so the
             // findings get the room and wrap less
-            int llw = LabelWidth(new[] { "DNS", "WebRTC", L.T("时区", "Time zone"), L.T("定位", "Location") }, Theme.Body, new string[0], Theme.Small);
+            int llw = LabelWidth(new[] { "DNS", "WebRTC", L.T("时区", "Time zone"), L.T("定位", "Location"), L.T("浏览器", "Browsers") }, Theme.Body, new string[0], Theme.Small);
             for (int i = 0; i < StateRows.Length; i++) _states[i] = AddRow(_protCard, StateRows[i], slw);
             _protCard.Add(Divider(pw));
 
@@ -244,6 +244,14 @@ namespace ExitLock
             _locFix.Click += (s, e) => FixLocation();
             _protCard.Add(_locFix);
             _locFixShown = false; // a new, hidden button: SetLocationRow shows it again
+            _lockLine = AddRow(_protCard, L.T("浏览器", "Browsers"), llw);
+            _lockBtn = new FlatButton(L.T("固定浏览器只走代理…", "Lock browsers to the proxy…"), ButtonKind.Secondary, Theme.GlyphLock) { Margin = Ui.Pad(0, 2, 0, 4), Visible = false };
+            _lockBtn.Margin = new Padding(llw, _lockBtn.Margin.Top, 0, _lockBtn.Margin.Bottom);
+            _lockBtn.Click += (s, e) => BrowserLockClicked();
+            _protCard.Add(_lockBtn);
+            _lockOffer = BrowserLock.Offer.None; // a new, hidden button: SetBrowserLockRow shows it again
+            _pageTips.SetToolTip(_lockLine, L.T("可选。开启后，Chrome、Edge、Brave 和 Firefox 只能经本机内核的代理端口联网，没有直连的退路：内核停止时浏览器断网，即使 TUN、路由或过滤规则失效，也不会用真实 IP 连出去。局域网页面（路由器后台等）照常直连。关闭并退出时放开，开启断网保护时重新固定。",
+                                            "Optional. On, Chrome, Edge, Brave and Firefox can connect only through the core's proxy port here, with no direct fallback: with the core stopped they have no network, so even if the TUN, the routes or the filters fail they never connect with the real IP. LAN pages (the router's page and so on) go direct as before. Turn off and quit lifts it; turning protection on locks them again."));
             _dnsLine.QuietTail = _rtcLine.QuietTail = true;
             _pageTips.SetToolTip(_tzLine, L.T("网页可通过浏览器读取 Windows 的时区。北京时间对应 Asia/Shanghai（中国大陆）；台北时间与北京时间相同（UTC+8），网页读到的是 Asia/Taipei，因此视为正常。与出口所在地的时区一致同样视为正常。",
                                           "Pages can read Windows' time zone through the browser. Beijing time reads as Asia/Shanghai (mainland China); Taipei time is the same clock (UTC+8) but reads as Asia/Taipei, so it counts as fine. A zone matching the exit's place counts as fine too."));
@@ -627,6 +635,7 @@ namespace ExitLock
             SetExit(_rDomestic, x == null ? null : x.Domestic, busy, false);
             SetTimeZoneRow(x);
             SetLocationRow(l);
+            SetBrowserLockRow(l);
 
             DrawProtection(l);
             ShowWizardNav();

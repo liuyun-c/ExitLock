@@ -317,6 +317,28 @@ namespace ExitLock
             };
         }
 
+        /// <summary>浏览器 → 固定浏览器只走代理 / 取消固定: scripts\browser_proxy.ps1 -On / -Off.</summary>
+        public static ScriptAction BrowserLock(bool on)
+        {
+            return on
+                ? new ScriptAction
+                {
+                    Key = "browserlock", Title = L.T("固定浏览器只走代理", "Lock the browsers to the proxy"), Script = RepoScript("browser_proxy.ps1"),
+                    Args = "-On", Elevated = true,
+                    Running = L.T("正在为 Chrome、Edge、Brave 和 Firefox 设置代理策略，固定为本机内核…", "Setting the proxy policies of Chrome, Edge, Brave and Firefox to the core here…"),
+                    Success = L.T("浏览器已固定为只经本机内核联网，内核停止时浏览器断网。已打开的浏览器需要重启后生效。", "The browsers now connect only through the core here, and have no network with it stopped. Browsers already open need a restart first."),
+                    Failure = L.T("未完成，请查看日志中的 FAIL 行。内核需要正在运行。", "It did not finish; see the FAIL lines in the log. The core has to be running."),
+                }
+                : new ScriptAction
+                {
+                    Key = "browserunlock", Title = L.T("取消固定浏览器", "Unlock the browsers"), Script = RepoScript("browser_proxy.ps1"),
+                    Args = "-Off", Elevated = true,
+                    Running = L.T("正在还原浏览器原来的代理设置…", "Putting the browsers' own proxy settings back…"),
+                    Success = L.T("已取消固定：浏览器恢复了原来的代理设置。已打开的浏览器需要重启后生效。", "Unlocked: the browsers have their own proxy settings back. Browsers already open need a restart first."),
+                    Failure = L.T("未完成，请查看日志中的 FAIL 行。", "It did not finish; see the FAIL lines in the log."),
+                };
+        }
+
         /// <summary>
         /// WebRTC → 补全浏览器设置: the browser step of 开启保护 alone (scripts\browsers.ps1's
         /// Set-BrowserWebRtc): the Chrome and Edge policies (QuicAllowed too), and user.js of each Firefox profile of the

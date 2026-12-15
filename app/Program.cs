@@ -956,6 +956,20 @@ namespace ExitLock
             LocationCheck.Result lf = LocationCheck.Evaluate(false, false, false, 2, 1);
             check(lf.Mark == Mark.Warn && lf.Text.Contains("Firefox"), "location a firefox profile on");
 
+            // 浏览器锁定: off offers to lock; on and in place offers to unlock; lifted with the core
+            // stopped is fine; wanted but not in place with the core running warns and offers again
+            Func<bool, bool, bool, bool, BrowserLock.Result> bl = (wanted, inPlace, running, installed) =>
+                BrowserLock.Evaluate(new BrowserLock.Sample { Wanted = wanted, Port = 7897, InPlace = inPlace, CoreRunning = running, CoreInstalled = installed });
+            check(bl(false, false, true, true).Offer == BrowserLock.Offer.On && bl(false, false, true, true).Mark == Mark.Info, "browser lock off offers on");
+            check(bl(false, false, false, false).Offer == BrowserLock.Offer.None, "browser lock needs the built-in core");
+            check(bl(true, true, true, true).Mark == Mark.Ok && bl(true, true, true, true).Offer == BrowserLock.Offer.Off && bl(true, true, true, true).Text.Contains("127.0.0.1:7897"), "browser lock on");
+            check(bl(true, false, false, true).Mark == Mark.Info && bl(true, false, false, true).Offer == BrowserLock.Offer.Off, "browser lock lifted with the core stopped");
+            check(bl(true, false, true, true).Mark == Mark.Warn && bl(true, false, true, true).Offer == BrowserLock.Offer.Again, "browser lock missing while the core runs");
+            const string lockJson = "{\"ProxyMode\":\"fixed_servers\",\"ProxyServer\":\"127.0.0.1:7897\",\"ProxyBypassList\":\"<local>;10.0.0.0/8\"}";
+            check(BrowserLock.ChromiumValueOk(lockJson, "127.0.0.1:7897") && !BrowserLock.ChromiumValueOk(lockJson, "127.0.0.1:7890") &&
+                  !BrowserLock.ChromiumValueOk("{\"ProxyMode\":\"system\"}", "127.0.0.1:7897") && !BrowserLock.ChromiumValueOk(null, "127.0.0.1:7897") &&
+                  !BrowserLock.ChromiumValueOk("{\"ProxyMode\":\"fixed_servers\",\"ProxyServer\":\"127.0.0.1:78970\"}", "127.0.0.1:7897"), "browser lock policy value");
+
             // 换机迁移: the file opens with its password only, and holds what was put in
             var content = new BackupContent
             {
