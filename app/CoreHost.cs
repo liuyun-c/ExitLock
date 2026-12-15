@@ -126,9 +126,24 @@ namespace ExitLock
         /// <summary>The core's config.yaml; "" when unreadable.</summary>
         public string ConfigText()
         {
-            try { return Config.Length > 0 && File.Exists(Config) ? File.ReadAllText(Config, Encoding.UTF8) : ""; }
+            try
+            {
+                if (Config.Length == 0) return "";
+                var fi = new FileInfo(Config);
+                if (!fi.Exists) return "";
+                // Every API call asks for the secret (traffic, connections, mode, route): read the file
+                // again only when it changed.
+                string key = fi.FullName + "|" + fi.LastWriteTimeUtc.Ticks + "|" + fi.Length;
+                Tuple<string, string> c = _configCache;
+                if (c != null && c.Item1 == key) return c.Item2;
+                string t = File.ReadAllText(Config, Encoding.UTF8);
+                _configCache = Tuple.Create(key, t);
+                return t;
+            }
             catch { return ""; }
         }
+
+        static volatile Tuple<string, string> _configCache; // (path|mtime|length, text)
 
         /// <summary>A top-level scalar of a YAML text ("" when absent).</summary>
         public static string YamlTop(string text, string key)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Timer = System.Windows.Forms.Timer;
@@ -209,13 +210,8 @@ namespace ExitLock
         void FixBrowsers()
         {
             if (_app == null) return;
-            if (Dialog.Show(this, L.T("补全浏览器的防泄漏设置，与开启断网保护时所做的相同：\n\n", "Put the browsers' leak settings in place, the same as turning protection on does:\n\n") +
-                                  L.T("• Chrome、Edge：设置策略，WebRTC 只经代理发送 UDP，关闭浏览器自带的安全 DNS，并关闭 QUIC（网页直接使用 TCP，不再等 QUIC 失败）\n", "• Chrome and Edge: a policy so WebRTC sends UDP through the proxy only, their own secure DNS off, and QUIC off (pages use TCP at once instead of waiting for QUIC to fail)\n") +
-                                  L.T("• Firefox：在每个配置文件的 user.js 中加入一段设置，WebRTC 只经中继服务器，并关闭自带的安全 DNS，原有的设置保持不变\n\n", "• Firefox: a few lines in each profile's user.js, so WebRTC goes through relay servers only and its own secure DNS is off; your own lines are kept\n\n") +
-                                  L.T("断网保护不中断。浏览器的改动在重启浏览器后生效；设置中的「恢复到部署前」会还原浏览器的设置。接下来将弹出管理员确认（UAC）。",
-                                      "Protection stays on. The browser changes apply after a browser restart; Restore the pre-install state (Settings) puts the browser settings back. Windows asks for administrator approval (UAC) next."),
-                    L.T("ExitLock · 补全浏览器设置？", "ExitLock · Fix browser settings?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button1, L.T("补全设置", "Fix"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+            // Only adds protection and changes nothing else: the administrator prompt is the confirmation,
+            // and the run's page says the browsers need a restart.
             _app.RunAction(ScriptAction.BrowsersFix(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), this);
         }
 
@@ -758,53 +754,71 @@ namespace ExitLock
         void AddDirectApp()
         {
             if (_app == null || _l == null) return;
-            string path;
-            using (var d = new OpenFileDialog { Title = L.T("选择要设为直连的程序", "Pick the program to go direct"), Filter = L.T("程序 (*.exe)|*.exe", "Programs (*.exe)|*.exe"), CheckFileExists = true, DereferenceLinks = true })
+            string[] paths;
+            using (var d = new OpenFileDialog { Title = L.T("选择要设为直连的程序（可多选）", "Pick the programs to go direct (several at once is fine)"), Filter = L.T("程序 (*.exe)|*.exe", "Programs (*.exe)|*.exe"), CheckFileExists = true, DereferenceLinks = true, Multiselect = true })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                path = Path.GetFullPath(d.FileName);
+                paths = d.FileNames.Select(Path.GetFullPath).ToArray();
             }
-            AddDirectPath(path);
+            AddDirectPaths(paths);
         }
 
         /// <summary>Puts this file on the direct list, once it may go direct and the user agrees.</summary>
         void AddDirectPath(string path)
         {
-            if (_app == null || _l == null) return;
-            string why = DirectApps.Refuse(path);
-            if (why != null)
-            {
-                Dialog.Show(this, why, L.T("ExitLock · 无法添加该程序", "ExitLock · Cannot add this program"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+            AddDirectPaths(new[] { path });
+        }
+
+        /// <summary>
+        /// Puts these files on the direct list, once each may go direct and the user agrees: one confirmation
+        /// and one administrator prompt for all of them (direct_apps.ps1 takes the whole list).
+        /// </summary>
+        void AddDirectPaths(IList<string> paths)
+        {
+            if (_app == null || _l == null || paths.Count == 0) return;
             var list = new List<string>(_l.DirectApps);
-            string name = DirectApps.Name(path);
-            if (list.Contains(path, StringComparer.OrdinalIgnoreCase))
+            var add = new List<string>();
+            var skipped = new List<string>();
+            foreach (string path in paths)
             {
-                Dialog.Show(this, L.T("「", "\"") + name + L.T("」已在直连程序列表中。", "\" is already on the direct program list."), "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                string why = DirectApps.Refuse(path);
+                string name = DirectApps.Name(path);
+                if (why != null) { skipped.Add(paths.Count == 1 ? why : L.T("「", "\"") + name + L.T("」：", "\": ") + why); continue; }
+                if (list.Contains(path, StringComparer.OrdinalIgnoreCase) || add.Contains(path, StringComparer.OrdinalIgnoreCase))
+                {
+                    skipped.Add(L.T("「", "\"") + name + L.T("」已在直连程序列表中。", "\" is already on the direct program list."));
+                    continue;
+                }
+                add.Add(path);
+            }
+            if (add.Count == 0)
+            {
+                Dialog.Show(this, string.Join("\n\n", skipped), L.T("ExitLock · 无法添加该程序", "ExitLock · Cannot add this program"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string writable = DirectApps.Writable(path);
+            var head = new StringBuilder();
+            foreach (string path in add)
+            {
+                string writable = DirectApps.Writable(path);
+                head.Append(L.T("「", "\"") + DirectApps.Name(path) + L.T("」\n", "\"\n") + path + "\n" + (writable != null ? writable + "\n" : "") + "\n");
+            }
+            if (skipped.Count > 0) head.Append(L.T("不添加：\n", "Not added:\n") + string.Join("\n", skipped) + "\n\n");
             DialogResult r = Dialog.Show(this,
-                L.T("「", "\"") + name + L.T("」\n", "\"\n") + path + "\n\n" +
-                (writable != null ? writable + "\n\n" : "") +
+                head.ToString() +
                 L.T("设为直连后，该程序不再受断网保护限制：绕过代理联网或代理断开时，对方看到的是真实 IP。", "Once direct, the program is no longer held by protection: when it goes around the proxy, or the proxy drops, the other side sees your real IP. ") +
                 L.T("请只添加确实需要直连、且可以接受暴露真实 IP 的程序。\n\n", "Add only programs that really need to go direct and may show your real IP.\n\n") +
                 L.T("放行按程序路径匹配，接下来将弹出管理员确认（UAC）。", "It is let through by its path. Windows asks for administrator approval (UAC) next."),
-                L.T("ExitLock · 添加直连程序？", "ExitLock · Add a direct program?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, L.T("添加", "Add"), L.T("取消", "Cancel"));
+                add.Count == 1 ? L.T("ExitLock · 添加直连程序？", "ExitLock · Add a direct program?") : L.T("ExitLock · 添加 " + add.Count + " 个直连程序？", "ExitLock · Add " + add.Count + " direct programs?"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, L.T("添加", "Add"), L.T("取消", "Cancel"));
             if (r != DialogResult.Yes) return;
-            list.Add(path);
+            list.AddRange(add);
             _app.SetDirectApps(this, list);
         }
 
         void RemoveDirectApp(string path)
         {
             if (_app == null || _l == null) return;
-            string name = DirectApps.Exists(path) ? DirectApps.Name(path) : Path.GetFileName(path);
-            DialogResult r = Dialog.Show(this,
-                L.T("将「", "Once \"") + name + L.T("」移出直连程序后，该程序将重新受断网保护限制：只能经代理联网，代理断开时无法联网。\n\n接下来将弹出管理员确认（UAC）。", "\" is off the direct list, protection holds it again: it can only go online through the proxy, and not at all when the proxy drops.\n\nWindows asks for administrator approval (UAC) next."),
-                L.T("ExitLock · 移除直连程序？", "ExitLock · Remove the direct program?"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, L.T("移除", "Remove"), L.T("取消", "Cancel"));
-            if (r != DialogResult.Yes) return;
+            // Only puts the program under protection again: the administrator prompt is the confirmation.
             _app.SetDirectApps(this, _l.DirectApps.Where(p => !string.Equals(p, path, StringComparison.OrdinalIgnoreCase)).ToList());
         }
 

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace ExitLock
@@ -221,18 +222,34 @@ namespace ExitLock
 
                 // 4. Report: latency of each new jump, and the exit IP when the exit changed.
                 var sb = new StringBuilder(applied);
+                // All speed tests at once (as 测速 does), read in order: one dead node no longer
+                // holds up the next one for its whole timeout.
+                var tests = new Dictionary<string, Task<Tuple<int?, string>>>();
+                foreach (string name in added.Where(n => expectMembers != null && expectMembers.Contains(n))
+                                             .Concat(addedExits.Where(n => exits.Contains(n))).Distinct())
+                {
+                    string n = name;
+                    tests[n] = Task.Run(() => { string w; int? d = CoreApi.Delay(n, out w); return Tuple.Create(d, w); });
+                }
+                Func<string, Tuple<int?, string>> delay = n =>
+                {
+                    try { return tests[n].Result; }
+                    catch (Exception e) { return Tuple.Create((int?)null, e.GetBaseException().Message); }
+                };
                 foreach (string name in added)
                 {
                     if (expectMembers == null || !expectMembers.Contains(name)) continue;
-                    string why;
-                    int? ms = CoreApi.Delay(name, out why);
+                    Tuple<int?, string> dr = delay(name);
+                    string why = dr.Item2;
+                    int? ms = dr.Item1;
                     sb.Append(L.T("\n跳板「", "\nJump \"") + name + L.T("」", "\"") + (ms.HasValue ? L.T("延迟 ", " latency ") + ms.Value + " ms" : L.T("测速未通过：", " failed the speed test: ") + why + L.T("（链接可能有误，或节点未运行）", " (the link may be wrong, or the node is down)")));
                 }
                 foreach (string name in addedExits)
                 {
                     if (!exits.Contains(name)) continue;
-                    string why;
-                    int? ms = CoreApi.Delay(name, out why);
+                    Tuple<int?, string> dr = delay(name);
+                    string why = dr.Item2;
+                    int? ms = dr.Item1;
                     sb.Append(L.T("\n住宅「", "\nResidential \"") + name + L.T("」", "\"") + (ms.HasValue
                         ? L.T("延迟 ", " latency ") + ms.Value + " ms"
                         : L.T("测速未通过：", "Speed test failed: ") + why + L.T("（账号密码可能有误、住宅已过期，或不支持经跳板连接）", " (the username or password may be wrong, the residential may have expired, or it does not accept connections through the jump)")));
@@ -286,7 +303,7 @@ namespace ExitLock
                 {
                     try
                     {
-                        ExitState x = Probe.Exits();
+                        ExitState x = Probe.Exits(slow: false, lookups: false); // only the IP and country are shown here
                         bool seen = x.Overseas != null && x.Overseas.Ok;
                         sb.Append(seen
                             ? L.T("\n海外出口：", "\nOverseas exit: ") + x.Overseas.Country + " " + x.Overseas.Ip + (Probe.IsLeak(x) ? L.T("  ✗ 疑似国内 IP，请检查", "  ✗ looks like a domestic IP: check it!") : "")
@@ -314,9 +331,13 @@ namespace ExitLock
         {
             var o = new Outcome();
             var sw = Stopwatch.StartNew();
+            bool first = true;
             while (sw.Elapsed.TotalSeconds < WaitSeconds)
             {
-                Thread.Sleep(3000);
+                // The reload is synchronous (CoreApi.ReloadConfig), so the first look comes almost at once;
+                // later ones every 3 s, as before.
+                Thread.Sleep(first ? 500 : 3000);
+                first = false;
                 if (!o.Loaded)
                 {
                     o.Loaded = CoreApi.RuntimeHas(since, needles);

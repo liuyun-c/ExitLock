@@ -90,9 +90,22 @@ function New-BuiltinHost([int]$Port = 7897) {
     return $h
 }
 
+# An adapter, by its name, is up. Read from .NET's list: Get-NetAdapter loads the NetAdapter CIM
+# module first, which costs the watchdog time every minute. Get-NetAdapter only when that list fails.
+function Test-AdapterUp([string]$Name) {
+    try {
+        foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($n.Name -eq $Name -and $n.OperationalStatus -eq [Net.NetworkInformation.OperationalStatus]::Up) { return $true }
+        }
+        return $false
+    } catch {
+        return [bool](Get-NetAdapter -Name $Name -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
+    }
+}
+
 # The built-in core's TUN adapter is up.
 function Test-BuiltinTun {
-    return [bool](Get-NetAdapter -Name $BuiltinTun -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
+    return (Test-AdapterUp $BuiltinTun)
 }
 
 # The mutex the watchdog holds while it starts the built-in core (its Enter-CoreStart): held, the

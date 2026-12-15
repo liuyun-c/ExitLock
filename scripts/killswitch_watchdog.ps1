@@ -102,6 +102,25 @@ function Test-CoreInstalling {
 # say: it keeps running, with only its proxy port). Started again once that has lasted 50 s (two
 # runs agree), then after 2, 4, 8, 16 and from then on 30 minutes. $Since: when first seen
 # (UTC), $Tries: starts so far, $Last: the last start (UTC). Returns note, wait or start.
+# Step 3's question for one watchdog task, read through the Task Scheduler's COM object: $true when it
+# must be registered again (missing, disabled, stops on battery, not SYSTEM at the highest level),
+# $false when it is fine, $null when COM could not tell (the caller asks Get-ScheduledTask then).
+function Test-TaskNeedsRepair([string]$Name) {
+    try {
+        $svc = New-Object -ComObject Schedule.Service
+        $svc.Connect()
+        $task = $null
+        try { $task = $svc.GetFolder('\').GetTask($Name) } catch { return $true } # not there
+        $d = $task.Definition
+        $user = [string]$d.Principal.UserId
+        $system = $user -eq 'SYSTEM' -or $user -eq 'S-1-5-18' -or $user -eq 'NT AUTHORITY\SYSTEM'
+        # RunLevel 1 = TASK_RUNLEVEL_HIGHEST
+        return (-not $task.Enabled) -or [bool]$d.Settings.DisallowStartIfOnBatteries -or
+            [bool]$d.Settings.StopIfGoingOnBatteries -or (-not $system) -or ([int]$d.Principal.RunLevel -ne 1)
+    } catch {
+        return $null
+    }
+}
 function Get-NoTunStep($Since, [int]$Tries, $Last, [datetime]$Now) {
     if (-not $Since -or $Since -gt $Now) { return 'note' }
     if (($Now - $Since).TotalSeconds -lt 50) { return 'wait' }
@@ -117,7 +136,7 @@ function ConvertTo-Utc([string]$Text) {
 function Repair-BuiltinTun([string]$StateFile) {
     $tunName = if ($coreHost.tun) { [string]$coreHost.tun } else { $BuiltinTun }
     $label = $coreHost.name + ' core'
-    if (Get-NetAdapter -Name $tunName -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' }) {
+    if (Test-AdapterUp $tunName) {
         if (Test-Path -LiteralPath $StateFile) {
             Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
             Log ($label + ': its TUN ' + $tunName + ' is up again')
@@ -213,7 +232,7 @@ function Restart-BuiltinCore([string]$TunName) {
     $up = $false
     for ($i = 0; $i -lt 60 -and -not $up; $i++) {
         Start-Sleep -Milliseconds 500
-        $up = [bool](Get-NetAdapter -Name $TunName -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
+        $up = Test-AdapterUp $TunName
     }
     return $up
 }
@@ -456,10 +475,14 @@ try {
     #    objects to register are made only when one needs it (they cost time every minute).
     foreach ($t in @(@{ Name = 'ExitLock'; Every = 1 }, @{ Name = 'ExitLockRepair'; Every = 5 })) {
         Stop-IfOff
-        $task = Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue
-        $needRegister = (-not $task) -or ($task.State -eq 'Disabled') -or
-            ([bool]$task.Settings.DisallowStartIfOnBatteries) -or ([bool]$task.Settings.StopIfGoingOnBatteries) -or
-            ([string]$task.Principal.UserId -ne 'SYSTEM') -or ([string]$task.Principal.RunLevel -ne 'Highest')
+        # Read through COM first (a few ms); Get-ScheduledTask (most of a second) only when COM cannot say.
+        $needRegister = Test-TaskNeedsRepair $t.Name
+        if ($null -eq $needRegister) {
+            $task = Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue
+            $needRegister = (-not $task) -or ($task.State -eq 'Disabled') -or
+                ([bool]$task.Settings.DisallowStartIfOnBatteries) -or ([bool]$task.Settings.StopIfGoingOnBatteries) -or
+                ([string]$task.Principal.UserId -ne 'SYSTEM') -or ([string]$task.Principal.RunLevel -ne 'Highest')
+        }
         if ($needRegister) {
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
             $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\watchdog.ps1"'

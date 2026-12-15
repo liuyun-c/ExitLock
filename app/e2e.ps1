@@ -236,6 +236,14 @@ try {
     Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 40) 'TUN up again'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online again'
 
+    Step 'the watchdog reads its own tasks as fine (it does not register them again each run)'
+    $wlog = Join-Path $guard 'watchdog.log'
+    $before = if (Test-Path -LiteralPath $wlog) { (Get-Item -LiteralPath $wlog).Length } else { 0 }
+    $code = Invoke-Script (Join-Path $guard 'watchdog.ps1') @()
+    $bytes = [IO.File]::ReadAllBytes($wlog)
+    $added = if ($bytes.Length -gt $before) { [Text.Encoding]::UTF8.GetString($bytes, [int]$before, $bytes.Length - [int]$before) } else { '' }
+    Check (-not ($added -match 'task registered/repaired')) 'no task registered again' $added.Trim()
+
     Step 'a core that died is started again (its task, the watchdog)'
     Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 3

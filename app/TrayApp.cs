@@ -300,6 +300,17 @@ namespace ExitLock
             Post(() => CheckSoon(1000, false));
         }
 
+        bool _exitPending, _exitPendingForce; // a check asked for while one was running (UI thread)
+
+        void RunPendingExitCheck()
+        {
+            if (!_exitPending || Volatile.Read(ref _exitBusy) == 1) return;
+            bool force = _exitPendingForce;
+            _exitPending = _exitPendingForce = false;
+            _lastExitCheck = DateTime.MinValue;
+            Tick(force, false);
+        }
+
         void CheckSoon(int delayMs, bool all)
         {
             _lastExitCheck = DateTime.MinValue;
@@ -392,8 +403,16 @@ namespace ExitLock
             // (the slow checks keep their own 5 minutes when the exit check is spaced wider)
             bool due = forceExits || (DateTime.Now - _lastExitCheck).TotalSeconds >= _pace.IntervalSec(DateTime.Now) ||
                        (DateTime.Now - _lastSlowCheck).TotalSeconds >= SlowIntervalSec;
+            if (due && Volatile.Read(ref _exitBusy) == 1 && (forceExits || _lastExitCheck == DateTime.MinValue))
+            {
+                // Asked for now (a switch, a network change, back from sleep) while a check is still running:
+                // run it as soon as that one ends, instead of waiting for the next 10 s tick.
+                _exitPending = true;
+                _exitPendingForce |= forceExits;
+            }
             if (due && Interlocked.CompareExchange(ref _exitBusy, 1, 0) == 0)
             {
+                _exitPending = false;
                 _lastExitCheck = DateTime.Now;
                 bool slow = forceExits || (DateTime.Now - _lastSlowCheck).TotalSeconds >= SlowIntervalSec;
                 if (slow) _lastSlowCheck = DateTime.Now;
@@ -427,6 +446,7 @@ namespace ExitLock
                     catch (Exception e) { App.Log("probe exits: " + e); }
                     finally { Interlocked.Exchange(ref _exitBusy, 0); }
                     if (x != null) Post(() => OnExits(x, epoch));
+                    Post(RunPendingExitCheck);
                 });
             }
         }
@@ -783,6 +803,23 @@ namespace ExitLock
             }
         }
 
+        DateTime _runnerDoneAt;    // when the open run page's task ended (UTC)
+
+        /// <summary>
+        /// The run page still tells the story, so balloons wait: its task is under way, or ended less
+        /// than a minute ago. A finished page left open (the window only hides on X) no longer
+        /// silences later warnings.
+        /// </summary>
+        bool RunnerSpeaks
+        {
+            get
+            {
+                RunnerForm r = _runner;
+                if (r == null || r.IsDisposed) return false;
+                return r.Busy || DateTime.UtcNow - _runnerDoneAt < TimeSpan.FromSeconds(60);
+            }
+        }
+
         // ------------------------------------------------------------ 更新后补齐
 
         readonly AfterUpdateView _after = new AfterUpdateView(); // the overview's banner
@@ -816,7 +853,7 @@ namespace ExitLock
                 else Balloon(8000, u.Title, u.Text, ToolTipIcon.Info);
                 return;
             }
-            if (now != null && (_runner == null || _runner.IsDisposed) && AfterNotified(now))
+            if (now != null && !RunnerSpeaks && AfterNotified(now))
                 Balloon(15000, L.T("ExitLock：有 " + now.Count + " 项设置要补齐", "ExitLock: " + now.Count + (now.Count == 1 ? " setting" : " settings") + " to finish"),
                     AfterBalloonText(now), ToolTipIcon.Info);
         }
@@ -894,7 +931,13 @@ namespace ExitLock
                 return;
             }
             string note = code == 0 ? null : L.T("自愈任务或浏览器设置未全部完成（原因见执行页的日志）。", "The watchdog or the browser settings did not all finish (the run log says why).");
-            if (profile) { ApplyAfterProfile(note); return; }
+            if (profile)
+            {
+                // the profile step's progress is on the overview's banner: show it there (the run's page stays in the side list)
+                if (code == 0 && _form != null && !_form.IsDisposed && _form.Visible) _form.ShowOverview();
+                ApplyAfterProfile(note);
+                return;
+            }
             _after.Busy = false;
             _after.ResultOk = code == 0;
             _after.Result = note ?? L.T("更新后的设置已全部补齐。", "The update's settings are all in place.");
@@ -1106,24 +1149,28 @@ namespace ExitLock
                     string msg = applyMsg, jump = switchedTo;
                     Post(() =>
                     {
+                        // One balloon for all of it: a second balloon would replace the first at once.
+                        var parts = new List<Tuple<string, string>>();
                         if (jump != null)
-                            Balloon(10000, L.T("已换用能连通的跳板", "Switched to a jump that works"),
+                            parts.Add(Tuple.Create(L.T("已换用能连通的跳板", "Switched to a jump that works"),
                                 L.T("原来的跳板连不上，订阅也下载不了，已换到「", "The jump in use did not answer and the subscription could not be downloaded, so ExitLock switched to \"") + jump +
-                                L.T("」。断网保护一直开启。", "\". Protection stayed on throughout."), ToolTipIcon.Info, ShowNodes);
+                                L.T("」。断网保护一直开启。", "\". Protection stayed on throughout.")));
                         if (ok)
-                            Balloon(10000, L.T("订阅中的跳板已自动更新", "Jumps updated from your subscription"),
-                                L.T(c + " 个跳板的设置已按订阅更新并生效。", c + (c == 1 ? " jump was" : " jumps were") + " updated from the subscription and applied."), ToolTipIcon.Info, ShowNodes);
+                            parts.Add(Tuple.Create(L.T("订阅中的跳板已自动更新", "Jumps updated from your subscription"),
+                                L.T(c + " 个跳板的设置已按订阅更新并生效。", c + (c == 1 ? " jump was" : " jumps were") + " updated from the subscription and applied.")));
                         else if (c > 0)
-                            Balloon(15000, L.T("订阅中的跳板有更新", "Jumps changed in your subscription"),
+                            parts.Add(Tuple.Create(L.T("订阅中的跳板有更新", "Jumps changed in your subscription"),
                                 (msg != null ? L.T("未能自动生效：", "Not applied on its own: ") + FirstLine(msg) + "\n" : "") +
                                 L.T(c + " 个跳板的设置已变化或已被删除。点击打开「管理节点」查看，确认后点击「保存并生效」。",
-                                    c + (c == 1 ? " jump was" : " jumps were") + " changed or removed. Click to open Nodes, look it over and click Save and apply."),
-                                ToolTipIcon.Info, ShowNodes);
+                                    c + (c == 1 ? " jump was" : " jumps were") + " changed or removed. Click to open Nodes, look it over and click Save and apply.")));
                         foreach (var t in tell)
-                            Balloon(15000, L.T("订阅下载失败", "The subscription could not be downloaded"),
+                            parts.Add(Tuple.Create(L.T("订阅下载失败", "The subscription could not be downloaded"),
                                 L.T("「", "\"") + t.Key + L.T("」已连续 ", "\" failed ") + SubFailsToTell + L.T(" 次下载失败：", " times in a row: ") + t.Value +
-                                L.T("\n订阅可能已过期或地址已更换，请到机场官网确认。现有跳板照常使用。", "\nThe subscription may have expired or moved; check with your provider. The jumps you have keep working."),
-                                ToolTipIcon.Warning, ShowNodes);
+                                L.T("\n订阅可能已过期或地址已更换，请到机场官网确认。现有跳板照常使用。", "\nThe subscription may have expired or moved; check with your provider. The jumps you have keep working.")));
+                        if (parts.Count == 0) return;
+                        string title = parts.Count == 1 ? parts[0].Item1 : L.T("ExitLock：订阅检查", "ExitLock: subscription check");
+                        string body = parts.Count == 1 ? parts[0].Item2 : string.Join("\n", parts.Select(x => "• " + x.Item1 + L.T("：", ": ") + FirstLine(x.Item2)));
+                        Balloon(tell.Count > 0 || parts.Count > 1 ? 15000 : 10000, title, body, tell.Count > 0 ? ToolTipIcon.Warning : ToolTipIcon.Info, ShowNodes);
                     });
                 }
             });
@@ -1156,13 +1203,41 @@ namespace ExitLock
                 f.Error = why ?? "";
                 if (f.Count < SubFailsToTell || f.Told) return false;
                 f.Told = true;
+                // Kept across restarts: the same failure is not told again after each start, only once it worked again.
+                List<string> told = SubToldRead();
+                if (told.Contains(s.Url)) return false;
+                told.Add(s.Url);
+                SubToldWrite(told);
                 return true;
             }
         }
 
         void SubWorked(string url)
         {
-            lock (_subFails) _subFails.Remove(url);
+            lock (_subFails)
+            {
+                _subFails.Remove(url);
+                List<string> told = SubToldRead();
+                if (told.Remove(url)) SubToldWrite(told);
+            }
+        }
+
+        static string SubToldPath { get { return Path.Combine(Paths.DataDir, "subscription-fail-told.txt"); } }
+
+        static List<string> SubToldRead()
+        {
+            try { return File.Exists(SubToldPath) ? File.ReadAllLines(SubToldPath, Encoding.UTF8).Where(l => l.Length > 0).ToList() : new List<string>(); }
+            catch { return new List<string>(); }
+        }
+
+        static void SubToldWrite(List<string> told)
+        {
+            try
+            {
+                if (told.Count == 0) { if (File.Exists(SubToldPath)) File.Delete(SubToldPath); }
+                else File.WriteAllLines(SubToldPath, told, new UTF8Encoding(false));
+            }
+            catch (Exception e) { App.Log("subscription told: " + e.Message); }
         }
 
         /// <summary>
@@ -1186,9 +1261,15 @@ namespace ExitLock
                 var tries = new List<string>();
                 if (ed.AutoJumpGroup != null && ed.AutoJumpGroup != now) tries.Add(ed.AutoJumpGroup);
                 tries.AddRange(ed.JumpOrder.Where(j => j != now && j != ed.AutoJumpGroup && ed.Jumps.Any(x => x.Name == j && x.IsProxy && !x.Dead)));
-                foreach (string t in tries.Where(members.Contains))
+                // all tested at once, the first in order that answers is taken (one dead jump no longer holds up the next)
+                List<string> order = tries.Where(members.Contains).ToList();
+                var tests = order.Select(n => System.Threading.Tasks.Task.Run(() => { string w; return CoreApi.Delay(n, out w).HasValue; })).ToList();
+                for (int i = 0; i < order.Count; i++)
                 {
-                    if (!CoreApi.Delay(t, out why).HasValue) continue;
+                    string t = order[i];
+                    bool answers;
+                    try { answers = tests[i].Result; } catch { answers = false; }
+                    if (!answers) continue;
                     // only the jump: with 只用跳板 it is the exit too, so the exit check expects a new IP
                     Post(ExpectExitChange);
                     string err = CoreApi.Select(ed.JumpGroup, t);
@@ -1342,7 +1423,7 @@ namespace ExitLock
         void NotifyOnce()
         {
             LocalState l = _local;
-            if (l == null || _runner != null || _verdict.State != Overall.Protected) return;
+            if (l == null || RunnerSpeaks || _verdict.State != Overall.Protected) return;
             try
             {
                 List<string> missing = l.MissingDirectApps;
@@ -1382,7 +1463,7 @@ namespace ExitLock
             if (s == Overall.Checking || _notified == s) return false;
             Overall? prev = _notified;
             _notified = s;
-            if (_runner != null) return false; // the runner window already tells the story
+            if (RunnerSpeaks) return false; // the runner window already tells the story
             switch (s)
             {
                 case Overall.Leak:
@@ -1826,6 +1907,7 @@ namespace ExitLock
             }
             _runner.Finished += r =>
             {
+                _runnerDoneAt = DateTime.UtcNow;
                 if (a.Key == "harden" || a.Key == "on" || a.Key == "setup-builtin") FolderAcl.Forget(); // deploy.ps1 tightens the folder too
                 RefreshNow();
                 if (done != null)
@@ -1931,8 +2013,14 @@ namespace ExitLock
         /// <summary>设置 → 代理内核 → 检查更新: the latest mihomo on GitHub, downloaded and swapped in after a confirmation.</summary>
         public void CheckCoreUpdate(IWin32Window owner)
         {
-            if (_coreChecking) return;
+            if (_coreChecking)
+            {
+                // a second click: say it is under way instead of nothing
+                Balloon(4000, L.T("内核更新", "Core update"), L.T("正在检查或下载内核更新，请稍候…", "Checking for or downloading a core update; one moment…"), ToolTipIcon.Info);
+                return;
+            }
             _coreChecking = true;
+            Balloon(4000, L.T("内核更新", "Core update"), L.T("正在检查内核更新…", "Checking for a core update…"), ToolTipIcon.Info);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string now = CoreHost.CoreVersion(CoreHost.InstalledCore());
@@ -1961,6 +2049,7 @@ namespace ExitLock
                         L.T("ExitLock · 更新内置内核？", "ExitLock · Update the built-in core?"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1,
                         L.T("下载并更新", "Download and update"), L.T("暂不更新", "Not now"));
                     if (r != DialogResult.Yes) { _coreChecking = false; return; }
+                    Balloon(6000, L.T("内核更新", "Core update"), L.T("正在下载内核 ", "Downloading core ") + b.Tag + L.T("，完成后会弹出管理员确认（UAC）…", "; Windows asks for administrator approval (UAC) once it is in…"), ToolTipIcon.Info);
                     ThreadPool.QueueUserWorkItem(__ =>
                     {
                         string zip = null, derr = null;
