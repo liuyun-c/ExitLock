@@ -62,8 +62,8 @@ namespace ExitLock
             {
                 r.Mark = Mark.Ok;
                 r.Offer = Offer.Off;
-                r.Text = L.T("已开启：Chrome、Edge、Firefox 只经 " + port + " 联网", "On: Chrome, Edge and Firefox connect only through " + port) + "\n" +
-                         L.T("内核停止时浏览器断网，不会用真实 IP 连出去；局域网页面照常", "With the core stopped they have no network, never the real IP; LAN pages work as before");
+                r.Text = L.T("已开启：浏览器只经 " + port + " 联网", "On: the browsers connect only through " + port) + "\n" +
+                         L.T("内核停止时浏览器断网，不用真实 IP；局域网照常", "With the core stopped they go offline, never the real IP; the LAN works");
                 return r;
             }
             if (!s.CoreRunning)
