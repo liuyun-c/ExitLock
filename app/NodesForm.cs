@@ -942,8 +942,8 @@ namespace ExitLock
                     ? L.T("此配置无法在这里修改：", "This profile cannot be changed here: ") + _ed.Problem + L.T("\n（", "\n(") + Path.GetFileName(_path) + L.T("）", ")")
                     : L.T("配置文件 ", "Profile ") + Path.GetFileName(_path) + " · " +
                       (_ed.NoResidential ? L.T("直连（本机 → 节点 → 网站，尚未添加住宅）", "Direct (PC → node → site, no residential yet)") : _directView ? L.T("直连（本机 → 节点 → 网站）", "Direct (PC → node → site)") :
-                       _ed.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)") : L.T("仅住宅（本机 → 住宅 → 网站，无跳板）", "Residential only (PC → residential → site, no jump)"));
-                _lbInfo.ForeColor = _ed.Problem != null ? Theme.BadText : Theme.Muted;
+                       _ed.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)") : L.T("仅住宅（本机 → 住宅 → 网站，无跳板）\nSOCKS5 不加密：账号密码和访问的域名以明文经过本地网络。添加跳板即改为链式代理。", "Residential only (PC → residential → site, no jump)\nSOCKS5 is not encrypted: the username, password and the domains you visit cross the local network in plain text. Add a jump to switch to Chained."));
+                _lbInfo.ForeColor = _ed.Problem != null ? Theme.BadText : _ed.Problem == null && !_ed.Chain ? Theme.WarnText : Theme.Muted;
             }
             _body.Enabled = ok;
 
