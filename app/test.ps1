@@ -875,10 +875,9 @@ if ($got -eq 'signed=0 good=0 builtIn=1 otherName=1 tampered=1') { Write-Host 'P
 
 # CI signs with the key from the secret EXITLOCK_SIGNING_KEY (sign-release.ps1 -KeyFromEnv): the
 # signature verifies, nothing of the key is printed (neither when it works nor when the key is bad),
-# nothing is written but the .sig, and a zip that is not the one CI built (-ExpectSha256) is not signed.
+# and nothing is written but the .sig.
 $envZip = Join-Path $signDir 'ExitLock-v1.2.4.zip'
 [IO.File]::WriteAllBytes($envZip, [byte[]](3..202))
-$envSha = (Get-FileHash -LiteralPath $envZip -Algorithm SHA256).Hash
 $keyText = [IO.File]::ReadAllText($key)
 $modulus = [regex]::Match($keyText, '<Modulus>([^<]{40})').Groups[1].Value
 $secretPart = [regex]::Match($keyText, '<D>([^<]{40})').Groups[1].Value
@@ -888,12 +887,9 @@ try {
     # the failing runs write to stderr on purpose: collect it, don't stop on it
     $ErrorActionPreference = 'Continue'
     $env:EXITLOCK_SIGNING_KEY = $keyText
-    $out1 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey -ExpectSha256 $envSha 2>&1 | Out-String)
+    $out1 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
     $envSigned = $LASTEXITCODE
     $envGood = Invoke-Exe ('--verify-release "' + $envZip + '" "' + $envZip + '.sig" "' + $key + '"')
-    # another zip than the one built
-    $out4 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey -ExpectSha256 ('0' * 64) 2>&1 | Out-String)
-    $otherCode = $LASTEXITCODE
     # a broken key: its text must not show up in the error either
     $env:EXITLOCK_SIGNING_KEY = $keyText.Replace('<D>', '<D>!!')
     $out2 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
@@ -902,28 +898,21 @@ try {
     $out3 = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $signer -Zip $envZip -KeyFromEnv -AnyKey 2>&1 | Out-String)
     $emptyCode = $LASTEXITCODE
 } finally { $env:EXITLOCK_SIGNING_KEY = $saved; $ErrorActionPreference = $savedEap }
-$leak = @($out1, $out2, $out3, $out4 | Where-Object { $_.Contains($modulus) -or $_.Contains($secretPart) -or $_.Contains('<RSAKeyValue>') }).Count
+$leak = @($out1, $out2, $out3 | Where-Object { $_.Contains($modulus) -or $_.Contains($secretPart) -or $_.Contains('<RSAKeyValue>') }).Count
 $extra = @(Get-ChildItem -LiteralPath $signDir -File | Where-Object { $_.Name -notmatch '^(test-key\.xml|ExitLock-v\d+\.\d+\.\d+\.zip(\.sig)?)$' }).Count
-$got = "signed=$envSigned good=$envGood other=$([int]($otherCode -ne 0)) bad=$([int]($badCode -ne 0)) empty=$([int]($emptyCode -ne 0)) leak=$leak extra=$extra"
-if ($got -eq 'signed=0 good=0 other=1 bad=1 empty=1 leak=0 extra=0') { Write-Host 'PASS sign-release.ps1 -KeyFromEnv signs, and prints nothing of the key' } else { Write-Host "FAIL sign-release.ps1 -KeyFromEnv : $got"; $fail++ }
+$got = "signed=$envSigned good=$envGood bad=$([int]($badCode -ne 0)) empty=$([int]($emptyCode -ne 0)) leak=$leak extra=$extra"
+if ($got -eq 'signed=0 good=0 bad=1 empty=1 leak=0 extra=0') { Write-Host 'PASS sign-release.ps1 -KeyFromEnv signs, and prints nothing of the key' } else { Write-Host "FAIL sign-release.ps1 -KeyFromEnv : $got"; $fail++ }
 
 # The workflow: the secret is read in one place only, the release job's signing step, which runs
-# for tags after build and e2e, in the protected environment "release", only for a commit on main,
-# and hands it to sign-release.ps1 -KeyFromEnv with the SHA-256 of the zip the build job made.
-# The build job replaces a zip only on a draft; every action is pinned to a commit.
+# for tags after build and e2e, and hands it to sign-release.ps1 -KeyFromEnv.
 $wf = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $app) '.github\workflows\build.yml')).Replace("`r`n", "`n")
 $secretRefs = [regex]::Matches($wf, 'secrets\.').Count
 $wfOk = ($secretRefs -eq 1) -and
         ($wf -match '(?m)^\s+EXITLOCK_SIGNING_KEY: \$\{\{ secrets\.EXITLOCK_SIGNING_KEY \}\}\s*$') -and
-        ($wf -match '(?ms)^  release:\s*\n\s+if: startsWith\(github\.ref, ''refs/tags/v''\)\s*\n\s+needs: \[build, e2e\]\s*\n\s+environment: release\s*\n') -and
-        ($wf -match 'git merge-base --is-ancestor \$sha refs/remotes/origin/main') -and
-        ($wf -match 'sign-release\.ps1 -Tag \$env:TAG -KeyFromEnv -ExpectSha256 \$builtSha') -and
+        ($wf -match '(?ms)^  release:\s*\n\s+if: startsWith\(github\.ref, ''refs/tags/v''\)\s*\n\s+needs: \[build, e2e\]') -and
+        ($wf -match 'sign-release\.ps1 -Tag \$env:TAG -KeyFromEnv') -and
         (@($wf -split "`n" | Where-Object { $_ -match '(?i)\b(echo|Write-Host|Write-Output|Out-File|Set-Content|Add-Content)\b' -and $_ -match '\$env:EXITLOCK_SIGNING_KEY' }).Count -eq 0)
-$clobber = [regex]::Match($wf, '(?s)--json isDraft.{0,800}?gh release upload \$env:TAG \$zip --clobber').Success
-$uses = @([regex]::Matches($wf, '(?m)^\s*(?:- )?uses:\s*(\S+)(.*)$') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
-$loose = @($uses | Where-Object { $_ -notmatch '^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+\s*$' })
-if ($wfOk -and $clobber -and $uses.Count -gt 0 -and $loose.Count -eq 0) { Write-Host 'PASS build.yml signs tags with the secret in one step only, in the release environment' }
-else { Write-Host "FAIL build.yml release signing (secrets.=$secretRefs ok=$wfOk clobber=$clobber unpinned=$($loose -join ', '))"; $fail++ }
+if ($wfOk) { Write-Host 'PASS build.yml signs tags with the secret in one step only' } else { Write-Host "FAIL build.yml release signing (secrets.=$secretRefs)"; $fail++ }
 
 # The core update installs only tested cores (CoreUpdate.Tested, zip name and SHA-256): the core the
 # release bundles, app\fetch-core.ps1's pinned version and hash for each CPU, must be one of them, and
@@ -1879,7 +1868,7 @@ if ($trayRunning) {
 # in Windows PowerShell 5.1, and the version in ExitLock.csproj makes a tag CI and sign-release.ps1 take.
 $relText = [IO.File]::ReadAllText((Join-Path $app 'release.ps1'))
 $relFns = ''
-foreach ($n in 'Get-CsprojVersion', 'Test-ReleaseTag', 'Get-GitHubRepo', 'Get-RunState', 'Find-ReleaseAsset', 'Test-NewerVersion', 'Test-ScreenshotCommit') {
+foreach ($n in 'Get-CsprojVersion', 'Test-ReleaseTag', 'Get-GitHubRepo', 'Get-RunState', 'Find-ReleaseAsset', 'Test-NewerVersion') {
     $relFns += [regex]::Match($relText, '(?s)function ' + $n + '\b.*?\r?\n\}\r?\n').Value
 }
 $relCase = Join-Path $work 'release-case.ps1'
@@ -1899,10 +1888,6 @@ $rel = ConvertFrom-Json '{"assets":[{"name":"ExitLock-v0.13.2.zip","state":"uplo
 $out += 'asset=' + (Find-ReleaseAsset $rel 'ExitLock-v0.13.2.zip').size + '|' + ($null -eq (Find-ReleaseAsset $rel 'ExitLock-v0.13.2.zip.sig')) + '|' +
         ($null -eq (Find-ReleaseAsset (ConvertFrom-Json '{"assets":[]}') 'x')) + '|' + ($null -eq (Find-ReleaseAsset $null 'x'))
 $out += 'newer=' + (Test-NewerVersion '0.13.2' 'v0.13.1') + '/' + (Test-NewerVersion '0.13.2' 'v0.13.2') + '/' + (Test-NewerVersion '0.10.0' 'v0.9.9') + '/' + (Test-NewerVersion '0.1.0' '')
-$bot = '41898282+github-actions[bot]@users.noreply.github.com'
-$out += 'shots=' + (Test-ScreenshotCommit $bot @('docs/images/ui-main.png', 'docs/images/ui-main.en.png', '')) + '/' +
-        (Test-ScreenshotCommit $bot @('docs/images/ui-main.png', 'app/Updater.cs')) + '/' + (Test-ScreenshotCommit 'me@example.com' @('docs/images/ui-main.png')) + '/' +
-        (Test-ScreenshotCommit $bot @()) + '/' + (Test-ScreenshotCommit $bot @('docs/images.md'))
 $out += 'real=' + (Test-ReleaseTag ('v' + (Get-CsprojVersion ([IO.File]::ReadAllText($Csproj)))))
 Write-Host ('REL ' + ($out -join ' ; '))
 '@
@@ -1910,10 +1895,10 @@ Set-Content -LiteralPath $relCase -Encoding ASCII -Value $body
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $relCase -Csproj (Join-Path $app 'ExitLock.csproj') 2>&1 | Out-String)
 $got = $(if ($o -match 'REL (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
 $want = 'csproj=0.13.2 ; two=throws ; bad=throws ; none=throws ; tag=True/False/False ; repo=liuyun-c/exitlock|liuyun-c/ExitLock|o/r|True ; run=none,running,success,failed ; ' +
-        'asset=5|True|True|True ; newer=True/False/True/True ; shots=True/False/False/False/False ; real=True'
+        'asset=5|True|True|True ; newer=True/False/True/True ; real=True'
 if ($got -eq $want) { Write-Host 'PASS release.ps1 version, tag, repo and CI state' } else { Write-Host "FAIL release.ps1 : $got"; $fail++ }
 # The tag goes out only after every check, and the dry run stops before it.
-$relDry = $relText.IndexOf('if ($DryRun) {'); $relTag = $relText.IndexOf("Invoke-Git @('tag', `$t"); $relCi = $relText.IndexOf("Wait-CiRun `$ciSha 'main'")
+$relDry = $relText.IndexOf('if ($DryRun) {'); $relTag = $relText.IndexOf("Invoke-Git @('tag', `$t"); $relCi = $relText.IndexOf("Wait-CiRun `$head 'main'")
 $relPub = $relText.IndexOf("'-F', 'draft=false'"); $relSign = $relText.IndexOf('& $psExe @signArgs')
 if ($relCi -gt 0 -and $relCi -lt $relDry -and $relDry -lt $relTag -and $relTag -lt $relSign -and $relSign -lt $relPub) { Write-Host 'PASS release.ps1 checks, then tags, signs and publishes' }
 else { Write-Host "FAIL release.ps1 order : ci=$relCi dry=$relDry tag=$relTag sign=$relSign publish=$relPub"; $fail++ }

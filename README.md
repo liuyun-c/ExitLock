@@ -379,17 +379,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1 -DryRun   # 
 powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 发布（发布前询问；加 -Yes 不询问）
 ```
 
-`release.ps1` 先检查：已安装并登录 GitHub CLI（`gh`，`sign-release.ps1` 也用它）、当前在 main 分支、没有未提交的修改、与 origin/main 是同一个提交、标签 `v<Version>` 在本地和 GitHub 上都不存在且没有同名 Release、版本号高于最新发布的版本、签名私钥存在、这个提交在 main 上的 CI 已通过（仍在运行时等它结束，失败则停止；CI 自动提交的截图提交只改 docs/images、没有自己的 CI，这时看它上一个提交的 CI）。然后推送标签，每 20 秒查看一次标签的 CI（最长 40 分钟，`-TimeoutMinutes` 可改），等草稿 Release 和 zip 出现后运行 `app\sign-release.ps1 -Tag v<Version>` 签名并上传 .sig，确认签名已在 Release 上，列出版本、文件和大小、链接，确认后把草稿发布为最新版本。标签推送之后任何一步失败，脚本都会说明此时的状态（标签、CI、草稿、zip 和签名）并给出继续的命令：排除问题后（CI 失败时在 GitHub 上重新运行失败的任务）运行 `app\release.ps1 -Resume -Tag v<Version>`，从等待 CI 处继续；在询问时回答 N 也可以之后用同一命令发布。
+`release.ps1` 先检查：已安装并登录 GitHub CLI（`gh`，`sign-release.ps1` 也用它）、当前在 main 分支、没有未提交的修改、与 origin/main 是同一个提交、标签 `v<Version>` 在本地和 GitHub 上都不存在且没有同名 Release、版本号高于最新发布的版本、签名私钥存在、这个提交在 main 上的 CI 已通过（仍在运行时等它结束，失败则停止）。然后推送标签，每 20 秒查看一次标签的 CI（最长 40 分钟，`-TimeoutMinutes` 可改），等草稿 Release 和 zip 出现后运行 `app\sign-release.ps1 -Tag v<Version>` 签名并上传 .sig，确认签名已在 Release 上，列出版本、文件和大小、链接，确认后把草稿发布为最新版本。标签推送之后任何一步失败，脚本都会说明此时的状态（标签、CI、草稿、zip 和签名）并给出继续的命令：排除问题后（CI 失败时在 GitHub 上重新运行失败的任务）运行 `app\release.ps1 -Resume -Tag v<Version>`，从等待 CI 处继续；在询问时回答 N 也可以之后用同一命令发布。
 
-**在 GitHub 上自动签名并发布：** 签名私钥只存为 GitHub 环境（Environment）`release` 的机密，不要存为仓库机密：仓库机密任何工作流运行都能读取，环境机密只有受保护、经你批准的 release 任务能读取（以前存过仓库机密 `EXITLOCK_SIGNING_KEY` 的，请在 Settings → Secrets and variables → Actions 中删除）。一次性设置如下（GitHub 网页只有英文界面，下面照界面上的文字写）：
-
-1. Settings → Environments → New environment，Name 填 `release` → Configure environment（已经存在时直接点 `release`）。
-2. Deployment protection rules：勾选 Required reviewers，添加你自己；不要勾选 Prevent self-review（否则没有人能批准你自己推送的标签）；点 Save protection rules。
-3. Deployment branches and tags：选 Selected branches and tags → Add deployment branch or tag rule → Ref type 选 Tag，Name pattern 填 `v*` → Add rule。
-4. Environment secrets → Add environment secret：Name 填 `EXITLOCK_SIGNING_KEY`，Value 填 `release-signing-key.xml` 的全部文本 → Add secret。
-5. （可选）Settings → Rules → Rulesets → New ruleset → New tag ruleset：Ruleset name 随意，Enforcement status 选 Active，Bypass list → Add bypass 选 Repository admin，Target tags → Add target → Include by pattern 填 `v*`，勾选 Restrict creations、Restrict updates 和 Restrict deletions → Create。这样只有你能创建、移动或删除 `v*` 标签。
-
-设置好后推送 `v<Version>` 标签即可：编译、测试和两种端到端测试全部通过后，CI 的 release 任务等你批准（在这次运行的页面点 Review deployments → 勾选 release → Approve and deploy）；只批准你自己推送到 main 的提交上的标签。批准后它先确认标签所在的提交在 main 上、草稿上的 zip 与这次运行编译出的 zip 完全相同（SHA-256），再用私钥签名、上传 .sig 并发布为最新版本。私钥只在签名那一步的环境变量中，不写入磁盘、不出现在日志或产物里。已发布的 Release 上的 zip 不会被重新运行的 CI 替换（只替换草稿上的）。发布说明取自 `docs/releases/v<Version>.md`（没有时由 GitHub 按提交生成；草稿上已手写的说明会保留）。想先检查再手动发布，把仓库变量 `EXITLOCK_RELEASE_DRAFT` 设为 `true`，CI 只签名、保留草稿。没有设置这个机密时，仍按上面的方式在本机签名发布；`release.ps1` 在两种情况下都可以用（release 任务等待批准时它会提示你去批准；有机密时它会看到 CI 已发布并结束）。这样，仅有仓库的推送权限或被盗的令牌拿不到签名；但你自己的 GitHub 账号，或你的能批准部署的令牌被盗，仍可能被拿去签名假更新：请为账号开启两步验证，不要留着带 repo 权限的经典令牌，并在本机离线保留一份私钥。
+**在 GitHub 上自动签名并发布：** 把签名私钥的内容存为仓库的 Actions 机密（Settings → Secrets and variables → Actions → New repository secret，名称 `EXITLOCK_SIGNING_KEY`，值为 `release-signing-key.xml` 的全部文本）后，推送 `v<Version>` 标签即可：编译、测试和两种端到端测试全部通过后，CI 的 release 任务用这个私钥签名草稿上的 zip、上传 .sig 并发布为最新版本。私钥只在签名那一步的环境变量中，不写入磁盘、不出现在日志或产物里。发布说明取自 `docs/releases/v<Version>.md`（没有时由 GitHub 按提交生成；草稿上已手写的说明会保留）。想先检查再手动发布，把仓库变量 `EXITLOCK_RELEASE_DRAFT` 设为 `true`，CI 只签名、保留草稿。没有设置这个机密时，仍按上面的方式在本机签名发布；设置之后 `release.ps1` 也可以继续用，它会看到 CI 已发布并结束。私钥存在 GitHub 上意味着 GitHub 账号被盗时可能被拿去签名假更新：请为账号开启两步验证，并在本机离线保留一份私钥。
 
 发布前想在自己电脑上确认更新的回滚（复制失败或新版本启动即退出时还原旧版本）是否正常，不必发新版本，也不会动到已安装的程序：见 [`docs/update-rollback-test.md`](docs/update-rollback-test.md)。
 

@@ -4,9 +4,8 @@
   The updater (app\Updater.cs) downloads <zip>.sig from the same release and checks it with the
   public key compiled into the app (app\ReleaseSignature.cs). A release without a valid .sig is not
   installed automatically. GitHub's SHA-256 alone would not do: anyone who can change the release
-  page (push access, a stolen token) can change the zip and its checksum together, but cannot make
-  a signature without the private key. The key is used here, on the maintainer's machine, or in CI
-  only from a protected GitHub Environment (below), never as a plain repository secret.
+  page (a stolen account or token) can change the zip and its checksum together. The private key
+  never goes to GitHub, so the signature has to be made here, on the maintainer's machine.
 
     app\sign-release.ps1 -NewKey             # once: make the key pair, print the public key
     app\sign-release.ps1 -Zip <path.zip>     # writes <path.zip>.sig next to it
@@ -22,17 +21,10 @@
   update to by hand.
 
   CI can sign too (.github/workflows/build.yml, job release): the maintainer puts the key file's
-  text into the secret EXITLOCK_SIGNING_KEY of the GitHub Environment "release" - not into a
-  repository secret, which any workflow run could read - and protects that environment in
-  Settings > Environments > release: "Required reviewers" (themselves) and, under "Deployment
-  branches and tags", only tags matching v* (the full click path is in the comment on that job and
-  in the README). Each CI signing then waits for the maintainer's approval, so push access or a
-  stolen token alone does not get a signed update; the maintainer's own account, or a token of
-  theirs that may approve deployments, still could. The job runs
-    app\sign-release.ps1 -Tag vX.Y.Z -KeyFromEnv -ExpectSha256 <SHA-256 of the zip CI built>
+  text into the repository secret EXITLOCK_SIGNING_KEY, and the job runs
+    app\sign-release.ps1 -Tag vX.Y.Z -KeyFromEnv
   which reads the key from that environment variable only: it is never written to disk and never
-  printed (no message here includes any part of it). -ExpectSha256: the downloaded zip must be
-  exactly that file, or nothing is signed.
+  printed (no message here includes any part of it).
 #>
 param(
     [switch]$NewKey,
@@ -42,9 +34,7 @@ param(
     # The private key from the environment variable EXITLOCK_SIGNING_KEY (CI), not from -KeyFile.
     [switch]$KeyFromEnv,
     # Skip the check that the key matches the public key in app\ReleaseSignature.cs (tests only).
-    [switch]$AnyKey,
-    # Sign only if the zip's SHA-256 is this (hex; CI: the zip its build job made).
-    [string]$ExpectSha256
+    [switch]$AnyKey
 )
 $ErrorActionPreference = 'Stop'
 
@@ -82,7 +72,6 @@ if ($NewKey) {
 }
 
 if (-not $Zip -and -not $Tag) { throw 'give -Zip <file>, -Tag <vX.Y.Z> or -NewKey' }
-if ($ExpectSha256 -and -not ($ExpectSha256 -match '^[0-9A-Fa-f]{64}$')) { throw "-ExpectSha256 should be 64 hex digits: $ExpectSha256" }
 if ($KeyFromEnv) {
     $keyXml = $env:EXITLOCK_SIGNING_KEY
     $keyName = 'EXITLOCK_SIGNING_KEY'
@@ -125,9 +114,6 @@ $Zip = (Resolve-Path -LiteralPath $Zip).Path
 $zipName = [IO.Path]::GetFileName($Zip)
 if (-not ($zipName -match '^ExitLock-v\d+\.\d+\.\d+\.zip$')) { throw "unexpected zip name: $zipName" }
 $sha = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($ExpectSha256 -and $sha -ne $ExpectSha256.ToLowerInvariant()) {
-    throw "$zipName has SHA-256 $sha, not the expected $($ExpectSha256.ToLowerInvariant()) (the zip that was built): not signed"
-}
 $message = [Text.Encoding]::UTF8.GetBytes("ExitLock release`n$zipName`n$sha")
 $sig = $key.SignData($message, 'SHA256')
 

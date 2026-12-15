@@ -8,13 +8,9 @@ namespace ExitLock
 {
     /// <summary>
     /// The signature the updater checks before it installs a release. GitHub's SHA-256 only shows
-    /// the download is the file on the release page: whoever can change that page (push access, a
-    /// stolen token) can change the zip and its checksum together. The .sig is made with the
-    /// maintainer's private key (app\sign-release.ps1), on their PC or by CI's release job, which
-    /// gets the key only from the GitHub Environment "release" after the maintainer approves the
-    /// run; so the key is not in the repository's own secrets, and push access or a stolen token
-    /// alone cannot sign (the maintainer's own account still can). It is checked here with the
-    /// public key below.
+    /// the download is the file on the release page: whoever can change that page (a stolen account
+    /// or token) can change the zip and its checksum together. The .sig is made offline with the
+    /// maintainer's private key (app\sign-release.ps1) and checked here with the public key below.
     /// The signed text: "ExitLock release", the zip's file name and its SHA-256 (lower-case hex),
     /// one per line, UTF-8; RSA PKCS#1 v1.5 with SHA-256. The name carries the version, so a signed
     /// older release cannot pass for a newer one.

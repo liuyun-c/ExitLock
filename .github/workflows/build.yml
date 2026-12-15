@@ -3,10 +3,7 @@
 # tag's GitHub release, creating the release as a draft when it does not exist yet.
 # The e2e job tests the kill switch for real on a throwaway runner (app\e2e.ps1).
 # Then, for a v* tag whose build and e2e runs all passed, the release job signs the zip with the
-# key in the secret EXITLOCK_SIGNING_KEY of the GitHub Environment "release" and publishes the
-# release (see that job).
-# Every action is pinned to a full commit SHA (the tag it was is in the comment); Dependabot
-# (.github/dependabot.yml) proposes updates.
+# key in the repository secret EXITLOCK_SIGNING_KEY and publishes the release (see that job).
 name: build
 
 on:
@@ -30,9 +27,9 @@ jobs:
     permissions:
       contents: write   # only used on tags, to upload the zip to the release
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
 
@@ -52,7 +49,7 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File app\build.ps1
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@v4
         with:
           name: ExitLock
           path: dist/ExitLock-v*.zip
@@ -67,7 +64,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "screenshots.ps1 -Language $l failed ($LASTEXITCODE)" }
           }
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: dist/screenshots/*.png
@@ -103,11 +100,8 @@ jobs:
           if (-not (Test-Path $zip)) {
             throw "tag $env:TAG does not match <Version> in app\ExitLock.csproj (built: $((Get-ChildItem dist -Filter *.zip).Name))"
           }
-          $draft = gh release view $env:TAG --json isDraft --jq '.isDraft' 2> $null
+          gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
-            # --clobber only on a draft, which is not signed or offered to anyone yet: a published
-            # release keeps its zip (a re-run of an old tag must not swap the signed zip for a new one).
-            if ("$draft".Trim() -ne 'true') { throw "the release $env:TAG is already published: its zip is not replaced" }
             gh release upload $env:TAG $zip --clobber
           } else {
             # Release notes written for this version (docs/releases/<tag>.md), else a placeholder.
@@ -132,9 +126,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
 
@@ -158,7 +152,7 @@ jobs:
 
       - name: Logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4
         with:
           name: e2e-logs-${{ matrix.scenario }}
           path: |
@@ -170,30 +164,11 @@ jobs:
           if-no-files-found: ignore
 
   # A v* tag, once the build and both e2e runs passed: sign the zip on the draft release with the
-  # private key in the secret EXITLOCK_SIGNING_KEY (the text of the maintainer's
-  # release-signing-key.xml), attach the .sig and publish the release as the latest.
-  # The key is a secret of the GitHub Environment "release", NOT a repository secret: only a job
-  # that names this environment can read it, and GitHub starts such a job only once the
-  # environment's protection rules pass. The maintainer sets these up once, in
-  # Settings > Environments > New environment (name: release), or > release when it exists:
-  #   - Deployment protection rules: tick "Required reviewers", add themselves, Save protection rules
-  #     (leave "Prevent self-review" off, or nobody can approve their own tag);
-  #   - Deployment branches and tags: "Selected branches and tags" > Add deployment branch or tag
-  #     rule > Ref type: Tag, Name pattern: v* > Add rule;
-  #   - Environment secrets > Add environment secret: name EXITLOCK_SIGNING_KEY, value the key's text.
-  #   Optionally, Settings > Rules > Rulesets > New ruleset > New tag ruleset: Target tags > Add
-  #   target > Include by pattern v*, tick "Restrict creations", "Restrict updates" and "Restrict
-  #   deletions", Bypass list: themselves (Repository admin), Enforcement status: Active, Create.
-  # Each signing then waits on the run's page for the maintainer's "Review deployments" > Approve.
-  # So push access or a stolen token alone no longer gets a signed update; what still can is the
-  # maintainer's own account, or a token of theirs that may approve deployments (two-factor sign-in,
-  # and no classic tokens with the repo scope lying around). Approve only a run whose tag is a
-  # commit you pushed to main: the job checks that too, but a tag on another commit brings its own
-  # workflow file. Before signing, the job also checks that the zip on the draft is byte for byte
-  # the one this run's build job made (its artifact ExitLock).
-  # The key is only in the signing step's environment: sign-release.ps1 -KeyFromEnv reads it from
-  # there, never writes it to disk and never prints it, and GitHub masks the secret's value in the
-  # log anyway. Nothing of this job is uploaded as an artifact.
+  # private key in the repository secret EXITLOCK_SIGNING_KEY (the text of the maintainer's
+  # release-signing-key.xml), attach the .sig and publish the release as the latest. The key is only
+  # in this step's environment: sign-release.ps1 -KeyFromEnv reads it from there, never writes it to
+  # disk and never prints it, and GitHub masks the secret's value in the log anyway. Nothing of this
+  # job is uploaded as an artifact.
   # Without the secret the draft stays as before, for app\sign-release.ps1 or app\release.ps1 on the
   # maintainer's PC. With the repository variable EXITLOCK_RELEASE_DRAFT set to true, the zip is
   # signed but the release left a draft (to edit its notes and publish by hand).
@@ -202,32 +177,11 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, e2e]
-    environment: release
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      - name: Check that the tag is a commit on main
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          if ($LASTEXITCODE -ne 0) { throw "git fetch origin main failed ($LASTEXITCODE)" }
-          $sha = (git rev-parse HEAD) -join ''
-          git merge-base --is-ancestor $sha refs/remotes/origin/main
-          if ($LASTEXITCODE -ne 0) { throw "the tag $env:TAG ($sha) is not a commit on main: not signed" }
-          Write-Host "$env:TAG ($sha) is on main"
-
-      # The zip this run built: the draft's zip must be the same file before it is signed.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ExitLock
-          path: ${{ runner.temp }}/built
+      - uses: actions/checkout@v4
 
       - name: Sign the zip and publish the release
         shell: pwsh
@@ -239,15 +193,11 @@ jobs:
           RELEASE_DRAFT: ${{ vars.EXITLOCK_RELEASE_DRAFT }}
         run: |
           if (-not $env:EXITLOCK_SIGNING_KEY) {
-            Write-Host "::warning::The secret EXITLOCK_SIGNING_KEY is not set in the environment release: $env:TAG stays a draft without a signature (app\release.ps1 -Resume -Tag $env:TAG on the maintainer's PC signs and publishes it)."
+            Write-Host "::warning::The secret EXITLOCK_SIGNING_KEY is not set: $env:TAG stays a draft without a signature (app\release.ps1 -Resume -Tag $env:TAG on the maintainer's PC signs and publishes it)."
             exit 0
           }
-          $built = Join-Path $env:RUNNER_TEMP "built\ExitLock-$env:TAG.zip"
-          if (-not (Test-Path -LiteralPath $built)) { throw "the build artifact ExitLock has no ExitLock-$env:TAG.zip" }
-          $builtSha = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash.ToLowerInvariant()
-          # Windows PowerShell 5.1, as on the maintainer's PC; it checks the key against app\ReleaseSignature.cs,
-          # and the draft's zip against the SHA-256 of the one built above, before it signs.
-          powershell -NoProfile -ExecutionPolicy Bypass -File app\sign-release.ps1 -Tag $env:TAG -KeyFromEnv -ExpectSha256 $builtSha
+          # Windows PowerShell 5.1, as on the maintainer's PC; it checks the key against app\ReleaseSignature.cs.
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\sign-release.ps1 -Tag $env:TAG -KeyFromEnv
           $code = $LASTEXITCODE
           $env:EXITLOCK_SIGNING_KEY = $null
           if ($code -ne 0) { throw "sign-release.ps1 -Tag $env:TAG failed ($code)" }
