@@ -827,8 +827,8 @@ namespace ExitLock
 
             bool standard = _fakeStandard || CoreCheck.StandardAccount();
             SetCheck(_p0Account, !standard, standard
-                ? L.T("当前 Windows 账户不是管理员：使用其他账户的密码授权时，部署将修改那个账户的设置。请先将当前账户改为管理员（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署",
-                      "This Windows account is not an administrator: approving with another account's password would set up that account instead. Make this account an administrator first (Settings → Accounts → Other users → Change account type), then sign out and back in")
+                ? L.T("当前 Windows 账户不是管理员，ExitLock 无法在这个账户下部署（用其他账户的密码授权，改的会是那个账户的设置）。请让这台电脑的管理员把你的账户改为管理员（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署；在此之前 ExitLock 不会开机自动启动",
+                      "This Windows account is not an administrator, so ExitLock cannot be set up in it (approving with another account's password would set up that account instead). Ask this PC's administrator to make your account an administrator (Settings → Accounts → Other users → Change account type), then sign out and back in and set up again; until then ExitLock does not start at login")
                 : L.T("当前 Windows 账户是管理员", "This Windows account is an administrator"));
 
             string verge = Paths.FindClashVergeExe();
@@ -1783,6 +1783,7 @@ namespace ExitLock
             if (code == 0)
             {
                 _deployed = true;
+                if (_app != null) _app.EnableAutostartAfterSetup();
                 _p5Status.Set(Mark.Ok, L.T("部署完成，普通验收 1-9 全部通过。", "Setup is done, and acceptance 1-9 passed."));
                 if (Express) Phase(2, Mark.Ok, PhaseNames[2]);
                 UpdateButtons();

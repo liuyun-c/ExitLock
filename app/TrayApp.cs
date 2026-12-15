@@ -210,7 +210,10 @@ namespace ExitLock
 
         void FirstRun()
         {
-            try { Shell.SetAutostart(true); } catch (Exception e) { App.Log("autostart: " + e.Message); }
+            // Start at login only once set up (EnableAutostartAfterSetup): a PC where setup was never
+            // finished (tried and left, or a standard account that cannot set up) gets no wizard at
+            // every sign-in. Already set up (an update, a copied folder): on as before.
+            if (File.Exists(Paths.OffScript)) EnableAutostartAfterSetup();
             if (File.Exists(Paths.OffScript) && !File.Exists(Shell.EmergencyShortcutPath)) CreateShortcut(false);
             Balloon(8000, L.T("ExitLock 已在右下角运行", "ExitLock is running at the bottom right"),
                 L.T("盾牌的颜色表示状态：绿色为保护中，橙色为需要注意，红色为存在问题。单击查看详情，右键打开菜单。", "The shield's color shows the state: green is protected, orange needs attention, red is a problem. Click it for details, right-click for the menu."), ToolTipIcon.Info);
@@ -1854,6 +1857,13 @@ namespace ExitLock
                 try { return Shell.AutostartEnabled; }
                 catch { return false; }
             }
+        }
+
+        /// <summary>Setup finished (the wizard's last run passed): from now on ExitLock starts at login.</summary>
+        public void EnableAutostartAfterSetup()
+        {
+            try { if (!Shell.AutostartEnabled) { Shell.SetAutostart(true); App.Log("autostart: on (set up)"); } }
+            catch (Exception e) { App.Log("autostart: " + e.Message); }
         }
 
         public void ToggleAutostart()
