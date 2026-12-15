@@ -73,15 +73,26 @@ function Get-ProxyCode([string]$Url, [int]$Max = 10) {
 $chromeExe = Join-Path ${env:ProgramFiles} 'Google\Chrome\Application\chrome.exe'
 function Get-ChromePage([string]$Url) {
     if (-not (Test-Path -LiteralPath $chromeExe)) { return '' }
-    $out = Join-Path $work 'chrome-dom.txt'
-    $profileDir = Join-Path $work ('chrome-' + [guid]::NewGuid().ToString('N'))
-    Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    $id = [guid]::NewGuid().ToString('N')
+    $out = Join-Path $work ('chrome-dom-' + $id + '.txt')
+    $profileDir = Join-Path $work ('chrome-' + $id)
     $p = Start-Process -FilePath $chromeExe -PassThru -RedirectStandardOutput $out -ArgumentList @(
         '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', ('--user-data-dir=' + $profileDir),
         '--timeout=20000', '--dump-dom', $Url)
     if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { } }
+    # Chrome's helper processes keep the output file open a while: end them, then read it shared.
+    Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     if (-not (Test-Path -LiteralPath $out)) { return 'no output' }
-    $dom = [IO.File]::ReadAllText($out)
+    $dom = ''
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            $fs = [IO.File]::Open($out, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $dom = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+            break
+        } catch { Start-Sleep -Milliseconds 500 }
+    }
     if (-not $dom) { return 'no output' }
     return $dom
 }
