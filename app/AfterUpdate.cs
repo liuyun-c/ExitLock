@@ -65,7 +65,7 @@ namespace ExitLock
     {
         /// <summary>
         /// The browsers' leak settings are not all in place: WebRTC limited in every browser found and QUIC
-        /// off in Chrome and Edge (the WebRTC row's 补全浏览器设置: StatusForm.SetWebRtcRow's allSet).
+        /// off in Chrome, Edge and Brave (the WebRTC row's 补全浏览器设置: StatusForm.SetWebRtcRow's allSet).
         /// Only once installed: until then the install makes them.
         /// </summary>
         public static bool BrowsersIncomplete(LocalState l)
@@ -81,6 +81,11 @@ namespace ExitLock
             {
                 policyOk &= l.EdgeWebRtc == ExitLock.Browsers.Wanted;
                 quicOk &= l.EdgeQuic == ExitLock.Browsers.QuicWanted;
+            }
+            if (l.BraveInstalled || l.BraveWebRtc != null)
+            {
+                policyOk &= l.BraveWebRtc == ExitLock.Browsers.Wanted;
+                quicOk &= l.BraveQuic == ExitLock.Browsers.QuicWanted;
             }
             if (l.FirefoxProfiles > 0) policyOk &= l.FirefoxRelayOnly == l.FirefoxProfiles;
             return !(policyOk && quicOk);

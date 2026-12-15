@@ -150,7 +150,7 @@ try {
     if ($h) {
         if (-not ('ExitLockWfp.Guard' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'wfp.cs') }
         $s = [ExitLockWfp.Guard]::Read()
-        if ($s.SubLayer -or $s.Filters -gt 0) {
+        if (($s.SubLayer -or $s.Filters -gt 0) -and -not $s.Opened) {
             $direct = @()
             $directFile = Join-Path $newGuard 'direct-apps.txt'
             if (Test-Path -LiteralPath $directFile) {

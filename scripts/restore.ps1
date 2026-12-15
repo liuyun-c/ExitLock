@@ -136,7 +136,8 @@ foreach ($f in $required) {
 Log 'preflight OK'
 
 # 0. Location (location_off.ps1, the tray's turn-location-off button): the browsers go back to the
-#    settings recorded before it, Chrome's and Edge's policy and Firefox's user.js. Windows' own
+#    settings recorded before it, Chrome's, Edge's and Brave's policy and Firefox's user.js. A record
+#    from before Brave was handled has no brave field: Brave's policy is then left as it is. Windows' own
 #    location switch stays as it is (the user turns it back on in Settings > Privacy > Location).
 #    Only warnings here: the network comes first. The record goes once everything is back.
 $locFile = Join-Path $guardDir 'location-before.json'
@@ -145,9 +146,13 @@ if (Test-Path -LiteralPath $locFile) {
     $locBefore = $null
     try { $locBefore = [IO.File]::ReadAllText($locFile) | ConvertFrom-Json } catch { $locOk = $false; Log ('WARN: location-before.json unreadable: ' + $_.Exception.Message) }
     if ($locBefore) {
-        foreach ($b in @(
-                @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Value = $locBefore.chrome },
-                @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Value = $locBefore.edge })) {
+        $locBrowsers = @(
+            @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Value = $locBefore.chrome },
+            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Value = $locBefore.edge })
+        if ($locBefore.PSObject.Properties['brave']) {
+            $locBrowsers += @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Value = $locBefore.brave }
+        }
+        foreach ($b in $locBrowsers) {
             try {
                 if ($null -eq $b.Value) {
                     if ((Test-Path -LiteralPath $b.Key) -and $null -ne (Get-Item -LiteralPath $b.Key).GetValue('DefaultGeolocationSetting', $null)) {
@@ -203,7 +208,7 @@ if (Test-Path -LiteralPath $locFile) {
     }
 }
 
-# 0b. QuicAllowed (Chrome and Edge; ExitLock sets 0 so pages do not wait for QUIC, whose UDP the
+# 0b. QuicAllowed (Chrome, Edge and Brave; ExitLock sets 0 so pages do not wait for QUIC, whose UDP the
 #     profile rejects, before they use TCP). Unlike the WebRTC policies (step 8 keeps them: they
 #     guard against a leak of the real IP), QUIC off is only for speed under ExitLock's rules, so
 #     the browsers go back to what they had before ExitLock. The first backup's state.json records
@@ -211,7 +216,8 @@ if (Test-Path -LiteralPath $locFile) {
 #     about QUIC. A backup made before that record existed says nothing either: then the value is
 #     removed only when it is ExitLock's 0. A 0 the user had set before looks the same, but that is
 #     rare, and leaving ExitLock's 0 behind on every such restore would be the worse error.
-#     Only warnings here, as for the location above.
+#     A record from before Brave was handled has no brave field: Brave then counts as a backup
+#     without the record. Only warnings here, as for the location above.
 $quicBefore = $null
 $quicStateFile = Join-Path $backupRoot 'state.json'
 if (Test-Path -LiteralPath $quicStateFile) {
@@ -222,11 +228,12 @@ if (Test-Path -LiteralPath $quicStateFile) {
 }
 foreach ($q in @(
         @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Field = 'chrome' },
-        @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge' })) {
+        @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge' },
+        @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Field = 'brave' })) {
     try {
         $now = $null
         if (Test-Path -LiteralPath $q.Key) { $now = (Get-Item -LiteralPath $q.Key).GetValue('QuicAllowed', $null) }
-        if ($null -ne $quicBefore) {
+        if ($null -ne $quicBefore -and $quicBefore.PSObject.Properties[$q.Field]) {
             $was = $quicBefore.($q.Field)
             if ($null -ne $was) {
                 if ($null -eq $now -or [int]$now -ne [int]$was) {
@@ -500,13 +507,15 @@ if (Test-Path -LiteralPath $binCfg) {
 }
 }
 
-# 8. Keep the Chrome and Edge WebRTC policies (no UDP outside the proxy). The keys are made only
+# 8. Keep the Chrome, Edge and Brave WebRTC policies (no UDP outside the proxy). The keys are made only
 #    when missing: New-Item -Force on a key that is there deletes and recreates it, with every
 #    other policy in it (the location setting put back above too).
 if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Policies\Google\Chrome')) { New-Item -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Force | Out-Null }
 Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name 'WebRtcIPHandling' -Value 'disable_non_proxied_udp'
 if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Edge')) { New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null }
 Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name 'WebRtcLocalhostIpHandling' -Value 'disable_non_proxied_udp' -Type String
+if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave')) { New-Item -Path 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Force | Out-Null }
+Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave' -Name 'WebRtcIPHandling' -Value 'disable_non_proxied_udp' -Type String
 
 # 9. System proxy OFF and clear stale values before starting v2rayN.
 $is = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'

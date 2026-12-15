@@ -892,10 +892,14 @@ namespace ExitLock
             check(Conns.Way(conn("claude.ai", "REJECT"), "Overseas") == ConnWay.Reject, "way claude rejected");
             check(Conns.Way(conn("www.bilibili.com", "DIRECT"), "Overseas") == ConnWay.Direct, "way direct");
             check(Conns.ChainText(conn("x", "Overseas>Jump>Res")) == "Overseas → Jump → Res", "chain text");
+            check(CoreMode.Decide("rule", "direct") == CoreMode.Act.FixAndTell && CoreMode.Decide("rule", "global") == CoreMode.Act.FixAndTell &&
+                  CoreMode.Decide("direct", "direct") == CoreMode.Act.Fix && CoreMode.Decide("direct", "global") == CoreMode.Act.FixAndTell &&
+                  CoreMode.Decide("direct", "rule") == CoreMode.Act.None && CoreMode.Decide("rule", null) == CoreMode.Act.None, "core mode set back to rule, told once per change");
             check(AiService.ForHost("chatgpt.com") == AiService.ChatGpt && AiService.ForHost("cdn.oaistatic.com") == AiService.ChatGpt &&
                   AiService.ForHost("api.openai.com.") == AiService.ChatGpt && AiService.ForHost("gemini.google.com") == AiService.Gemini &&
                   AiService.ForHost("aistudio.google.com") == AiService.Gemini && AiService.ForHost("www.google.com") == null &&
                   AiService.ForHost("accounts.google.com") == null && AiService.ForHost("notopenai.com") == null, "ai service hosts");
+            check(!Probe.SafeForSlow(false), "no STUN or AI service check without the filters");
             check(AiService.ChatGpt.IsRule("DOMAIN-SUFFIX,chatgpt.com,ChatGPT") && AiService.Gemini.IsRule("domain, gemini.google.com ,X") &&
                   !AiService.Gemini.IsRule("DOMAIN-SUFFIX,google.com,X") && !AiService.Claude.IsRule("DOMAIN-SUFFIX,chatgpt.com,X") &&
                   !AiService.ChatGpt.IsRule("DOMAIN-KEYWORD,openai,X"), "ai service rules");
@@ -958,6 +962,10 @@ namespace ExitLock
             // 定位: all off is fine; Windows or any browser on offers to turn it off
             LocationCheck.Result lo = LocationCheck.Evaluate(false, false, false, 2, 2);
             check(lo.Mark == Mark.Ok && !lo.OfferFix, "location all off");
+            check(DirectApps.Never(@"D:\Apps\Chrome\Application\chrome.exe") != null && DirectApps.Never(@"D:\Tools\Python312\python.exe") != null &&
+                  DirectApps.Never(@"C:\Program Files\nodejs\node.exe") != null && DirectApps.Never(@"D:\Brave\BRAVE.EXE") != null &&
+                  DirectApps.Never(@"C:\Program Files\ToDesk\ToDesk.exe") == null && DirectApps.IsBrowser("360se.exe") && !DirectApps.IsHost("steam.exe"),
+                  "browsers and script hosts never go direct");
             check(LocationCheck.Evaluate(false, null, false, 0, 0).Mark == Mark.Ok, "location off, no chrome, no firefox");
             LocationCheck.Result lw = LocationCheck.Evaluate(true, false, false, 0, 0);
             check(lw.Mark == Mark.Warn && lw.OfferFix && lw.Text.Contains("Windows"), "location windows on");

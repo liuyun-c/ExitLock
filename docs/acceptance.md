@@ -53,6 +53,7 @@
 - **浏览器设置**（`deploy.ps1` 通过 `scripts/browsers.ps1` 写入）：
   - Chrome：`HKLM\SOFTWARE\Policies\Google\Chrome\WebRtcIPHandling` 必须是 `disable_non_proxied_udp`；
   - Edge：`HKLM\SOFTWARE\Policies\Microsoft\Edge\WebRtcLocalhostIpHandling` 必须是 `disable_non_proxied_udp`；
+  - Brave（只在已安装时计入）：`HKLM\SOFTWARE\Policies\BraveSoftware\Brave\WebRtcIPHandling` 必须是 `disable_non_proxied_udp`，`QuicAllowed` 也必须是 `0`；
   - Chrome、Edge：两者的 `QuicAllowed`（DWORD）都必须是 `0`，关闭 QUIC：海外 UDP 被规则拒绝，开着 QUIC 时网页要先等 QUIC 失败才改用 TCP，打开明显变慢；
   - Firefox：没有管 WebRTC 的企业策略，所以在当前用户每个配置文件（`%APPDATA%\Mozilla\Firefox\profiles.ini` 里列出的）的 `user.js` 中写 `user_pref("media.peerconnection.ice.relay_only", true);`，所有配置文件都要有。没有装 Firefox 时这一条不计。
 

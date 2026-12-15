@@ -53,6 +53,7 @@ ExitLock 是 Windows 上的防泄漏工具，配合 [Mihomo](https://github.com/
 | DNS（含浏览器自带的安全 DNS） | 取决于配置，浏览器的 DoH 常常绕过 | fake-ip + 域名嗅探，关闭浏览器自带的安全 DNS，拦截虚拟网卡以外的 DNS，每 30 分钟实测 |
 | WebRTC、QUIC 等 UDP | 代理不支持的 UDP 常被改走直连 | 去海外的 UDP 一律拒绝，浏览器策略只经代理，每 5 分钟用 STUN 实测 |
 | IPv6 | 可能直接出去 | 关闭并拦截 |
+| 内核被切换成直连或全局模式 | 所有流量直接用真实 IP 发出 | 每 10 秒检查，发现后立即改回规则模式并提醒 |
 | 出口 IP 变了 | 不知道 | 弹出提醒；可让 Claude、ChatGPT、Gemini 暂停，确认新 IP 后再恢复 |
 | 怎么证明没漏 | 没有办法 | 内置验收（普通 9 项，破坏性 3 项）和 30 天保护记录 |
 
@@ -97,7 +98,7 @@ ExitLock 是 Windows 上的防泄漏工具，配合 [Mihomo](https://github.com/
 
 - DNS：系统 DNS 由 Clash 接管（fake-ip），域名交给代理在出口一侧解析；节点自身的域名也用加密 DNS（DoH）解析；托盘程序每 30 分钟做一次端到端的 DNS 泄漏测试。
 - 域名嗅探：浏览器自带的安全 DNS、写死 IP 的程序等绕过 fake-ip 的连接，内核从 TLS / HTTP / QUIC 握手中读出域名再匹配规则，Claude、ChatGPT、Gemini 的规则与出口守卫、省流和国内直连对它们同样生效；部署时还会关闭 Chrome、Edge 和 Firefox 自带的安全 DNS。旧配置打开「管理节点」保存一次即可补上嗅探设置。
-- WebRTC / QUIC：去海外的 UDP 一律拒绝（浏览器会自动改用 TCP）；Chrome、Edge 设置只经代理发送 UDP 的策略，并关闭 QUIC（`QuicAllowed=0`：否则浏览器会先尝试 QUIC，等它失败后才改用 TCP，网页打开明显变慢），Firefox 设置 WebRTC 只经中继服务器；托盘程序每 5 分钟用 STUN 服务器实测一次；概览页显示各浏览器的设置（都已就位时合为一行，逐个浏览器的情况在该行的提示中），有浏览器缺少设置时提供「补全浏览器设置」，只重做这一步（需要管理员确认，保护不中断）。
+- WebRTC / QUIC：去海外的 UDP 一律拒绝（浏览器会自动改用 TCP）；Chrome、Edge、Brave 设置只经代理发送 UDP 的策略，并关闭 QUIC（`QuicAllowed=0`：否则浏览器会先尝试 QUIC，等它失败后才改用 TCP，网页打开明显变慢），Firefox 设置 WebRTC 只经中继服务器；托盘程序每 5 分钟用 STUN 服务器实测一次；概览页显示各浏览器的设置（都已就位时合为一行，逐个浏览器的情况在该行的提示中），有浏览器缺少设置时提供「补全浏览器设置」，只重做这一步（需要管理员确认，保护不中断）。其他浏览器（360、QQ 浏览器、搜狗、Vivaldi、Opera）无法由 ExitLock 设置：装有其中之一时，WebRTC 一行会提醒网页可能通过它看到真实 IP，建议改用 Chrome、Edge 或 Firefox。
 - IPv6：Clash 关闭 IPv6，断网保护同时拦截 IPv6 出站。
 - 定位：网站获得定位权限后可读取 Windows 依据附近 Wi-Fi 得出的真实位置，代理无法隐藏；概览页检查 Windows 定位服务和 Chrome、Edge、Firefox 的定位设置，开着时提供「关闭定位」。
 
@@ -247,7 +248,7 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
   <img src="docs/images/ui-accept.png" alt="验收" width="760">
 </p>
 
-**直连程序**：断网保护会拦截所有绕过代理的连接，ToDesk、Steam 这类需要直接联网的程序因此可能无法使用。在左侧「直连程序」页面中，最近被拦截的程序都列在下方，点击「设为直连」即可单独放行；也可以在概览的「直连程序」卡片中点击「添加程序…」，从最近被拦截的程序中选择或「浏览…」选择 `.exe`：该程序将绕过代理、使用真实 IP 联网，其他程序仍受保护。程序文件依次从拦截记录、正在运行的程序、防火墙规则、Windows 记录的已运行程序和已安装程序的文件夹中查找，找不到时可手动选择。放行按程序路径匹配；Windows 自带的程序（如 svchost.exe、powershell.exe）和 WebView2 网页组件（msedgewebview2.exe）会替很多程序联网，不能设为直连。添加和移除都需要管理员确认，列表在关闭再开启保护、开机和自愈时都会保留。
+**直连程序**：断网保护会拦截所有绕过代理的连接，ToDesk、Steam 这类需要直接联网的程序因此可能无法使用。在左侧「直连程序」页面中，最近被拦截的程序都列在下方，点击「设为直连」即可单独放行；也可以在概览的「直连程序」卡片中点击「添加程序…」，从最近被拦截的程序中选择或「浏览…」选择 `.exe`：该程序将绕过代理、使用真实 IP 联网，其他程序仍受保护。程序文件依次从拦截记录、正在运行的程序、防火墙规则、Windows 记录的已运行程序和已安装程序的文件夹中查找，找不到时可手动选择。放行按程序路径匹配；Windows 自带的程序（如 svchost.exe、powershell.exe）和 WebView2 网页组件（msedgewebview2.exe）会替很多程序联网，不能设为直连；浏览器（Chrome、Edge、Firefox、360、QQ 浏览器等）会让打开的每个网站看到真实 IP，脚本和运行环境（Java、Python、Node.js、PowerShell、cmd 等）会替任意脚本联网，同样不能设为直连。程序位于用户可写的文件夹（如桌面、下载、AppData）时会提醒：以你的身份运行的任何程序都能替换它。添加和移除都需要管理员确认，列表在关闭再开启保护、开机和自愈时都会保留。
 
 **记录**：按天显示最近 30 天的状态，点击某一天可查看当天 0 点到 24 点的时间轴，运行时长、断网次数、IP 泄漏次数和出口 IP 变化次数，以及当天的事件：断网和恢复、暂停、出口 IP 变化、Clash Verge 和 ExitLock 的更新、验收和其他操作的结果（可直接打开对应日志）、自愈任务的修复、断网保护拦截的连接。页面下方按程序汇总最近 30 天被拦截的连接，并显示出口质量（每天的中位延迟和检查失败次数）和住宅流量（每天经过住宅出口的流量）。拦截记录由自愈任务写入 `C:\Program Files\ExitLock\blocked.log`，出口质量记录在 `%APPDATA%\ExitLock\exit-quality.log`，住宅流量记录在 `%APPDATA%\ExitLock\residential-traffic.txt`，其余事件由已有的日志整理而来。
 
@@ -273,6 +274,7 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
 | 版本更新 | GitHub API | 每天一次，可在设置中关闭 |
 
 - 所有检测请求都经过代理发出，第三方服务只能看到出口 IP，也就是任何网站都能看到的那个地址。
+- 断网保护没有生效时（尚未部署、暂停保护、退出 Clash Verge 后直接联网、保护已关闭），不检查 Claude、ChatGPT、Gemini 和 WebRTC：这些请求此时可能用真实 IP 发出。概览的对应各行会说明原因。
 - ip.net.coffee 的检测页会把它查到的 IP（包括国内 IP）回传给网站；在 ExitLock 中打开时，这个回传请求会被拦截。
 - 内嵌检测页中的 WebRTC 只允许经中继（TURN）连接，效果与部署时为浏览器做的设置相同。
 - 「出口质量」使用每分钟一次的海外出口检测结果，不另外发出请求；「住宅流量」只读取本机 Clash 内核的连接列表；时区检查使用 ip-api.com 查询结果中的出口所在地时区，不另外发出请求。「连接」页只读取本机 Clash 内核的连接列表；「查询网址」会经代理向该网址建立一次连接（只完成代理握手，不发送请求内容）。
@@ -292,7 +294,7 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
 | 普通 6 | 6 | 直接访问 1.1.1.1 同样从海外出口发出 |
 | 普通 7 | 7 | 断网保护的安装日志没有失败，保护未被关闭 |
 | 普通 8 | 8 | WFP 过滤规则及开机副本全部就位（包括直连程序的放行规则）；绑定物理网卡、绕过 TUN 的连接被拦截；自愈任务正常 |
-| 普通 9 | 12 | 海外 UDP（WebRTC、QUIC）不会以真实 IP 发出；Chrome、Edge 的 WebRTC 策略、`QuicAllowed=0` 和 Firefox 的中继设置已就位 |
+| 普通 9 | 12 | 海外 UDP（WebRTC、QUIC）不会以真实 IP 发出；Chrome、Edge（以及已安装的 Brave）的 WebRTC 策略、`QuicAllowed=0` 和 Firefox 的中继设置已就位 |
 | 破坏性 1 | 9 | 出口失效时，海外访问失败、国内正常，不会回落直连 |
 | 破坏性 2 | 10 | 停止代理服务（TUN 消失）后，普通程序无法联网 |
 | 破坏性 3 | 11 | 退出 Clash Verge 界面后，服务模式下内核与 TUN 仍在，流量仍经代理 |
@@ -329,10 +331,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\r
 | Windows 筛选平台 | ExitLock 子层和其中的 22 条持久过滤规则，另有 22 条开机副本；设置了直连程序时再加 4 条放行规则及其开机副本。为生成拦截记录，网络事件收集（`FWPM_ENGINE_COLLECT_NET_EVENTS`，Windows 默认开启）若被关闭，自愈任务会将其开启，恢复到部署前时再关闭 |
 | 计划任务 | `ExitLock`（每分钟）、`ExitLockRepair`（每 5 分钟及开机时），以 SYSTEM 身份运行；使用内置内核时另有 `ExitLockCore` |
 | Clash Verge | 配置 `guard` 设为当前；TUN、服务模式、开机自启开启；DNS 覆写、IPv6 关闭 |
-| 注册表 | Chrome 策略 `WebRtcIPHandling`、Edge 策略 `WebRtcLocalhostIpHandling`，两者的 `DnsOverHttpsMode=off` 和 `QuicAllowed=0`（关闭 QUIC；部署前的值记在备份的 `state.json`，恢复到部署前时还原，WebRTC 策略则保留）；Clash Verge 与 ExitLock 的开机自启 |
+| 注册表 | Chrome 策略 `WebRtcIPHandling`、Edge 策略 `WebRtcLocalhostIpHandling`、Brave 策略 `WebRtcIPHandling`（`HKLM\SOFTWARE\Policies\BraveSoftware\Brave`），三者的 `DnsOverHttpsMode=off` 和 `QuicAllowed=0`（关闭 QUIC；部署前的值记在备份的 `state.json`，恢复到部署前时还原，WebRTC 策略则保留）；Clash Verge 与 ExitLock 的开机自启 |
 | Firefox | 每个配置文件的 `user.js` 末尾加一段 `media.peerconnection.ice.relay_only` 和 `network.trr.mode=5`（以 ExitLock 注释标记，保留文件中原有的内容） |
-| 「补全浏览器设置」（WebRTC 一行下，浏览器缺少设置时） | 与开启保护时的浏览器设置相同：重新写入上面的 Chrome、Edge 策略和 Firefox `user.js` 中的那一段，不改其他设置；日志在 `C:\Program Files\ExitLock\browsers.log` |
-| 「关闭定位」（定位一行下，定位开着时） | Chrome、Edge 策略 `DefaultGeolocationSetting=2`；Windows 定位 `HKLM\...\CapabilityAccessManager\ConsentStore\location` 的 `Value=Deny`（与「设置 → 隐私和安全性 → 定位」是同一个开关，可在那里重新打开）；Firefox 每个配置文件的 `user.js` 另加一段 `geo.enabled=false`。改动前的设置记在 `C:\Program Files\ExitLock\location-before.json`，恢复到部署前时还原浏览器的设置，Windows 的开关留给你自己决定 |
+| 「补全浏览器设置」（WebRTC 一行下，浏览器缺少设置时） | 与开启保护时的浏览器设置相同：重新写入上面的 Chrome、Edge、Brave 策略和 Firefox `user.js` 中的那一段，不改其他设置；日志在 `C:\Program Files\ExitLock\browsers.log` |
+| 「关闭定位」（定位一行下，定位开着时） | Chrome、Edge、Brave 策略 `DefaultGeolocationSetting=2`；Windows 定位 `HKLM\...\CapabilityAccessManager\ConsentStore\location` 的 `Value=Deny`（与「设置 → 隐私和安全性 → 定位」是同一个开关，可在那里重新打开）；Firefox 每个配置文件的 `user.js` 另加一段 `geo.enabled=false`。改动前的设置记在 `C:\Program Files\ExitLock\location-before.json`，恢复到部署前时还原浏览器的设置，Windows 的开关留给你自己决定 |
 | 桌面 | 「ExitLock 恢复网络」快捷方式 |
 | 程序文件夹（如 `D:\ExitLock`） | 权限改为管理员和 SYSTEM 完全控制、当前用户可修改、其他账户只读（不再继承上级文件夹的权限）；只改名字以 ExitLock 开头、且只有发布包内容的文件夹 |
 | `%USERPROFILE%\exitlock-backup\` | 部署前的完整备份，以及该备份专用的 `restore.ps1` |

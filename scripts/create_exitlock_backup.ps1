@@ -37,7 +37,7 @@ if (Test-Path -LiteralPath $vergeCfg) {
     Write-Output 'Clash Verge config not present; skipping its backup'
 }
 
-# Chrome's or Edge's QuicAllowed policy (DWORD) as it is now: the number, or $null when not set.
+# Chrome's, Edge's or Brave's QuicAllowed policy (DWORD) as it is now: the number, or $null when not set.
 function Get-QuicAllowed([string]$Key) {
     if (-not (Test-Path -LiteralPath $Key)) { return $null }
     $v = (Get-Item -LiteralPath $Key).GetValue('QuicAllowed', $null)
@@ -64,6 +64,7 @@ $state = [ordered]@{
     quicAllowed   = [ordered]@{
         chrome = (Get-QuicAllowed 'HKLM:\SOFTWARE\Policies\Google\Chrome')
         edge   = (Get-QuicAllowed 'HKLM:\SOFTWARE\Policies\Microsoft\Edge')
+        brave  = (Get-QuicAllowed 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave')
     }
     adapters      = Get-NetAdapter |
         Select-Object Name, InterfaceDescription, Status, ifIndex
@@ -271,12 +272,17 @@ if ($state.chromePolicy -and $state.chromePolicy.WebRtcIPHandling) {
     Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name WebRtcIPHandling -Value $state.chromePolicy.WebRtcIPHandling
 }
 
-# 6b. Chrome's and Edge's QuicAllowed (ExitLock sets 0) as recorded: the value back, or removed
-#     when it was not set. A backup from before this record changes nothing here.
+# 6b. Chrome's, Edge's and Brave's QuicAllowed (ExitLock sets 0) as recorded: the value back, or
+#     removed when it was not set. A backup from before this record changes nothing here, and one
+#     from before Brave was handled changes nothing for Brave.
 if ($state.PSObject.Properties['quicAllowed']) {
-    foreach ($q in @(
-            @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Value = $state.quicAllowed.chrome },
-            @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Value = $state.quicAllowed.edge })) {
+    $quicKeys = @(
+        @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Value = $state.quicAllowed.chrome },
+        @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Value = $state.quicAllowed.edge })
+    if ($state.quicAllowed.PSObject.Properties['brave']) {
+        $quicKeys += @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Value = $state.quicAllowed.brave }
+    }
+    foreach ($q in $quicKeys) {
         try {
             if ($null -eq $q.Value) {
                 if ((Test-Path -LiteralPath $q.Key) -and $null -ne (Get-Item -LiteralPath $q.Key).GetValue('QuicAllowed', $null)) {

@@ -71,14 +71,35 @@ if (-not (Test-Path -LiteralPath $ListFile)) { Fail ('list file missing: ' + $Li
 $wanted = @(Get-Content -LiteralPath $ListFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # Only programs: an existing .exe outside Windows' own folder (letting svchost.exe or
-# powershell.exe out would let nearly everything out), and never the same one twice.
+# powershell.exe out would let nearly everything out), and never the same one twice. Never a
+# browser (every site it opens, WebRTC in a page too, would see the real IP), the shared web view,
+# or a script host or runtime (it goes online for any script it runs), wherever they are installed:
+# the same names the app refuses (DirectApps in Browsers.cs; keep the lists in step).
+$browsers = @('chrome.exe', 'msedge.exe', 'firefox.exe', 'iexplore.exe', '360se.exe', '360chrome.exe', '360chromex.exe',
+    'qqbrowser.exe', 'sogouexplorer.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe', 'waterfox.exe',
+    'librewolf.exe', 'maxthon.exe', '2345explorer.exe', 'liebao.exe', 'ucbrowser.exe', 'quark.exe', 'thorium.exe', 'msedgewebview2.exe')
+$scriptHosts = @('java.exe', 'javaw.exe', 'python.exe', 'pythonw.exe', 'py.exe', 'pyw.exe', 'node.exe', 'powershell.exe', 'pwsh.exe',
+    'cmd.exe', 'wscript.exe', 'cscript.exe', 'mshta.exe', 'rundll32.exe', 'dotnet.exe', 'deno.exe', 'bun.exe')
+# Folders the user's own programs can write to (the user profiles, Temp): allowed, with a warning in the log.
+$userRoots = @()
+try { $userRoots += [IO.Path]::GetDirectoryName(([Environment]::GetFolderPath('UserProfile')).TrimEnd('\')).TrimEnd('\') + '\' } catch { }
+try { $userRoots += ([IO.Path]::GetTempPath()).TrimEnd('\') + '\' } catch { }
 $windows = [IO.Path]::GetFullPath($env:SystemRoot).TrimEnd('\') + '\'
 $list = New-Object System.Collections.Generic.List[string]
 foreach ($w in $wanted) {
     try { $full = [IO.Path]::GetFullPath($w) } catch { Fail ('not a valid path: ' + $w) }
     if (-not $full.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { Fail ('not a program (.exe): ' + $full) }
     if ($full.StartsWith($windows, [StringComparison]::OrdinalIgnoreCase)) { Fail ('a Windows program cannot be set to go direct: ' + $full) }
+    $leaf = ([IO.Path]::GetFileName($full)).ToLowerInvariant()
+    if ($browsers -contains $leaf) { Fail ('a browser cannot be set to go direct (every site it opens would see the real IP): ' + $full) }
+    if ($scriptHosts -contains $leaf) { Fail ('a script host or runtime cannot be set to go direct (it goes online for any script it runs): ' + $full) }
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { Fail ('file not found: ' + $full) }
+    foreach ($r in $userRoots) {
+        if ($r.Length -gt 1 -and $full.StartsWith($r, [StringComparison]::OrdinalIgnoreCase)) {
+            Log ('WARN: in a folder the user''s own programs can write to, so anything running as the user could replace it: ' + $full)
+            break
+        }
+    }
     $dup = $false
     foreach ($e in $list) { if ([string]::Equals($e, $full, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
     if (-not $dup) { $list.Add($full) }

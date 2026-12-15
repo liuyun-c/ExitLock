@@ -26,6 +26,16 @@ namespace ExitLock
             return busy ? L.T("检查中…", "Checking…") : L.T("尚无结果", "No result yet");
         }
 
+        /// <summary>
+        /// A slow check (STUN, the AI services) without a result: 检查中 or its schedule, or why it is left out
+        /// now: without the filters it could go out from the real IP (ExitState.NotChecked).
+        /// </summary>
+        static string SlowPending(ExitState x, bool busy)
+        {
+            if (x != null && x.NotChecked) return L.T("断网保护生效时才检查（避免用真实 IP 访问）", "Checked only while protection is on (so the check never uses the real IP)");
+            return busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes");
+        }
+
         static string When(DateTime t)
         {
             TimeSpan ago = DateTime.Now - t;
@@ -221,7 +231,7 @@ namespace ExitLock
             if (_v != null && _v.Gated.Contains(a)) { row.Set(Mark.Warn, L.T("已暂停：确认出口 IP 后恢复", "Paused until the exit IP is confirmed")); return; }
             if (a.Trace == null) { SetRouteRow(row, a, x, busy); return; }
             ExitInfo c = x == null ? null : x.Edge(a);
-            if (c == null) { row.Set(Mark.Wait, busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")); return; }
+            if (c == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
             if (!c.Ok) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + c.Error + L.T("）", ")")); return; }
             bool leak = Probe.EdgeLeak(x, c);
             bool region = AiService.UnsupportedRegion(c.Country);
@@ -235,7 +245,7 @@ namespace ExitLock
         void SetRouteRow(SourceRow row, AiService a, ExitState x, bool busy)
         {
             TraceResult t = x == null ? null : x.Gemini;
-            if (t == null) { row.Set(Mark.Wait, busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")); return; }
+            if (t == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
             if (t.Error != null || t.Conn == null) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + (t.Error ?? L.T("无连接", "no connection")).TrimEnd('。', '.') + L.T("）", ")")); return; }
             if (Probe.RouteLeak(t)) { row.Set(Mark.Fail, L.T("未经过住宅出口：", "Not through the residential exit: ") + Conns.ChainText(t.Conn)); return; }
             if (t.Conn.Node.StartsWith("REJECT", StringComparison.Ordinal)) { row.Set(Mark.Warn, L.T("连接被拒绝（规则 ", "Refused (rule ") + Conns.RuleText(t.Conn) + L.T("）", ")")); return; }
@@ -337,14 +347,14 @@ namespace ExitLock
         static string RtcTip(List<string> browsers)
         {
             string tip = L.T("每 5 分钟经虚拟网卡向海外 STUN 服务器发送请求（浏览器的 WebRTC、QUIC 正是这样使用 UDP），并以国内 STUN 作对照：海外服务器只应看到住宅出口，或没有响应。", "Every 5 minutes, sends requests through the virtual adapter to overseas STUN servers (the way browsers' WebRTC and QUIC use UDP), with a domestic STUN server for comparison: overseas servers should see only the residential exit, or not answer. ") +
-                         L.T("同时检查部署时为 Chrome、Edge 和 Firefox 设置的 WebRTC 限制，以及 Chrome、Edge 的 QUIC 是否已关闭（海外 UDP 被拦截，开着 QUIC 时网页要等它失败才改用 TCP）。", "It also checks the WebRTC limits set for Chrome, Edge and Firefox at install time, and that QUIC is off in Chrome and Edge (overseas UDP is blocked, so with QUIC on pages wait for it to fail before using TCP).");
+                         L.T("同时检查部署时为 Chrome、Edge、Brave 和 Firefox 设置的 WebRTC 限制，以及 Chrome、Edge、Brave 的 QUIC 是否已关闭（海外 UDP 被拦截，开着 QUIC 时网页要等它失败才改用 TCP）。", "It also checks the WebRTC limits set for Chrome, Edge, Brave and Firefox at install time, and that QUIC is off in Chrome, Edge and Brave (overseas UDP is blocked, so with QUIC on pages wait for it to fail before using TCP).");
             if (browsers != null && browsers.Count > 0) tip += "\n\n" + string.Join("\n", browsers);
             return tip;
         }
 
         /// <summary>
         /// WebRTC: the STUN result, then the browsers' settings. All in place: one line naming them (each
-        /// browser's own line in the tooltip); one missing (QuicAllowed in Chrome or Edge too): each browser's
+        /// browser's own line in the tooltip); one missing (QuicAllowed in Chrome, Edge or Brave too): each browser's
         /// line, and 补全浏览器设置 under the row. A missing QuicAllowed alone keeps the row's mark: speed, not a leak.
         /// </summary>
         void SetWebRtcRow(ExitState x, LocalState l, bool busy)
@@ -353,7 +363,7 @@ namespace ExitLock
             var names = new List<string>();     // the browsers checked
             var dohOn = new List<string>();     // of them, with their own secure DNS still on
             bool policyOk = true;               // WebRTC limited in every browser
-            bool quicOk = true;                 // QUIC off in Chrome and Edge (speed only: not a warning)
+            bool quicOk = true;                 // QUIC off in Chrome, Edge and Brave (speed only: not a warning)
             if (l != null)
             {
                 if (l.ChromeInstalled || l.ChromeWebRtc != null)
@@ -378,6 +388,17 @@ namespace ExitLock
                     lines.Add(L.T("Edge：", "Edge: ") + (ok ? L.T("WebRTC 只经代理", "WebRTC through the proxy only") : l.EdgeWebRtc == null ? L.T("WebRTC 未限制", "WebRTC not limited") : L.T("WebRTC 策略为 ", "WebRTC policy is ") + l.EdgeWebRtc) +
                               DohNote(l.EdgeDoh == Browsers.DohWanted) + QuicNote(quic));
                 }
+                if (l.BraveInstalled || l.BraveWebRtc != null)
+                {
+                    bool ok = l.BraveWebRtc == Browsers.Wanted;
+                    policyOk &= ok;
+                    names.Add("Brave");
+                    if (l.BraveDoh != Browsers.DohWanted) dohOn.Add("Brave");
+                    bool quic = l.BraveQuic == Browsers.QuicWanted;
+                    quicOk &= quic;
+                    lines.Add(L.T("Brave：", "Brave: ") + (ok ? L.T("WebRTC 只经代理", "WebRTC through the proxy only") : l.BraveWebRtc == null ? L.T("WebRTC 未限制", "WebRTC not limited") : L.T("WebRTC 策略为 ", "WebRTC policy is ") + l.BraveWebRtc) +
+                              DohNote(l.BraveDoh == Browsers.DohWanted) + QuicNote(quic));
+                }
                 if (l.FirefoxProfiles > 0)
                 {
                     bool ok = l.FirefoxRelayOnly == l.FirefoxProfiles;
@@ -389,7 +410,7 @@ namespace ExitLock
                         DohNote(l.FirefoxTrrOff == l.FirefoxProfiles));
                 }
             }
-            // Fully set: WebRTC limited everywhere and QUIC off in Chrome and Edge. 补全浏览器设置: only once
+            // Fully set: WebRTC limited everywhere and QUIC off in Chrome, Edge and Brave. 补全浏览器设置: only once
             // installed (until then the install makes them) and with the scripts at hand
             bool allSet = policyOk && quicOk;
             bool offerFix = l != null && !allSet && l.Deployed && Paths.ScriptsDir != null;
@@ -406,6 +427,11 @@ namespace ExitLock
                     else if (!offerFix) tail += "\n" + L.T("关闭后重新开启断网保护即可补全浏览器设置", "Turn protection off and on again to put the browser settings in place");
                 }
             }
+            // Browsers no policy of ExitLock's reaches: a warning of its own, whatever the others' settings
+            bool unhardened = l != null && l.Unhardened != null && l.Unhardened.Count > 0;
+            if (unhardened)
+                tail += "\n" + L.T("另装有 " + string.Join("、", l.Unhardened) + "：ExitLock 无法限制它们的 WebRTC，网页可能看到真实 IP，建议改用 Chrome、Edge 或 Firefox",
+                                    "Also installed: " + string.Join(", ", l.Unhardened) + ". ExitLock cannot limit their WebRTC, so pages may see the real IP; use Chrome, Edge or Firefox instead");
             if (_rtcFixShown != offerFix)
             {
                 _rtcFixShown = offerFix;
@@ -417,8 +443,8 @@ namespace ExitLock
                 _rtcTipShown = tip;
                 _pageTips.SetToolTip(_rtcLine, tip);
             }
-            bool warnPolicy = !policyOk && l != null && l.Deployed;
-            if (x == null || x.Udp == null) { _rtcLine.Set(Mark.Wait, (busy ? L.T("检查中…", "Checking…") : L.T("每 5 分钟检查一次", "Checked every 5 minutes")) + tail); return; }
+            bool warnPolicy = (!policyOk || unhardened) && l != null && l.Deployed;
+            if (x == null || x.Udp == null) { _rtcLine.Set(Mark.Wait, SlowPending(x, busy) + tail); return; }
             StunReply leak = Probe.UdpLeak(x);
             if (leak != null)
             {
@@ -500,6 +526,8 @@ namespace ExitLock
         Control DirectRow(string path, int w, bool can)
         {
             bool exists = DirectApps.Exists(path);
+            // on the list from before it was refused (a browser, a script host): still let through, offered for removal
+            string never = exists ? DirectApps.Never(path) : null;
             var row = new Panel { Width = w, Margin = Ui.Pad(0, 2, 0, 2) };
             int icon = Ui.Px(28);
             var pic = new PictureBox { Size = new Size(icon, icon), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
@@ -533,11 +561,13 @@ namespace ExitLock
             };
             var where = new Label
             {
-                Text = exists ? path : L.T("文件不存在，未放行", "The file is gone, so it is not let through"), AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
-                Font = Theme.Small, ForeColor = exists ? Theme.Muted : Theme.WarnText, BackColor = Color.Transparent,
+                Text = !exists ? L.T("文件不存在，未放行", "The file is gone, so it is not let through") :
+                       never != null ? L.T("建议移除：这类程序不应直连（详见提示）", "Better removed: this kind of program should not go direct (see the tooltip)") : path,
+                AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
+                Font = Theme.Small, ForeColor = exists && never == null ? Theme.Muted : Theme.WarnText, BackColor = Color.Transparent,
                 Width = tw, Height = TextRenderer.MeasureText("中", Theme.Small).Height, Location = new Point(tx, name.Bottom + Ui.Px(2)),
             };
-            _pageTips.SetToolTip(where, path);
+            _pageTips.SetToolTip(where, never != null ? path + "\n" + never : path);
             row.Height = Math.Max(Math.Max(where.Bottom, icon), remove.Height) + Ui.Px(2);
             pic.Location = new Point(0, (row.Height - icon) / 2);
             row.Height = Math.Max(row.Height, (reselect != null ? reselect.Height : 0) + Ui.Px(2));
@@ -583,6 +613,7 @@ namespace ExitLock
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             DialogResult r = Dialog.Show(this,
                 L.T("「", "\"") + DirectApps.Name(path) + L.T("」\n", "\"\n") + path + "\n\n" +
+                (DirectApps.Writable(path) != null ? DirectApps.Writable(path) + "\n\n" : "") +
                 L.T("将替换已不存在的 ", "It replaces the missing ") + oldPath + L.T("。\n设为直连后，该程序不再受断网保护限制：绕过代理联网或代理断开时，对方看到的是真实 IP。\n\n", ".\nOnce direct, the program is no longer held by protection: when it goes around the proxy, or the proxy drops, the other side sees your real IP.\n\n") +
                 L.T("接下来将弹出管理员确认（UAC）。", "Windows asks for administrator approval (UAC) next."),
                 L.T("ExitLock · 更换直连程序的位置？", "ExitLock · Change the direct program's location?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, L.T("更换", "Change"), L.T("取消", "Cancel"));
@@ -601,6 +632,7 @@ namespace ExitLock
         {
             if (string.IsNullOrEmpty(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return DirectOffer.None;
             if (path != null && DirectApps.Never(path) != null) return DirectOffer.None;
+            if (DirectApps.IsBrowser(exe) || DirectApps.IsHost(exe)) return DirectOffer.None; // (refused by name even where the file is not found)
             bool on = path != null ? direct.Contains(path, StringComparer.OrdinalIgnoreCase)
                                    : direct.Any(p => string.Equals(Path.GetFileName(p), exe, StringComparison.OrdinalIgnoreCase));
             return on ? DirectOffer.Already : DirectOffer.Add;
@@ -752,8 +784,10 @@ namespace ExitLock
                 Dialog.Show(this, L.T("「", "\"") + name + L.T("」已在直连程序列表中。", "\" is already on the direct program list."), "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            string writable = DirectApps.Writable(path);
             DialogResult r = Dialog.Show(this,
                 L.T("「", "\"") + name + L.T("」\n", "\"\n") + path + "\n\n" +
+                (writable != null ? writable + "\n\n" : "") +
                 L.T("设为直连后，该程序不再受断网保护限制：绕过代理联网或代理断开时，对方看到的是真实 IP。", "Once direct, the program is no longer held by protection: when it goes around the proxy, or the proxy drops, the other side sees your real IP. ") +
                 L.T("请只添加确实需要直连、且可以接受暴露真实 IP 的程序。\n\n", "Add only programs that really need to go direct and may show your real IP.\n\n") +
                 L.T("放行按程序路径匹配，接下来将弹出管理员确认（UAC）。", "It is let through by its path. Windows asks for administrator approval (UAC) next."),
