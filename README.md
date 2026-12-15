@@ -1,62 +1,93 @@
-# ExitLock
-
-[English](README.en.md) | 中文
-
-[![Release](https://img.shields.io/github/v/release/liuyun-c/ExitLock)](https://github.com/liuyun-c/ExitLock/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
-
-**把电脑的海外出口锁在一个固定、干净的 IP 上：代理一断，整台电脑立即断网，任何程序都不会改用真实 IP；而且每一项都能验收给你看。**
-
-ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核，不需要另装代理软件。国内网站直连，海外流量统一从你选定的出口（例如住宅 IP）出去。部署全程在图形界面中完成，不需要编辑配置文件或输入命令。
-
 <p align="center">
-  <img src="docs/images/ui-main.png" alt="ExitLock 主界面" width="760">
+  <img src="docs/images/banner.png" alt="ExitLock：不漏真实 IP 的 Windows 代理软件" width="100%">
 </p>
 
-> ExitLock 原名 ClashGuard（0.12.1 及以前）。它不提供任何节点、订阅或住宅代理。0.15.0 及以前也可以配合 Clash Verge Rev 等客户端使用，从 0.16.0 起只使用内置内核（升级见[从 0.15 及更早版本升级](#从-015-及更早版本升级)）。
+<p align="center">
+  <a href="https://github.com/liuyun-c/ExitLock/releases/latest"><img src="https://img.shields.io/github/v/release/liuyun-c/ExitLock" alt="Release"></a>
+  <a href="https://github.com/liuyun-c/ExitLock/actions/workflows/build.yml"><img src="https://github.com/liuyun-c/ExitLock/actions/workflows/build.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform: Windows 10 | 11">
+</p>
 
----
+<p align="center">
+  <b>自带 Mihomo 内核的 Windows 代理软件：代理一断，整台电脑立即断网；海外出口锁在你选定的 IP 上；每一项防护都能验收给你看。</b>
+</p>
 
-## 目录
+<p align="center">
+  <a href="https://github.com/liuyun-c/ExitLock/releases/latest"><b>下载最新版</b></a> ·
+  <a href="#三步上手">三步上手</a> ·
+  <a href="docs/FAQ.md">常见问题</a> ·
+  <a href="README.en.md">English</a>
+</p>
 
-- [和普通代理客户端有什么不同](#和普通代理客户端有什么不同)
-- [适合谁，不适合谁](#适合谁不适合谁)
-- [快速开始](#快速开始)
-- [主要功能](#主要功能)
-- [工作原理](#工作原理)
-- [系统要求](#系统要求)
-- [连接方式](#连接方式)
-- [内置内核](#内置内核)
-- [安装与部署](#安装与部署)
-- [日常使用](#日常使用)
-- [检测项目与隐私](#检测项目与隐私)
-- [验收](#验收)
-- [应急与回滚](#应急与回滚)
-- [部署后系统中的变更](#部署后系统中的变更)
-- [从 0.15 及更早版本升级](#从-015-及更早版本升级)
-- [从 ClashGuard 升级](#从-clashguard-升级)
-- [从源码构建](#从源码构建)
-- [文档](#文档)
-- [已知限制](#已知限制)
-- [常见问题与反馈](#常见问题与反馈)
-- [免责声明](#免责声明)
+## 为什么需要 ExitLock
 
-## 和普通代理客户端有什么不同
+开着代理、打开了 TUN 模式，所有流量就都走代理了吗？并不是。在下面这些时刻，普通代理客户端会让程序直接用你的真实 IP 联网，而且不会有任何提示：
 
-普通代理客户端的目标是「连得上」；ExitLock 的目标是「绝不漏、出口固定、能证明」。打开 TUN 模式的普通客户端在下面这些情况会让真实 IP 出去，ExitLock 逐一堵上：
+- **节点掉线、内核崩溃的那几秒**：虚拟网卡失效，Windows 悄悄回落到物理网卡。
+- **开机后、代理启动前**：这段空窗期里，后台程序早已联网。
+- **浏览器的 WebRTC 和 QUIC**：它们走 UDP，住宅 SOCKS5 不支持，内核会把它们改走直连。
+- **绑定物理网卡的程序、浏览器自带的安全 DNS**：一个绕过虚拟网卡，一个绕过代理接管的 DNS。
 
-| 情况 | 常见代理客户端（默认设置） | ExitLock |
+对 Claude、ChatGPT、Gemini 这类看重 IP 的服务，真实 IP 只要出现一次，账号就可能进入风控。
+
+ExitLock 只有一个原则：**宁可断网，绝不漏 IP。** 而且每一项防护都能当场验收。
+
+## 核心亮点
+
+- 🔒 **代理一断，整机断网**<br>
+  断网保护建在 Windows 筛选平台（WFP）的最高权重子层，开机第一刻就生效；绑定物理网卡的程序、防火墙放行规则都绕不过去。
+- 🏠 **出口锁在一个干净 IP 上**<br>
+  跳板 + 住宅 SOCKS5 链式代理，海外网站和 AI 服务看到的始终是同一个住宅 IP；国内网站直连，不绕路。出口 IP 一变，先暂停 Claude、ChatGPT、Gemini，你确认后再恢复。
+- 🕳️ **堵住每一条暗道**<br>
+  DNS（fake-ip + 域名嗅探）、WebRTC、QUIC、IPv6、浏览器自带的安全 DNS、定位、时区，逐项处理，并定时实测。
+- ✅ **不只是说，还能证明**<br>
+  普通验收 9 项 + 破坏性验收 3 项（真的停掉内核、掐断出口，看会不会漏），30 天保护记录按天可查。
+- ⚡ **粘贴链接就能用**<br>
+  自带 Mihomo 内核，不用另装代理软件，不用写配置。粘贴节点链接或订阅地址，确认一次管理员权限，3-5 分钟部署完成。
+- 🩺 **出了问题自己修**<br>
+  SYSTEM 计划任务每分钟巡检：内核停了自动拉起，规则缺了自动补回，内核被切成直连或全局模式时 10 秒内改回。
+
+支持 **Hysteria2、VLESS + REALITY、Trojan、Shadowsocks、VMess、TUIC v5、AnyTLS** 分享链接，以及 Clash / Base64 订阅；界面支持中文和英文。
+
+## 和普通代理客户端对比
+
+普通代理客户端的目标是「连得上」；ExitLock 的目标是「绝不漏、出口固定、能证明」。
+
+| 情况 | 普通代理客户端（默认设置） | ExitLock |
 |---|---|---|
-| 节点、代理内核或虚拟网卡失效 | Windows 回落到物理网卡，程序直接用真实 IP 联网 | 整台电脑断网，直到代理恢复 |
-| 开机后、代理启动之前 | 这段时间用真实 IP | 过滤规则开机即生效，没有空窗期 |
-| 程序绑定物理网卡，或带有防火墙「允许」规则 | 可以绕过虚拟网卡 | 在 Windows 筛选平台（WFP）的最高权重子层拦截，防火墙规则绕不过去 |
-| DNS（含浏览器自带的安全 DNS） | 取决于配置，浏览器的 DoH 常常绕过 | fake-ip + 域名嗅探，关闭浏览器自带的安全 DNS，拦截虚拟网卡以外的 DNS，每 30 分钟实测 |
-| WebRTC、QUIC 等 UDP | 代理不支持的 UDP 常被改走直连 | 去海外的 UDP 一律拒绝，浏览器策略只经代理，每 5 分钟用 STUN 实测 |
-| IPv6 | 可能直接出去 | 关闭并拦截 |
-| 内核被切换成直连或全局模式 | 所有流量直接用真实 IP 发出 | 每 10 秒检查，发现后立即改回规则模式并提醒 |
-| 出口 IP 变了 | 不知道 | 弹出提醒；可让 Claude、ChatGPT、Gemini 暂停，确认新 IP 后再恢复 |
-| 怎么证明没漏 | 没有办法 | 内置验收（普通 9 项，破坏性 3 项）和 30 天保护记录 |
+| 节点、内核或虚拟网卡失效 | ❌ 回落到物理网卡，用真实 IP 联网 | ✅ 整台电脑断网，直到代理恢复 |
+| 开机后、代理启动之前 | ❌ 这段时间用真实 IP | ✅ 过滤规则开机即生效，没有空窗期 |
+| 程序绑定物理网卡，或带有防火墙「允许」规则 | ❌ 可以绕过虚拟网卡 | ✅ 在 WFP 最高权重子层拦截，防火墙规则绕不过去 |
+| DNS（含浏览器自带的安全 DNS） | ⚠️ 取决于配置，浏览器的 DoH 常常绕过 | ✅ fake-ip + 域名嗅探，关闭浏览器自带的安全 DNS，拦截虚拟网卡以外的 DNS，每 30 分钟实测 |
+| WebRTC、QUIC 等 UDP | ❌ 代理不支持的 UDP 常被改走直连 | ✅ 去海外的 UDP 一律拒绝，浏览器策略只经代理，每 5 分钟用 STUN 实测 |
+| IPv6 | ⚠️ 可能直接出去 | ✅ 关闭并拦截 |
+| 内核被切换成直连或全局模式 | ❌ 分流失效，直连模式下全部用真实 IP | ✅ 每 10 秒检查，立即改回规则模式并提醒 |
+| 出口 IP 变了 | ❌ 不知道 | ✅ 弹出提醒；Claude、ChatGPT、Gemini 先暂停，确认新 IP 后再恢复 |
+| 怎么证明没漏 | ❌ 没有办法 | ✅ 内置验收（普通 9 项、破坏性 3 项）和 30 天保护记录 |
+
+## 界面一览
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/ui-main.png" alt="概览"><br><sub>概览：出口线路、IP 评分、防泄漏状态一目了然</sub></td>
+    <td width="50%" align="center"><img src="docs/images/ui-nodes.png" alt="管理节点"><br><sub>管理节点：跳板、住宅、订阅、测速、连接方式</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/ui-accept.png" alt="验收"><br><sub>验收：每一项防护都能一键验证</sub></td>
+    <td width="50%" align="center"><img src="docs/images/ui-wizard.png" alt="部署向导"><br><sub>部署向导：粘贴链接，一次管理员确认</sub></td>
+  </tr>
+</table>
+
+## 三步上手
+
+> 需要自备节点：ExitLock 不提供任何节点、订阅或住宅代理。
+
+1. **下载**：从 [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) 下载 `ExitLock-v*.zip`，解压到 `D:\ExitLock` 这样的固定位置（文件夹名以 ExitLock 开头，不要放在桌面）。
+2. **粘贴**：双击 `ExitLock.exe`，在部署向导中粘贴节点分享链接或订阅地址，有住宅 SOCKS5 的一并填上（连接方式按粘贴的内容自动选择）。
+3. **开启**：点击「安装并开启保护」，确认一次管理员权限。约 3-5 分钟后托盘盾牌变绿，保护已经生效。
+
+上不了网时，双击桌面上的「ExitLock 恢复网络」可以随时关闭保护，更多见[应急与回滚](#应急与回滚)；详细步骤见[安装与部署](#安装与部署)。
 
 ## 适合谁，不适合谁
 
@@ -74,17 +105,30 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - 没有管理员权限的电脑（例如公司统一管理的电脑）。
 - 只想要一个更快、更省事的代理客户端：那样的话普通客户端更合适。
 
-## 快速开始
+## 常见顾虑
 
-1. 从 [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) 下载 `ExitLock-v*.zip`，解压到 `D:\ExitLock` 这样的固定位置（文件夹名以 ExitLock 开头，不要放在桌面）。
-2. 双击 `ExitLock.exe`，按部署向导操作，只有三步：粘贴节点分享链接或订阅地址（连接方式按粘贴的内容自动选择），安装并开启保护，完成。约 3-5 分钟，中间有一次管理员确认。
-3. 部署完成后，托盘盾牌为绿色即表示保护中。上不了网时先看[应急与回滚](#应急与回滚)；桌面上的「ExitLock 恢复网络」可以在任何时候关闭保护。
+**会拖慢国内网站吗？** 不会。国内网站直连，只有海外流量走代理。
 
-详细步骤见[安装与部署](#安装与部署)。
+**没有住宅 IP 能用吗？** 能。只有跳板节点也可以部署（网站看到的是节点的 IP）；以后在「管理节点」中加上住宅，就切换为链式代理，不用重新部署。
+
+**断网了怎么办？** 断网说明保护在起作用：代理恢复后自动联网，内核停止时自愈任务约 1 分钟内会把它重新启动。急用时在主界面关闭「断网保护」，或双击桌面上的「ExitLock 恢复网络」。
+
+**安全吗？** 代码完全开源（MIT）。ExitLock 没有自己的服务器，不收集、不上报任何使用数据，日志只保存在本机。应用内更新只安装带有效发布者签名的版本；每次推送都会在一次性的 Windows 虚拟机上真实断网测试一遍。
+
+**原来用 Clash Verge？** 从 0.16.0 起只用内置内核，Clash Verge 中的节点可以一键沿用，见[从 0.15 及更早版本升级](#从-015-及更早版本升级)。ExitLock 原名 ClashGuard（0.12.1 及以前），升级见[从 ClashGuard 升级](#从-clashguard-升级)。
+
+---
+
+## 详细说明
+
+[主要功能](#主要功能) · [工作原理](#工作原理) · [系统要求](#系统要求) · [连接方式](#连接方式) · [内置内核](#内置内核) · [安装与部署](#安装与部署) · [日常使用](#日常使用) · [检测项目与隐私](#检测项目与隐私) · [验收](#验收) · [应急与回滚](#应急与回滚) · [部署后系统中的变更](#部署后系统中的变更) · [从 0.15 及更早版本升级](#从-015-及更早版本升级) · [从 ClashGuard 升级](#从-clashguard-升级) · [从源码构建](#从源码构建) · [文档](#文档) · [已知限制](#已知限制) · [参与与反馈](#参与与反馈) · [免责声明](#免责声明)
 
 ## 主要功能
 
-**断网保护**
+点击展开查看每一类功能的完整说明。
+
+<details>
+<summary><b>断网保护</b>：WFP 最高权重子层、开机即生效、自愈、直连程序、暂停、拦截记录</summary>
 
 - 基于 Windows 筛选平台（WFP）。过滤规则位于 ExitLock 自己的最高权重子层，先于 Windows 防火墙判定：其他程序的防火墙放行规则绕不过它，关闭 Windows 防火墙也不影响它。
 - 只放行虚拟网卡（TUN）、代理内核、本机回环、局域网和 DHCP，其余出站一律拦截，包括 TUN 以外的 DNS 查询。
@@ -95,7 +139,10 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - 可以暂停保护 5 分钟到 2 小时：到时间后由 SYSTEM 计划任务自动恢复，即使托盘程序已退出或电脑重启过也会恢复；需要提前结束时点「立即恢复」。
 - 拦截记录：自愈任务每分钟汇总一次被断网保护拦下的连接（程序、次数、目标地址），「记录」页按程序列出最近 30 天的结果，可据此找出试图绕过代理的程序。
 
-**防泄漏**
+</details>
+
+<details>
+<summary><b>防泄漏</b>：DNS、域名嗅探、WebRTC / QUIC、IPv6、定位</summary>
 
 - DNS：系统 DNS 由内核接管（fake-ip），域名交给代理在出口一侧解析；节点自身的域名也用加密 DNS（DoH）解析；托盘程序每 30 分钟做一次端到端的 DNS 泄漏测试。
 - 域名嗅探：浏览器自带的安全 DNS、写死 IP 的程序等绕过 fake-ip 的连接，内核从 TLS / HTTP / QUIC 握手中读出域名再匹配规则，Claude、ChatGPT、Gemini 的规则与出口守卫、省流和国内直连对它们同样生效；部署时还会关闭 Chrome、Edge 和 Firefox 自带的安全 DNS。旧配置打开「管理节点」保存一次即可补上嗅探设置。
@@ -103,7 +150,10 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - IPv6：内核关闭 IPv6，断网保护同时拦截 IPv6 出站。
 - 定位：网站获得定位权限后可读取 Windows 依据附近 Wi-Fi 得出的真实位置，代理无法隐藏；概览页检查 Windows 定位服务和 Chrome、Edge、Firefox 的定位设置，开着时提供「关闭定位」。
 
-**出口监测**
+</details>
+
+<details>
+<summary><b>出口监测</b>：各网站看到的 IP、IP 评分、IP 变化提醒、AI 服务暂停、出口质量、连接</summary>
 
 - 实时显示海外网站、Claude、ChatGPT、国内网站各自看到的 IP 和 Gemini 连接经过的节点，并以线路图展示「本机 → 虚拟网卡 → 代理出口 → 海外网站」的连通状态。
 - 汇总 IPSuper 安全分、IPPure 纯净度、ip.net.coffee 的 Claude 信任评分，并判断出口是住宅还是机房、原生还是广播 IP。
@@ -114,7 +164,10 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - 时区：检查 Windows 时区（网页可通过浏览器读取）。台北时间与北京时间相同（UTC+8），网页读到的是 Asia/Taipei，视为正常；北京时间（Asia/Shanghai）时提供「改为台北时区」，时间显示不变。与出口所在地时区一致同样视为正常。
 - 住宅流量：ExitLock 运行时统计经过住宅出口的流量（估算），「记录」页显示每天的用量。
 
-**节点管理**
+</details>
+
+<details>
+<summary><b>节点管理</b>：分享链接与订阅、多个住宅、测速、跳板自动切换、省流</summary>
 
 - 粘贴分享链接添加跳板节点（Hysteria2、VLESS + REALITY、Trojan、Shadowsocks、VMess、TUIC v5、AnyTLS），粘贴 `host:port:用户名:密码` 更换住宅出口。
 - 订阅导入：在部署向导或「管理节点」添加跳板的输入框粘贴订阅地址（`https://`），ExitLock 下载一次订阅（Clash 配置或 Base64 分享链接列表），勾选要添加的节点即可。ExitLock 记住订阅地址和所选节点：托盘每天经代理检查一次订阅（设置中可关闭），所选跳板的设置有变化（如更换密码、端口）或已从订阅中删除时会通知；打开「管理节点」时同样会检查，改动列在下方，点击「保存并生效」后才写入（先经内核校验）。未勾选的节点不会自动加入；再次导入同一地址时，已在列表中的节点不会重复添加。订阅地址本身只经过跳板、不经过住宅（配置中由 ExitLock 维护的规则，随保存更新），下载订阅不消耗住宅流量，住宅失效时也能更新。机场在订阅响应中提供已用流量和到期时间（`subscription-userinfo`）时，「管理节点」的跳板列表下方和总览的线路图下方会显示「已用 12.3 GB / 100 GB · 2027-01-31 到期」；到期前 3 天内或流量用到 90% 时，托盘每天提醒一次。
@@ -123,7 +176,10 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - 省流（仅链式代理）：YouTube、Netflix、Steam 下载、GitHub 下载等视频和下载网站只经过跳板、不经过住宅，节省住宅流量；这些网站看到的是跳板的 IP，AI 服务和其他网站不受影响。
 - 打开「管理节点」时复制的节点链接会自动填入对应的输入框，确认后点击「添加」。
 
-**验收与维护**
+</details>
+
+<details>
+<summary><b>验收与维护</b>：自动验收、每周验收、换机迁移、签名更新、中英文界面、文件夹权限</summary>
 
 - 自动验收分两组：普通验收 1-9 不断网，通常不到 1 分钟；破坏性验收 1-3 主动模拟故障，验证出口失效、服务停止时不会泄漏。
 - 每周自动验收：距上次验收超过 7 天时，在保护正常的情况下于后台运行一次普通验收，仅在有项目未通过时提醒。
@@ -131,6 +187,8 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 - 一键关闭与开启保护、恢复到部署前、桌面「恢复网络」快捷方式、导出脱敏的诊断包、在线检查和安装更新（安装前核对发布者签名，没有签名文件的版本不会提示更新，签名不符的版本不会安装；新版本复制失败、启动时出错或没能正常启动时，自动还原到原来的版本）。
 - 界面支持中文和英文，默认跟随 Windows 的显示语言，可在「设置 → 语言」中切换。
 - 程序文件夹只允许管理员、系统和当前用户修改：ExitLock 会以管理员身份运行其中的脚本，其他账户能改动它就能借机提权。部署和开启保护时自动收紧，设置中也可以手动收紧。
+
+</details>
 
 ## 工作原理
 
@@ -180,10 +238,6 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
 
 三种方式的断网保护、DNS 和分流规则完全相同，区别只在海外流量的出口。只用住宅的配置最简单，但 SOCKS5 本身不加密，账号、密码和访问的域名会以明文经过本地网络，住宅服务商也能看到你的真实 IP，跨境连接更容易被干扰；不确定时请选择链式代理。暂时没有住宅代理时，可以先用「只用跳板」完成部署，之后在「管理节点」中添加住宅，即可切换为链式代理，无需重新部署。
 
-<p align="center">
-  <img src="docs/images/ui-nodes.png" alt="管理节点" width="440">
-</p>
-
 ## 内置内核
 
 发布包附带 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核（`core\exitlock-mihomo.exe`，ARM 版 Windows 使用 `core\arm64\` 中的 arm64 版本，GPL-3.0），不需要安装其他代理软件。
@@ -207,10 +261,6 @@ ExitLock 是 Windows 上的防泄漏代理工具，自带 [Mihomo](https://githu
    | 完成 | 可选运行破坏性验收 1-3 |
 
    中途关闭向导，下次启动时会从中断处继续：已安装的内核和配置会保留，直接开启保护。
-
-<p align="center">
-  <img src="docs/images/ui-wizard.png" alt="部署向导" width="440">
-</p>
 
 如需在不使用托盘程序的情况下手动部署，请参阅 [`docs/INSTALL.md`](docs/INSTALL.md)。
 
@@ -240,10 +290,6 @@ ExitLock 常驻系统托盘，盾牌图标的颜色表示当前状态：
 | 直连程序 | 已设为直连的程序，以及最近 30 天被断网保护拦截的每个程序：程序文件的位置、拦截次数，可一键设为直连 |
 | 遇到问题 | 断网时按顺序处理的步骤，以及导出诊断包 |
 | 设置 | 开机自启、IP 变化提醒、自动检查更新、每周自动验收、界面语言、恢复网络快捷方式、出口 IP 变化后暂停 AI 服务（Claude、ChatGPT、Gemini 可分别开关）、代理内核（重启和更新内置内核）、部署向导、换机迁移、程序文件夹权限、恢复到部署前、关于 |
-
-<p align="center">
-  <img src="docs/images/ui-accept.png" alt="验收" width="760">
-</p>
 
 **直连程序**：断网保护会拦截所有绕过代理的连接，ToDesk、Steam 这类需要直接联网的程序因此可能无法使用。在左侧「直连程序」页面中，最近被拦截的程序都列在下方，点击「设为直连」即可单独放行；也可以在概览的「直连程序」卡片中点击「添加程序…」，从最近被拦截的程序中选择或「浏览…」选择 `.exe`：该程序将绕过代理、使用真实 IP 联网，其他程序仍受保护。程序文件依次从拦截记录、正在运行的程序、防火墙规则、Windows 记录的已运行程序和已安装程序的文件夹中查找，找不到时可手动选择。放行按程序路径匹配；Windows 自带的程序（如 svchost.exe、powershell.exe）和 WebView2 网页组件（msedgewebview2.exe）会替很多程序联网，不能设为直连；浏览器（Chrome、Edge、Firefox、360、QQ 浏览器等）会让打开的每个网站看到真实 IP，脚本和运行环境（Java、Python、Node.js、PowerShell、cmd 等）会替任意脚本联网，同样不能设为直连。程序位于用户可写的文件夹（如桌面、下载、AppData）时会提醒：以你的身份运行的任何程序都能替换它。添加和移除都需要管理员确认，列表在关闭再开启保护、开机和自愈时都会保留。
 
@@ -321,6 +367,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\r
 
 ## 部署后系统中的变更
 
+下表列出部署改动的每一处位置，以及「恢复到部署前」如何处理它们。
+
+<details>
+<summary>展开查看全部变更（文件、WFP 过滤规则、计划任务、注册表、浏览器设置）</summary>
+
 | 位置 | 内容 |
 |---|---|
 | `C:\Program Files\ExitLock\` | 自愈任务、关闭和恢复所用的脚本（`watchdog.ps1`、`off.ps1`、`restore.ps1`、`acceptance.ps1`、`wfp.cs`），首次备份的位置记录 `backup-path.txt`，直连程序列表 `direct-apps.txt`，以及各项日志 |
@@ -335,6 +386,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\r
 | 程序文件夹（如 `D:\ExitLock`） | 权限改为管理员和 SYSTEM 完全控制、当前用户可修改、其他账户只读（不再继承上级文件夹的权限）；只改名字以 ExitLock 开头、且只有发布包内容的文件夹 |
 | `%USERPROFILE%\exitlock-backup\` | 开启保护前的系统设置记录（`state.json`：系统代理、防火墙、浏览器策略、网卡；保留首次和最近 3 次），不含节点和密码；恢复到部署前时用首次的记录还原浏览器的 QUIC 策略 |
 | `%APPDATA%\ExitLock\` | 托盘程序的日志、验收与操作记录、保护记录和出口质量记录（最近 31 天）、住宅流量记录、已确认的出口 IP |
+
+</details>
 
 ExitLock 不修改 Windows 防火墙。0.4 及更早的版本使用 Windows 防火墙实现断网保护；在 0.5 中关闭再重新开启保护，旧版改动的防火墙设置会被还原，并换用 WFP 方案。
 
@@ -366,7 +419,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\test.ps1       # 回归�
 powershell -NoProfile -ExecutionPolicy Bypass -File app\screenshots.ps1 # 用示例数据重新生成截图（-Language en：英文版）
 ```
 
-每次推送都会由 GitHub Actions 编译并运行回归测试，再在一次性的 Windows 虚拟机上真实断网测试一遍（`app\e2e.ps1`，只在 GitHub 托管的机器上运行）：装好后停掉内核，确认 HTTPS、直连 IP、TCP 和 DNS 都出不去，内核能自己恢复，关闭保护和还原后不留下任务和文件；另一轮先装 ClashGuard 0.12.1，再确认新版能完整接管。截图也会用示例数据重新渲染（中英文各一套），在 Actions 页面手动运行 build 并勾选 screenshots，会把这次渲染的截图提交到所在分支。推送 `v*` 标签时自动打包并上传到对应的 Release。发布前，维护者在本机用自己的私钥运行 `app\sign-release.ps1 -Tag vX.Y.Z`，为 zip 生成签名文件并上传；应用内更新只安装签名有效的版本。如有代码签名证书，构建前设置 `EXITLOCK_SIGN_PFX`（.pfx 文件）和 `EXITLOCK_SIGN_PASSWORD`，`build.ps1` 会用 signtool（Windows SDK）为 ExitLock.exe 本身签名，SmartScreen 便不再警告；未设置时 exe 保持未签名。
+每次推送都会由 GitHub Actions 编译并运行回归测试，再在一次性的 Windows 虚拟机上真实断网测试一遍。持续集成、截图、签名和发布新版本的流程见 [`docs/development.md`](docs/development.md)。
 
 ```
 ExitLock/
@@ -375,21 +428,6 @@ ExitLock/
 ├─ config/     分流配置模板（链式代理 / 只用住宅），所有凭据均为占位符
 └─ docs/       设计说明、手动安装、验收说明、断网急救
 ```
-
-### 发布新版本（维护者）
-
-在 `app\ExitLock.csproj` 中提高 `<Version>`，提交并推送到 main，然后在本机的仓库目录运行：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1 -DryRun   # 只做检查，不打标签、不上传、不发布
-powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 发布（发布前询问；加 -Yes 不询问）
-```
-
-`release.ps1` 先检查：已安装并登录 GitHub CLI（`gh`，`sign-release.ps1` 也用它）、当前在 main 分支、没有未提交的修改、与 origin/main 是同一个提交、标签 `v<Version>` 在本地和 GitHub 上都不存在且没有同名 Release、版本号高于最新发布的版本、签名私钥存在、这个提交在 main 上的 CI 已通过（仍在运行时等它结束，失败则停止）。然后推送标签，每 20 秒查看一次标签的 CI（最长 40 分钟，`-TimeoutMinutes` 可改），等草稿 Release 和 zip 出现后运行 `app\sign-release.ps1 -Tag v<Version>` 签名并上传 .sig，确认签名已在 Release 上，列出版本、文件和大小、链接，确认后把草稿发布为最新版本。标签推送之后任何一步失败，脚本都会说明此时的状态（标签、CI、草稿、zip 和签名）并给出继续的命令：排除问题后（CI 失败时在 GitHub 上重新运行失败的任务）运行 `app\release.ps1 -Resume -Tag v<Version>`，从等待 CI 处继续；在询问时回答 N 也可以之后用同一命令发布。
-
-**在 GitHub 上自动签名并发布：** 把签名私钥的内容存为仓库的 Actions 机密（Settings → Secrets and variables → Actions → New repository secret，名称 `EXITLOCK_SIGNING_KEY`，值为 `release-signing-key.xml` 的全部文本）后，推送 `v<Version>` 标签即可：编译、测试和两种端到端测试全部通过后，CI 的 release 任务用这个私钥签名草稿上的 zip、上传 .sig 并发布为最新版本。私钥只在签名那一步的环境变量中，不写入磁盘、不出现在日志或产物里。发布说明取自 `docs/releases/v<Version>.md`（没有时由 GitHub 按提交生成；草稿上已手写的说明会保留）。想先检查再手动发布，把仓库变量 `EXITLOCK_RELEASE_DRAFT` 设为 `true`，CI 只签名、保留草稿。没有设置这个机密时，仍按上面的方式在本机签名发布；设置之后 `release.ps1` 也可以继续用，它会看到 CI 已发布并结束。私钥存在 GitHub 上意味着 GitHub 账号被盗时可能被拿去签名假更新：请为账号开启两步验证，并在本机离线保留一份私钥。
-
-发布前想在自己电脑上确认更新的回滚（复制失败或新版本启动即退出时还原旧版本）是否正常，不必发新版本，也不会动到已安装的程序：见 [`docs/update-rollback-test.md`](docs/update-rollback-test.md)。
 
 ## 文档
 
@@ -402,6 +440,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 | [`docs/emergency.md`](docs/emergency.md) | 断网急救 |
 | [`docs/FAQ.md`](docs/FAQ.md) | 常见问题 |
 | [`docs/update-rollback-test.md`](docs/update-rollback-test.md) | 在自己电脑上测试更新回滚（不动已安装的程序，不需要新发布） |
+| [`docs/development.md`](docs/development.md) | 持续集成、截图、签名与发布新版本（维护者） |
 
 ## 已知限制
 
@@ -412,11 +451,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # 
 - 发布的 exe 暂无代码签名（需要购买证书；配置证书后 `build.ps1` 会自动签名），首次运行可能出现 SmartScreen 提示。
 - 内嵌的 IP 检测页面需要 WebView2 运行库；缺少时只有这几个页面无法显示。
 
-## 常见问题与反馈
+## 参与与反馈
 
-常见问题（上不了网、某个程序不能用、杀毒软件提示、出口 IP 变化、卸载等）见 [`docs/FAQ.md`](docs/FAQ.md)。
+ExitLock 由个人开发和维护，真实环境中只在有限的几台电脑上测试过。你的反馈是发现问题最快的方式：
 
-遇到问题请[提交 Issue](https://github.com/liuyun-c/ExitLock/issues/new/choose)，并附上诊断包：主界面「遇到问题 → 导出诊断包」。诊断包不含节点配置，密码、节点地址和用户名已替换，公网 IP 只保留前两段；上传前也可以自己打开检查。
+- **遇到问题**：先看[常见问题](docs/FAQ.md)（上不了网、某个程序不能用、杀毒软件提示、出口 IP 变化、卸载等）。没有解决的，请[提交 Issue](https://github.com/liuyun-c/ExitLock/issues/new/choose)，并附上诊断包：主界面「遇到问题 → 导出诊断包」。诊断包不含节点配置，密码、节点地址和用户名已替换，公网 IP 只保留前两段；上传前也可以自己打开检查。
+- **有想法**：欢迎在 [Issue](https://github.com/liuyun-c/ExitLock/issues/new/choose) 中提出新功能建议。
+- **觉得有用**：请点一下右上角的 ⭐ Star，让更多需要的人找到它。
 
 ## 免责声明
 

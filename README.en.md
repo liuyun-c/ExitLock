@@ -1,62 +1,93 @@
-# ExitLock
-
-**English** | [中文](README.md)
-
-[![Release](https://img.shields.io/github/v/release/liuyun-c/ExitLock)](https://github.com/liuyun-c/ExitLock/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
-
-**Locks your PC's overseas traffic to one fixed, clean exit IP. The moment the proxy fails, the whole machine goes offline and no program falls back to your real IP, and every protection can be tested to show it holds.**
-
-ExitLock is a leak-proof proxy tool for Windows with its own [Mihomo](https://github.com/MetaCubeX/mihomo) core built in; no other proxy software is needed. Domestic sites connect directly, and all overseas traffic leaves through the exit you choose (a residential IP, for example). Setup is done entirely in the GUI; there are no config files to edit and no commands to type.
-
 <p align="center">
-  <img src="docs/images/ui-main.en.png" alt="ExitLock main window" width="760">
+  <img src="docs/images/banner.en.png" alt="ExitLock: the Windows proxy client that never leaks your IP" width="100%">
 </p>
 
-> ExitLock was called ClashGuard up to 0.12.1. It provides no nodes, subscriptions or residential proxies. Up to 0.15.0 it could also work with Clash Verge Rev and other clients; from 0.16.0 on it uses only its built-in core (see [Upgrading from 0.15 or earlier](#upgrading-from-015-or-earlier)). The UI is in English or Chinese: it follows the Windows display language, and Settings → Language changes it.
+<p align="center">
+  <a href="https://github.com/liuyun-c/ExitLock/releases/latest"><img src="https://img.shields.io/github/v/release/liuyun-c/ExitLock" alt="Release"></a>
+  <a href="https://github.com/liuyun-c/ExitLock/actions/workflows/build.yml"><img src="https://github.com/liuyun-c/ExitLock/actions/workflows/build.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform: Windows 10 | 11">
+</p>
 
----
+<p align="center">
+  <b>A Windows proxy client with its own Mihomo core. The moment the proxy fails, the whole PC goes offline; your overseas exit stays locked to the IP you chose; and every protection can be tested to show it holds.</b>
+</p>
 
-## Contents
+<p align="center">
+  <a href="https://github.com/liuyun-c/ExitLock/releases/latest"><b>Download</b></a> ·
+  <a href="#get-started-in-three-steps">Get started</a> ·
+  <a href="docs/FAQ.en.md">FAQ</a> ·
+  <a href="README.md">中文</a>
+</p>
 
-- [How it differs from a regular proxy client](#how-it-differs-from-a-regular-proxy-client)
-- [Who it is for, and who it is not for](#who-it-is-for-and-who-it-is-not-for)
-- [Quick start](#quick-start)
-- [Features](#features)
-- [How it works](#how-it-works)
-- [Requirements](#requirements)
-- [Connection modes](#connection-modes)
-- [Built-in core](#built-in-core)
-- [Installation](#installation)
-- [Daily use](#daily-use)
-- [Checks and privacy](#checks-and-privacy)
-- [Acceptance tests](#acceptance-tests)
-- [Emergency and rollback](#emergency-and-rollback)
-- [What deployment changes](#what-deployment-changes)
-- [Upgrading from 0.15 or earlier](#upgrading-from-015-or-earlier)
-- [Upgrading from ClashGuard](#upgrading-from-clashguard)
-- [Building from source](#building-from-source)
-- [Documentation](#documentation)
-- [Known limitations](#known-limitations)
-- [FAQ and feedback](#faq-and-feedback)
-- [Disclaimer](#disclaimer)
+## Why ExitLock
 
-## How it differs from a regular proxy client
+Your proxy is on and so is TUN mode. Is everything going through the proxy? Not always. At these moments a regular proxy client lets programs connect with your real IP, and nothing tells you:
 
-A regular proxy client aims to get you connected. ExitLock aims to never leak, keep one fixed exit, and prove it. With TUN mode on, a regular client still lets the real IP out in the cases below; ExitLock closes each of them:
+- **The seconds a node drops or the core crashes**: the virtual adapter is gone and Windows quietly falls back to the physical one.
+- **After boot, before the proxy starts**: background programs are already online in that gap.
+- **WebRTC and QUIC in the browser**: they use UDP, which a residential SOCKS5 cannot carry, so the core sends them out directly.
+- **Programs bound to the physical adapter, and a browser's own secure DNS**: one goes around the virtual adapter, the other around the DNS the proxy took over.
 
-| Case | A common proxy client (default settings) | ExitLock |
+For IP-sensitive services such as Claude, ChatGPT and Gemini, a single appearance of your real IP can be enough to put the account under review.
+
+ExitLock follows one rule: **better offline than leaking.** And every protection can be tested on the spot.
+
+## Highlights
+
+- 🔒 **Proxy down, PC offline**<br>
+  The kill switch sits in the highest-weight sublayer of the Windows Filtering Platform (WFP) and is in force from the first moment after boot; neither programs bound to the physical adapter nor firewall Allow rules get around it.
+- 🏠 **One clean exit IP**<br>
+  Chain a jump node to a residential SOCKS5, and overseas sites and AI services always see the same residential IP, while domestic sites connect directly. When the exit IP changes, Claude, ChatGPT and Gemini wait until you confirm the new one.
+- 🕳️ **Every side door closed**<br>
+  DNS (fake-ip plus domain sniffing), WebRTC, QUIC, IPv6, the browsers' own secure DNS, location and time zone: each one handled, and tested on a schedule.
+- ✅ **Proof, not promises**<br>
+  9 regular and 3 disruptive acceptance tests (they really stop the core and cut the exit to see whether anything leaks), and a 30-day protection record, one day at a time.
+- ⚡ **Paste a link and go**<br>
+  The Mihomo core is built in: no other proxy software, no config files. Paste node links or a subscription address, approve one administrator prompt, and it is set up in 3-5 minutes.
+- 🩺 **Heals itself**<br>
+  SYSTEM tasks check every minute: a stopped core is started again, missing filters are put back, and a core switched to direct or global mode is set back within 10 seconds.
+
+Share links for **Hysteria2, VLESS + REALITY, Trojan, Shadowsocks, VMess, TUIC v5 and AnyTLS**, plus Clash and Base64 subscriptions. The UI is in English or Chinese: it follows the Windows display language, and Settings → Language changes it.
+
+## Compared with a regular proxy client
+
+A regular proxy client aims to get you connected. ExitLock aims to never leak, keep one fixed exit, and prove it.
+
+| Case | A regular proxy client (default settings) | ExitLock |
 |---|---|---|
-| The node, the core or the TUN adapter fails | Windows falls back to the physical adapter and programs use the real IP | The whole PC goes offline until the proxy is back |
-| After boot, before the proxy starts | The real IP is used meanwhile | The filters are in place from boot; there is no gap |
-| A program binds to the physical adapter, or has a firewall Allow rule | It can get around the TUN | Blocked in the highest-weight sublayer of the Windows Filtering Platform (WFP), which firewall rules cannot override |
-| DNS (including a browser's own secure DNS) | Depends on the setup; a browser's DoH often goes around | fake-ip and domain sniffing, the browsers' own secure DNS turned off, DNS outside the TUN blocked, tested every 30 minutes |
-| WebRTC, QUIC and other UDP | UDP the proxy cannot carry often goes direct | Overseas UDP refused, browser policies send UDP only through the proxy, tested with STUN every 5 minutes |
-| IPv6 | May go out directly | Turned off and blocked |
-| The core is switched to direct or global mode | All traffic leaves with the real IP | Checked every 10 seconds; set back to rule mode at once, with a notification |
-| The exit IP changes | You do not know | A notification; Claude, ChatGPT and Gemini can be paused until you confirm the new IP |
-| Proof that nothing leaks | None | Built-in acceptance tests (9 regular, 3 disruptive) and a 30-day protection record |
+| The node, the core or the TUN adapter fails | ❌ Falls back to the physical adapter; programs use the real IP | ✅ The whole PC goes offline until the proxy is back |
+| After boot, before the proxy starts | ❌ The real IP is used meanwhile | ✅ The filters are in place from boot; there is no gap |
+| A program binds to the physical adapter, or has a firewall Allow rule | ❌ It can get around the TUN | ✅ Blocked in the highest-weight WFP sublayer, which firewall rules cannot override |
+| DNS (including a browser's own secure DNS) | ⚠️ Depends on the setup; a browser's DoH often goes around | ✅ fake-ip and domain sniffing, the browsers' own secure DNS turned off, DNS outside the TUN blocked, tested every 30 minutes |
+| WebRTC, QUIC and other UDP | ❌ UDP the proxy cannot carry often goes direct | ✅ Overseas UDP refused, browser policies send UDP only through the proxy, tested with STUN every 5 minutes |
+| IPv6 | ⚠️ May go out directly | ✅ Turned off and blocked |
+| The core is switched to direct or global mode | ❌ Routing is gone; in direct mode everything uses the real IP | ✅ Checked every 10 seconds; set back to rule mode at once, with a notification |
+| The exit IP changes | ❌ You do not know | ✅ A notification; Claude, ChatGPT and Gemini pause until you confirm the new IP |
+| Proof that nothing leaks | ❌ None | ✅ Built-in acceptance tests (9 regular, 3 disruptive) and a 30-day protection record |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/ui-main.en.png" alt="Overview"><br><sub>Overview: the exit route, IP scores and every leak guard at a glance</sub></td>
+    <td width="50%" align="center"><img src="docs/images/ui-nodes.en.png" alt="Nodes"><br><sub>Nodes: jumps, residentials, subscriptions, latency tests, connection mode</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/ui-accept.en.png" alt="Acceptance tests"><br><sub>Acceptance: test every protection in one click</sub></td>
+    <td width="50%" align="center"><img src="docs/images/ui-wizard.en.png" alt="Setup wizard"><br><sub>Setup wizard: paste your links, approve one prompt</sub></td>
+  </tr>
+</table>
+
+## Get started in three steps
+
+> Bring your own nodes: ExitLock provides no nodes, subscriptions or residential proxies.
+
+1. **Download** `ExitLock-v*.zip` from [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) and extract it to a fixed place such as `D:\ExitLock` (a folder whose name starts with ExitLock, not on the Desktop).
+2. **Paste**: double-click `ExitLock.exe` and paste your nodes' share links or a subscription address into the setup wizard, plus a residential SOCKS5 if you have one (the connection mode follows from what you paste).
+3. **Turn it on**: click Install and protect and approve the administrator prompt. About 3-5 minutes later the tray shield turns green: you are protected.
+
+If you cannot get online, double-click "ExitLock 恢复网络" (restore network) on the Desktop to turn protection off at any time; see [Emergency and rollback](#emergency-and-rollback). The full steps are under [Installation](#installation).
 
 ## Who it is for, and who it is not for
 
@@ -74,17 +105,30 @@ A regular proxy client aims to get you connected. ExitLock aims to never leak, k
 - PCs without administrator rights (such as company-managed PCs).
 - Anyone who just wants a faster or simpler proxy client: a regular client suits that better.
 
-## Quick start
+## Common concerns
 
-1. Download `ExitLock-v*.zip` from [Releases](https://github.com/liuyun-c/ExitLock/releases/latest) and extract it to a fixed place such as `D:\ExitLock` (a folder whose name starts with ExitLock, not on the Desktop).
-2. Double-click `ExitLock.exe` and follow the setup wizard. It takes three steps: paste your nodes' share links or a subscription address (the connection mode follows from what you paste), install and turn protection on, done. About 3-5 minutes, with one administrator prompt.
-3. Once it is done, a green shield in the tray means protected. If you cannot get online, see [Emergency and rollback](#emergency-and-rollback) first; "ExitLock 恢复网络" (restore network) on the Desktop turns protection off at any time.
+**Does it slow down domestic sites?** No. Domestic sites connect directly; only overseas traffic goes through the proxy.
 
-The full steps are under [Installation](#installation).
+**No residential IP?** Deploy with jump nodes only (sites then see the node's IP). Add a residential in Nodes later and it becomes a chain, with no redeployment.
+
+**What if I am offline?** Being offline means the protection is working: the network comes back with the proxy, and when the core has stopped the watchdog starts it again within about a minute. If you need the network right now, turn the kill switch off in the main window or double-click "ExitLock 恢复网络" on the Desktop.
+
+**Is it safe?** The code is open source (MIT). ExitLock has no server of its own and collects or sends no usage data; logs stay on your PC. In-app updates install only releases with a valid publisher signature, and every push is tested on a throwaway Windows VM with the network really cut.
+
+**Coming from Clash Verge?** From 0.16.0 on ExitLock uses only its built-in core, and the nodes in Clash Verge carry over in one click: see [Upgrading from 0.15 or earlier](#upgrading-from-015-or-earlier). ExitLock was called ClashGuard up to 0.12.1: see [Upgrading from ClashGuard](#upgrading-from-clashguard).
+
+---
+
+## Reference
+
+[Features](#features) · [How it works](#how-it-works) · [Requirements](#requirements) · [Connection modes](#connection-modes) · [Built-in core](#built-in-core) · [Installation](#installation) · [Daily use](#daily-use) · [Checks and privacy](#checks-and-privacy) · [Acceptance tests](#acceptance-tests) · [Emergency and rollback](#emergency-and-rollback) · [What deployment changes](#what-deployment-changes) · [Upgrading from 0.15 or earlier](#upgrading-from-015-or-earlier) · [Upgrading from ClashGuard](#upgrading-from-clashguard) · [Building from source](#building-from-source) · [Documentation](#documentation) · [Known limitations](#known-limitations) · [Feedback and contributing](#feedback-and-contributing) · [Disclaimer](#disclaimer)
 
 ## Features
 
-**Kill switch**
+Click a group to see everything in it.
+
+<details>
+<summary><b>Kill switch</b>: the highest-weight WFP sublayer, on from boot, self-healing, direct programs, pause, blocked connections</summary>
 
 - Built on the Windows Filtering Platform (WFP). The filters live in ExitLock's own sublayer at the highest weight and are evaluated before Windows Firewall: no firewall Allow rule from another program can get around them, and turning Windows Firewall off does not affect them.
 - Only the virtual adapter (TUN), the proxy core, loopback, the local network and DHCP are permitted; every other outbound connection is blocked, including DNS queries outside the TUN.
@@ -95,7 +139,10 @@ The full steps are under [Installation](#installation).
 - Protection can be paused for 5 minutes to 2 hours. The SYSTEM tasks turn it back on when the time is up, even if the tray app has quit or the PC has restarted; Resume now ends the pause early.
 - Blocked connections: every minute the watchdog sums up the connections the kill switch stopped (program, count, address), and the Records page lists the last 30 days per program, which shows the programs that try to go around the proxy.
 
-**Leak protection**
+</details>
+
+<details>
+<summary><b>Leak protection</b>: DNS, domain sniffing, WebRTC / QUIC, IPv6, location</summary>
 
 - DNS: the system resolver is taken over by the core (fake-ip) and names are resolved on the exit's side of the proxy; the nodes' own names are resolved over encrypted DNS (DoH) too; the tray runs an end-to-end DNS leak test every 30 minutes.
 - Domain sniffing: for connections that get around fake-ip (a browser's own secure DNS, programs with hard-coded addresses) the core reads the name from the TLS / HTTP / QUIC handshake and matches the rules with it, so the Claude, ChatGPT and Gemini rules and exit guard, saving and domestic direct apply to them as well; deployment also turns off the own secure DNS of Chrome, Edge and Firefox. An older profile gets the sniffer settings when it is saved once in Nodes.
@@ -103,7 +150,10 @@ The full steps are under [Installation](#installation).
 - IPv6: IPv6 is off in the core, and the kill switch blocks outbound IPv6 as well.
 - Location: a site given the location permission can read the real position Windows finds from the Wi-Fi nearby, which the proxy does not hide; the overview checks Windows location services and the location settings of Chrome, Edge and Firefox, and offers "Turn off location" when any is on.
 
-**Exit monitoring**
+</details>
+
+<details>
+<summary><b>Exit monitoring</b>: the IP each site sees, IP scores, IP change alerts, pausing the AI services, exit quality, connections</summary>
 
 - Shows the IP that overseas sites, Claude, ChatGPT and domestic sites each see, and the nodes a Gemini connection passes, with a route map of "this PC → TUN → proxy exit → overseas sites".
 - Collects the IPSuper safety score, the IPPure purity score and ip.net.coffee's Claude trust score, and tells residential from data-center and native from announced IPs.
@@ -114,7 +164,10 @@ The full steps are under [Installation](#installation).
 - Time zone: pages can read Windows' time zone through the browser. Taipei time is the same clock as Beijing (UTC+8) but reads as Asia/Taipei, so it counts as fine; with Beijing time (Asia/Shanghai) the overview offers Use Taipei time, and the clock stays the same. A zone matching the exit's place counts as fine too.
 - Residential traffic: while ExitLock runs it counts the traffic through the residential exits (an estimate); Records shows each day's use.
 
-**Node management**
+</details>
+
+<details>
+<summary><b>Node management</b>: share links and subscriptions, several residentials, latency tests, automatic jump switching, save traffic</summary>
 
 - Add jump nodes by pasting share links (Hysteria2, VLESS + REALITY, Trojan, Shadowsocks, VMess, TUIC v5, AnyTLS); change the residential exit by pasting `host:port:user:password`.
 - Subscription import: paste a subscription address (`https://`) where jumps are added, in the deploy wizard or in Nodes; ExitLock downloads it once (a Clash profile or a Base64 list of share links) and you tick the nodes to add. ExitLock remembers the address and the nodes picked: once a day the tray downloads the subscription through the proxy (Settings can switch this off) and tells you when a picked jump changed there (a new password or port, say) or was removed; Nodes checks it as well when it opens, lists the changes, and writes them only on Save and apply (after the core checked them). Nodes not ticked are never added by themselves; importing the same address again does not add nodes already on the list. The subscription addresses themselves go through the jump only, not the residential (rules ExitLock keeps in the profile, updated on save): downloading them uses no residential traffic and still works while the residential is down. When the provider sends the traffic used and the end date with the subscription (`subscription-userinfo`), Nodes shows "Used 12.3 GB / 100 GB · ends 2027-01-31" under the jumps, and so does the overview under the route map; within 3 days of the end, or once 90% of the traffic is used, the tray reminds you once a day.
@@ -123,7 +176,10 @@ The full steps are under [Installation](#installation).
 - Save traffic (chained only): video and download sites (YouTube, Netflix, Steam and GitHub downloads and the like) go through the jump only, not the residential; they see the jump's IP, and the AI services and other sites are not affected.
 - A node link copied while Nodes is open goes into the matching box by itself; click Add to take it.
 
-**Acceptance and maintenance**
+</details>
+
+<details>
+<summary><b>Acceptance and maintenance</b>: acceptance tests, weekly runs, moving to another PC, signed updates, English and Chinese UI, folder permissions</summary>
 
 - Automated acceptance tests in two groups: the regular tests 1-9 never go offline and usually take under a minute; the disruptive tests 1-3 deliberately cause failures to prove that a dead exit or a stopped service does not leak.
 - Weekly acceptance: once the last run is more than 7 days old, the regular tests run in the background while protection is fine; you hear about it only when a test fails.
@@ -131,6 +187,8 @@ The full steps are under [Installation](#installation).
 - One-click off/on, restore to the pre-deployment state, a desktop "restore network" shortcut, a redacted diagnostics zip, and in-app updates (the publisher's signature is checked first; a release without its signature file is not offered, and a wrongly signed one is not installed; if copying the new version fails, or it fails or stops on an error while starting, the previous version is put back).
 - The UI is in English or Chinese: it follows the Windows display language by default, and Settings → Language switches it.
 - Only administrators, SYSTEM and the current user may change the program folder: ExitLock runs the scripts in it with admin rights, so another account that could change them could gain those rights. Deploying and turning protection on tighten it; Settings can do it as well.
+
+</details>
 
 ## How it works
 
@@ -180,10 +238,6 @@ Quit v2rayN and other proxy clients before deploying: their virtual adapters and
 
 The kill switch, DNS and routing rules are identical in all three modes; only the way out for overseas traffic differs. Residential only is the simplest, but SOCKS5 itself is unencrypted: the credentials and the domains you visit cross the local network in clear text, the residential provider sees your real IP, and cross-border connections are more easily disrupted. If unsure, choose chained. Without a residential proxy yet, deploy with Jump only first and add a residential later in Nodes, which turns it into chained mode with no redeployment.
 
-<p align="center">
-  <img src="docs/images/ui-nodes.en.png" alt="Node manager" width="440">
-</p>
-
 ## Built-in core
 
 The release includes the [Mihomo](https://github.com/MetaCubeX/mihomo) core (`core\exitlock-mihomo.exe`, and the arm64 build in `core\arm64\` for Windows on ARM; GPL-3.0); no other proxy software is needed.
@@ -207,10 +261,6 @@ The release includes the [Mihomo](https://github.com/MetaCubeX/mihomo) core (`co
    | Done | Optionally runs the disruptive tests 1-3 |
 
    If the wizard is closed midway, it continues where it stopped next time: the core and profile already installed are kept and it goes straight to turning protection on.
-
-<p align="center">
-  <img src="docs/images/ui-wizard.en.png" alt="Deploy wizard" width="440">
-</p>
 
 To deploy by hand without the tray app, see [`docs/INSTALL.en.md`](docs/INSTALL.en.md).
 
@@ -240,10 +290,6 @@ Click the icon to open the main window; the side bar switches pages:
 | Direct programs | The programs set to go direct, and every program the kill switch stopped over the last 30 days: where its file is, how often it was stopped, and Go direct in one click |
 | Help | Step-by-step help when offline, and the diagnostics zip |
 | Settings | Autostart, IP change alerts, update checks, weekly acceptance, language, the restore-network shortcut, pausing the AI services when the exit IP changes (Claude, ChatGPT and Gemini each on or off), proxy core (restart and update the built-in core), deploy wizard, moving to another PC, program folder permissions, restore to pre-deployment state, about |
-
-<p align="center">
-  <img src="docs/images/ui-accept.en.png" alt="Acceptance" width="760">
-</p>
 
 **Direct programs**: the kill switch blocks every connection around the proxy, so programs that need to connect directly, such as ToDesk or Steam, may stop working. The Direct programs page in the side bar lists the programs stopped lately: click Go direct to permit one on its own. The overview's Direct programs card does the same with Add program… (a program stopped lately, or Browse… for its `.exe`): it then connects around the proxy with the real IP, and every other program stays protected. The program's file is looked up in the blocked log, the running programs, the firewall rules, the programs Windows saw run and the installed programs' folders; when none has it, pick it by hand. Programs are matched by path; programs that come with Windows (svchost.exe, powershell.exe and the like) and the WebView2 runtime (msedgewebview2.exe) connect for many others and cannot be added; nor can browsers (Chrome, Edge, Firefox, 360, QQ Browser and others), which would show the real IP to every site they open, or script hosts and runtimes (Java, Python, Node.js, PowerShell, cmd and the like), which go online for any script. A program in a folder your own programs can write to (the Desktop, Downloads, AppData) gets a warning: anything running as you could replace it. Adding and removing ask for UAC, and the list survives turning protection off and on, restarts and self-healing.
 
@@ -275,7 +321,7 @@ The watchdog and emergency scripts are copied to `C:\Program Files\ExitLock\`, a
 - ip.net.coffee's check page reports the IPs it finds (the domestic one included) back to its site; inside ExitLock that request is blocked.
 - WebRTC in the embedded pages may connect only through relays (TURN), the same effect as the browser settings made at deployment.
 - Exit quality uses the overseas exit check made every minute anyway; no request is added. Residential traffic reads only the local core's list of connections, and the time zone check uses the exit's zone from the ip-api.com lookup made anyway. The Connections page reads only the local core's list of connections; Check an address opens one connection to that address through the proxy (the proxy handshake only, no request is sent).
-- Logs, run records and the last-24-hours record stay on this machine. A migration file holds the nodes' and residentials' credentials, encrypted with the password set when exporting it (PBKDF2-SHA256 + AES-256, with an integrity check); ExitLock does not keep that password. The diagnostics zip contains no node configuration; passwords, node addresses and user names are replaced and public IPs keep only their first two octets.
+- Logs, run records and the protection record stay on this machine (kept for 31 days). A migration file holds the nodes' and residentials' credentials, encrypted with the password set when exporting it (PBKDF2-SHA256 + AES-256, with an integrity check); ExitLock does not keep that password. The diagnostics zip contains no node configuration; passwords, node addresses and user names are replaced and public IPs keep only their first two octets.
 
 ## Acceptance tests
 
@@ -321,6 +367,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\r
 
 ## What deployment changes
 
+The table lists every place deployment changes, and what restoring the pre-deployment state does with it.
+
+<details>
+<summary>Show every change (files, WFP filters, scheduled tasks, registry, browser settings)</summary>
+
 | Location | Contents |
 |---|---|
 | `C:\Program Files\ExitLock\` | The scripts for self-healing, turning off and restoring (`watchdog.ps1`, `off.ps1`, `restore.ps1`, `acceptance.ps1`, `wfp.cs`), `backup-path.txt` pointing to the first backup, the direct program list `direct-apps.txt`, and logs |
@@ -335,6 +386,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\r
 | The program folder (such as `D:\ExitLock`) | Administrators and SYSTEM full control, the current user modify, other accounts read only (nothing inherited from the parent folder); only a folder whose name starts with ExitLock and that holds just the release |
 | `%USERPROFILE%\exitlock-backup\` | A record of the system settings before turning protection on (`state.json`: system proxy, firewall, browser policies, adapters; the first and the latest 3 are kept), with no nodes or passwords; restoring uses the first to put back the browsers' QUIC policy |
 | `%APPDATA%\ExitLock\` | Tray logs, acceptance and action records, the protection record and exit quality (last 31 days), residential traffic, confirmed exit IPs |
+
+</details>
 
 ExitLock does not modify Windows Firewall. Versions 0.4 and earlier built the kill switch on Windows Firewall; in 0.5, turning protection off and on again restores the firewall settings the old version changed and moves to the WFP kill switch.
 
@@ -366,7 +419,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File app\test.ps1        # regres
 powershell -NoProfile -ExecutionPolicy Bypass -File app\screenshots.ps1 # regenerate the screenshots from sample data (-Language en: English)
 ```
 
-GitHub Actions builds and runs the regression tests on every push, then cuts the network for real on a throwaway Windows VM (`app\e2e.ps1`, which runs only on a GitHub-hosted runner): with protection on and the core stopped, HTTPS, a plain IP, TCP and DNS must all fail; the core must come back by itself; turning protection off and restoring must leave no task or file behind. A second run installs ClashGuard 0.12.1 first and checks that this version takes it over completely. The screenshots are rendered from sample data too (Chinese and English); running the build workflow by hand with "screenshots" ticked commits that run's screenshots to its branch. Pushing a `v*` tag packages the zip and uploads it to that release. Before publishing, the maintainer runs `app\sign-release.ps1 -Tag vX.Y.Z` with their own private key to sign the zip and upload the signature; the in-app updater installs only releases with a valid signature. With a code-signing certificate, set `EXITLOCK_SIGN_PFX` (the .pfx) and `EXITLOCK_SIGN_PASSWORD` before `build.ps1` to sign ExitLock.exe itself with signtool (Windows SDK), so SmartScreen stops warning; without them the exe stays unsigned.
+GitHub Actions builds and runs the regression tests on every push, then cuts the network for real on a throwaway Windows VM. CI, the screenshots, signing and releasing are described in [`docs/development.en.md`](docs/development.en.md).
 
 ```
 ExitLock/
@@ -375,21 +428,6 @@ ExitLock/
 ├─ config/     Routing profile templates (chained / residential only); all credentials are placeholders
 └─ docs/       Design notes, manual install, acceptance tests, emergency guide
 ```
-
-### Releasing a new version (maintainer)
-
-Raise `<Version>` in `app\ExitLock.csproj`, commit and push it to main, then run in your clone:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1 -DryRun   # the checks only: no tag, no upload, nothing published
-powershell -NoProfile -ExecutionPolicy Bypass -File app\release.ps1           # the release (asks before publishing; -Yes does not ask)
-```
-
-`release.ps1` checks first: the GitHub CLI (`gh`, which `sign-release.ps1` uses too) is installed and signed in; you are on main with nothing uncommitted, at the same commit as origin/main; the tag `v<Version>` exists neither here nor on GitHub and no release has it; the version is newer than the latest release; the signing key is there; CI passed for this commit on main (it waits while CI runs and stops if it failed). It then pushes the tag, looks at the tag's CI run every 20 s (40 minutes at most; `-TimeoutMinutes` changes that), waits for the draft release with the zip, runs `app\sign-release.ps1 -Tag v<Version>` to sign it and upload the .sig, checks that the signature is on the release, shows the version, files, sizes and link, and once you confirm publishes the draft as the latest release. If a step fails after the tag is pushed, it says where things are (tag, CI run, draft, zip and signature) and how to go on: fix the cause (for a failed CI run, re-run its failed jobs on GitHub), then `app\release.ps1 -Resume -Tag v<Version>` continues from waiting for CI. Answering N at the question leaves a draft that the same command publishes later.
-
-**Signing and publishing on GitHub:** once the signing key's text is a repository Actions secret (Settings → Secrets and variables → Actions → New repository secret, name `EXITLOCK_SIGNING_KEY`, value the whole text of `release-signing-key.xml`), pushing the tag `v<Version>` is enough: when the build, the tests and both end-to-end runs have passed, CI's release job signs the zip on the draft with that key, uploads the .sig and publishes the release as the latest. The key is only in that one step's environment: it is never written to disk and never appears in the log or an artifact. The release notes come from `docs/releases/v<Version>.md` (else GitHub generates them from the commits; notes already written on the draft are kept). To look a release over and publish it by hand, set the repository variable `EXITLOCK_RELEASE_DRAFT` to `true`: CI then signs and leaves the draft. Without the secret, sign and publish on your PC as above; with it, `release.ps1` still works and stops when it sees that CI has published. A key kept on GitHub can be used to sign a fake update if the GitHub account is taken over: turn on two-factor sign-in for it, and keep an offline copy of the key.
-
-To check the update's rollback (the old version put back when the copy fails or the new version quits right after starting) on your own PC before a release, without publishing anything and without touching the installed program, see [`docs/update-rollback-test.en.md`](docs/update-rollback-test.en.md).
 
 ## Documentation
 
@@ -402,6 +440,7 @@ To check the update's rollback (the old version put back when the copy fails or 
 | [`docs/emergency.en.md`](docs/emergency.en.md) | Emergency guide |
 | [`docs/FAQ.en.md`](docs/FAQ.en.md) | Frequently asked questions |
 | [`docs/update-rollback-test.en.md`](docs/update-rollback-test.en.md) | Testing the update rollback on your own PC (installed program untouched, no new release needed) |
+| [`docs/development.en.md`](docs/development.en.md) | CI, screenshots, signing and releasing (maintainers) |
 
 ## Known limitations
 
@@ -412,11 +451,13 @@ To check the update's rollback (the old version put back when the copy fails or 
 - The released exe is not code-signed yet (that takes a paid certificate; `build.ps1` signs it when one is set up), so SmartScreen may warn on first run.
 - The embedded IP check pages need the WebView2 runtime; without it only those pages are unavailable.
 
-## FAQ and feedback
+## Feedback and contributing
 
-Common questions (cannot get online, a program does not work, antivirus warnings, the exit IP changed, uninstalling) are answered in [`docs/FAQ.en.md`](docs/FAQ.en.md).
+ExitLock is written and maintained by one person and has been tested for real on only a handful of PCs. Your feedback is the fastest way to find what is wrong:
 
-To report a problem, [open an issue](https://github.com/liuyun-c/ExitLock/issues/new/choose) and attach the diagnostics: main window, Help → Export diagnostics. They hold no node configuration; passwords, node addresses and user names are replaced, and public IPs keep only their first two parts. You can open the zip and check it before you upload it.
+- **Something does not work**: check the [FAQ](docs/FAQ.en.md) first (cannot get online, a program does not work, antivirus warnings, the exit IP changed, uninstalling). If that does not help, [open an issue](https://github.com/liuyun-c/ExitLock/issues/new/choose) and attach the diagnostics: main window, Help → Export diagnostics. They hold no node configuration; passwords, node addresses and user names are replaced, and public IPs keep only their first two parts. You can open the zip and check it before you upload it.
+- **An idea**: feature requests are welcome as [issues](https://github.com/liuyun-c/ExitLock/issues/new/choose).
+- **Find it useful?** A ⭐ Star at the top right helps others who need it find it.
 
 ## Disclaimer
 
