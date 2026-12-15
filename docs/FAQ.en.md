@@ -78,7 +78,7 @@ No. ExitLock has no analytics or telemetry, and no server of its own. To check t
 ## How do I uninstall it?
 
 1. On the main window, choose Settings → Restore the pre-install state. This removes the kill switch's filters and scheduled tasks, stops and removes the built-in core, and puts back the settings that setup changed. If you used v2rayN before, it switches back to v2rayN.
-2. Quit ExitLock, then delete the program folder, `%APPDATA%\ExitLock` (logs and records), `C:\ProgramData\ExitLock` (the built-in core's node profile with its credentials, kept on purpose by the restore) and `C:\Program Files\ExitLock` (the remaining logs).
+2. Once the restore passes, ExitLock turns off its own start at login, deletes the "ExitLock 恢复网络" desktop shortcut and asks whether to uninstall. Choose Uninstall and quit and Yes when Windows asks for approval (UAC): after ExitLock quits, it deletes `C:\ProgramData\ExitLock` (the built-in core's node profile with its credentials), `C:\Program Files\ExitLock` (the remaining logs), `%APPDATA%\ExitLock` (logs and records), and the program folder when its name starts with ExitLock and it holds only the program's files. The backup from before the install, `%USERPROFILE%\exitlock-backup`, stays. If you choose Keep, or the program folder holds other files, quit ExitLock and delete those folders by hand.
 
 If the tray program will not open, run this in an administrator PowerShell:
 

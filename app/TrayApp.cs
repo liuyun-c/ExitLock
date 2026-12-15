@@ -1731,7 +1731,28 @@ namespace ExitLock
                 L.T("如只需临时关闭保护，请使用「关闭断网保护」。", "To turn protection off for a while, use Turn protection off instead."),
                 L.T("ExitLock · 恢复到部署前？", "ExitLock · Restore the pre-install state?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("恢复到部署前", "Restore"), L.T("取消", "Cancel"));
-            if (r == DialogResult.Yes) RunAction(ScriptAction.Restore(), owner);
+            if (r == DialogResult.Yes) RunAction(ScriptAction.Restore(), owner, code => { if (code == 0) Post(() => OfferUninstall(owner)); });
+        }
+
+        /// <summary>
+        /// The restore passed: start at login and the desktop shortcut go (off.ps1 is gone), then
+        /// 卸载 is offered: ExitLock's folders deleted once it has quit (<see cref="Uninstall"/>).
+        /// </summary>
+        void OfferUninstall(IWin32Window owner)
+        {
+            Uninstall.AfterRestore();
+            List<string> targets = Uninstall.Targets();
+            if (targets.Count == 0) return;
+            DialogResult r = Dialog.Show(owner, Uninstall.ConfirmText(targets), L.T("ExitLock · 卸载 ExitLock？", "ExitLock · Uninstall ExitLock?"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
+                L.T("卸载并退出", "Uninstall and quit"), L.T("保留", "Keep"));
+            if (r != DialogResult.Yes) return;
+            if (!Uninstall.Start(targets))
+            {
+                Dialog.Show(owner, L.T("未卸载：管理员确认（UAC）中未选择「是」，没有删除任何文件。", "Not uninstalled: Yes was not chosen when Windows asked for approval (UAC); nothing was deleted."), "ExitLock");
+                return;
+            }
+            ExitThread();
         }
 
         /// <summary>

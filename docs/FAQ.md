@@ -78,7 +78,7 @@ SmartScreen 提示时选择「更多信息 → 仍要运行」。安全软件拦
 ## 怎么卸载？
 
 1. 主界面「设置 → 恢复到部署前」：删除断网保护的过滤规则和计划任务，停止并移除内置内核，把部署时改过的设置还原。原来使用 v2rayN 的会切换回 v2rayN。
-2. 退出 ExitLock，删除程序文件夹、`%APPDATA%\ExitLock`（日志和记录）、`C:\ProgramData\ExitLock`（内置内核的节点配置，含账号密码，恢复时特意保留）和 `C:\Program Files\ExitLock`（剩下的日志）。
+2. 恢复成功后，ExitLock 会关闭自己的开机自启、删除桌面的「ExitLock 恢复网络」快捷方式，并询问是否卸载。选择「卸载并退出」并在管理员确认（UAC）中选「是」，ExitLock 退出后会删除 `C:\ProgramData\ExitLock`（内置内核的节点配置，含账号密码）、`C:\Program Files\ExitLock`（剩下的日志）、`%APPDATA%\ExitLock`（日志和记录），以及名字以 ExitLock 开头、只放着程序文件的程序文件夹。部署前的备份 `%USERPROFILE%\exitlock-backup` 保留。选择「保留」或程序文件夹里还有别的文件时，可以退出 ExitLock 后手动删除这些文件夹。
 
 托盘程序打不开时，可以在管理员 PowerShell 中运行：
 
