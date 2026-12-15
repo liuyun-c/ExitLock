@@ -225,8 +225,8 @@ namespace ExitLock
                 // All speed tests at once (as 测速 does), read in order: one dead node no longer
                 // holds up the next one for its whole timeout.
                 var tests = new Dictionary<string, Task<Tuple<int?, string>>>();
-                foreach (string name in added.Where(n => expectMembers != null && expectMembers.Contains(n))
-                                             .Concat(addedExits.Where(n => exits.Contains(n))).Distinct())
+                foreach (string name in added.Where(j => expectMembers != null && expectMembers.Contains(j))
+                                             .Concat(addedExits.Where(x => exits.Contains(x))).Distinct())
                 {
                     string n = name;
                     tests[n] = Task.Run(() => { string w; int? d = CoreApi.Delay(n, out w); return Tuple.Create(d, w); });
