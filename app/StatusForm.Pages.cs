@@ -66,17 +66,11 @@ namespace ExitLock
                 if (RunBusy("disruptive")) Show(_runnerHost);
                 else if (_app != null) _app.RunDisruptive(this);
             });
-            CoreHost host = CoreHost.Current;
-            bool unsupported = host.IsClient;
-            dRun.Enabled = scripts && !unsupported; // it stops and quits Clash Verge, or ends ExitLock's own core
+            dRun.Enabled = scripts; // it stops the built-in core and ends it
             right.Add(dRun);
             var hard = new Section(w, L.T("破坏性验收 1-3", "Disruptive acceptance 1-3"), null, right.ToArray()) { Margin = Padding.Empty };
-            hard.Add(Ui.Text(host.IsBuiltin
-                    ? L.T("模拟出口失效、内核停止、内核意外退出等故障，检查程序是否会绕过代理、使用真实 IP 联网，以及内核能否自动恢复。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped core, the core quitting unexpectedly) and checks that no program goes around the proxy with the real IP, and that the core comes back by itself. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval.")
-                    : L.T("模拟出口失效、代理服务停止、Clash Verge 界面退出等故障，检查程序是否会绕过代理、使用真实 IP 联网。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped proxy service, a closed Clash Verge window) and checks that no program goes around the proxy with the real IP. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval."),
-                cw, Theme.Muted, Ui.Pad(0, 0, 0, unsupported ? 4 : 10)));
-            // why 运行… is greyed out with another client
-            if (unsupported) hard.Add(Ui.Text(L.T("目前支持 Clash Verge 和内置内核", "Clash Verge and the built-in core only for now"), cw, Theme.WarnText, Ui.Pad(0, 0, 0, 10)));
+            hard.Add(Ui.Text(L.T("模拟出口失效、内核停止、内核意外退出等故障，检查程序是否会绕过代理、使用真实 IP 联网，以及内核能否自动恢复。约需 2-5 分钟，期间短暂断网，每项结束后自动恢复，需要管理员确认。", "Causes faults on purpose (a dead exit, a stopped core, the core quitting unexpectedly) and checks that no program goes around the proxy with the real IP, and that the core comes back by itself. About 2-5 minutes; the network drops for short spells and comes back after each; needs administrator approval."),
+                cw, Theme.Muted, Ui.Pad(0, 0, 0, 10)));
             FillRun(hard, cw, d, DisruptiveTests, L.T("尚未运行。也可以在部署向导的最后一步运行。", "Not run yet. The setup wizard's last step can run it too."));
             col.Controls.Add(hard);
         }
@@ -221,7 +215,7 @@ namespace ExitLock
                 Tuple.Create(L.T("出口质量记录", "Exit quality log"), Quality.LogPath, Theme.GlyphLog),
                 Tuple.Create(L.T("住宅流量记录", "Residential traffic log"), Traffic.FilePath, Theme.GlyphLog),
                 Tuple.Create(L.T("验收和操作记录", "Acceptance and task logs"), Paths.RunsDir, Theme.GlyphFolder),
-                Tuple.Create(L.T("Clash Verge 日志", "Clash Verge logs"), CoreHost.Current.IsVerge ? Path.Combine(Paths.VergeDataDir, "logs") : "", Theme.GlyphFolder),
+                Tuple.Create(L.T("内置内核安装日志", "Built-in core install log"), Path.Combine(Paths.GuardDir, "core-install.log"), Theme.GlyphLog),
             };
             foreach (var f in files)
             {
@@ -435,7 +429,7 @@ namespace ExitLock
         {
             var what = new Section(w, L.T("导出诊断包", "Export diagnostics")) { Margin = Padding.Empty };
             int cw = what.ContentWidth;
-            what.Add(Ui.Text(L.T("可将诊断包发送给协助排查的人员，或附在 GitHub Issues 中。诊断包包含断网保护规则、防火墙、TUN、Clash Verge 服务和自愈任务的状态，出口检测结果，以及最近的验收和操作日志。", "When something is wrong, send the diagnostics to whoever helps you, or attach them to a GitHub issue. They hold the state of the protection filters, firewall, TUN, Clash Verge service and watchdog, the exit checks, and the logs of the latest acceptance runs and tasks."),
+            what.Add(Ui.Text(L.T("可将诊断包发送给协助排查的人员，或附在 GitHub Issues 中。诊断包包含断网保护规则、防火墙、TUN、内置内核和自愈任务的状态，出口检测结果，以及最近的验收和操作日志。", "When something is wrong, send the diagnostics to whoever helps you, or attach them to a GitHub issue. They hold the state of the protection filters, firewall, TUN, built-in core and watchdog, the exit checks, and the logs of the latest acceptance runs and tasks."),
                 cw, Theme.Text, Ui.Pad(0, 0, 0, 6)));
             what.Add(Ui.Text(L.T("诊断包不含节点配置，密码、节点地址和用户名均已替换，公网 IP 仅保留前两段。发送前可解压查看。", "They hold no node settings: passwords, node addresses and usernames are replaced, and public IPs keep only their first two parts. You can unpack them and look before sending."),
                 cw, Theme.Muted, Ui.Pad(0, 0, 0, 12)));
@@ -467,13 +461,8 @@ namespace ExitLock
             col.Controls.Add(Ui.Text(L.T("无法上网时", "Cannot get online"), w, Theme.Muted, Ui.Pad(2, 0, 0, 8), Theme.Strong));
             LocalState l = _l;
             bool canOff = l != null && l.Deployed && !l.OffFlag;
-            CoreHost host = CoreHost.Current;
-            if (host.IsBuiltin)
-                Step(col, w, "1", L.T("等待约 1 分钟", "Wait about a minute"), L.T("自愈任务会自动重新启动内置内核，代理恢复后网络自动恢复。也可以立即重启内核。", "The watchdog starts the built-in core again; when the proxy is back, so is the network. You can also restart the core now."),
+            Step(col, w, "1", L.T("等待约 1 分钟", "Wait about a minute"), L.T("自愈任务会自动重新启动内置内核，代理恢复后网络自动恢复。也可以立即重启内核。", "The watchdog starts the built-in core again; when the proxy is back, so is the network. You can also restart the core now."),
                     Btn(L.T("重启内核", "Restart the core"), ButtonKind.Primary, Theme.GlyphRefresh, () => { if (_app != null) _app.RunAction(ScriptAction.CoreRestart(), this); }));
-            else
-                Step(col, w, "1", CoreHost.For(L.T("打开 Clash Verge，等待约 1 分钟", "Open Clash Verge and wait about a minute")), L.T("代理恢复后网络自动恢复。", "When the proxy is back, so is the network."),
-                    Btn(L.T("打开 ", "Open ") + host.Name, ButtonKind.Primary, Theme.GlyphOpen, () => { if (_app != null) _app.OpenClashVerge(); }));
             Step(col, w, "2", L.T("仍未恢复：关闭断网保护", "Still down: turn protection off"),
                 canOff ? L.T("将弹出管理员确认（UAC），请选择「是」。ExitLock 的过滤规则将被删除，此后代理断开时，程序会直接使用真实 IP 联网。", "Windows asks for administrator approval (UAC): choose Yes. ExitLock's filters are removed, and after that programs use your real IP whenever the proxy drops.")
                        : l == null ? L.T("正在检查保护状态…", "Checking protection…") : !l.Deployed ? L.T("尚未部署，无法上网并非 ExitLock 导致。", "Not installed yet, so ExitLock is not why you cannot get online.") : L.T("断网保护已关闭。", "Protection is off."),
@@ -534,32 +523,27 @@ namespace ExitLock
             Show(_settingsPage);
         }
 
-        /// <summary>设置 → 代理内核: which core is guarded; switching it, and (the built-in one) restarting and updating it, in one menu.</summary>
+        /// <summary>设置 → 代理内核: the built-in core, restarting and updating it in one menu (改用内置内核 when an older version's core is in use).</summary>
         void FillCore(FlowLayoutPanel col, int w)
         {
-            CoreHost host = CoreHost.Current;
             var sec = new Section(w, L.T("代理内核", "Proxy core"));
             int cw = sec.ContentWidth;
-            string exe = host.IsBuiltin ? CoreHost.InstalledCore() : host.IsVerge ? CoreCheck.FindCore() : null;
+            string exe = CoreHost.InstalledCore();
             string ver = exe != null ? CoreHost.CoreVersion(exe) : "";
             string mihomo = "mihomo" + (ver.Length > 0 ? " " + ver : "");
             bool scripts = Paths.ScriptsDir != null;
-            if (host.IsBuiltin)
+            if (_l != null && _l.NeedsBuiltin)
             {
-                FlatButton manage = MenuButton(L.T("管理", "Manage"), Theme.GlyphSettings,
-                    Tuple.Create(L.T("检查内核更新", "Check for a core update"), scripts && !RunBusy("core-update"), (Action)(() => { if (_app != null) _app.CheckCoreUpdate(this); })),
-                    Tuple.Create(L.T("重启内核", "Restart the core"), scripts && !RunBusy("core-restart"), (Action)(() => { if (_app != null) _app.RunAction(ScriptAction.CoreRestart(), this); })),
-                    Tuple.Create(L.T("切换内核…", "Switch the core…"), scripts, (Action)OpenWizard));
-                sec.Add(Setting(cw, L.T("内置内核", "Built-in core"), mihomo + L.T("，由系统任务开机运行。", ", run at startup by a system task."), manage, true));
+                FlatButton move = Btn(L.T("改用内置内核", "Move to it"), ButtonKind.Primary, Theme.GlyphCheck, () => { if (_app != null) _app.MoveToBuiltin(this); });
+                move.Enabled = scripts && !RunBusy("core-move");
+                sec.Add(Setting(cw, L.T("内置内核", "Built-in core"), L.T("未安装：目前仍由旧版本的内核提供代理。改用后沿用原有节点。", "Not installed: an older version's core still carries the traffic. The nodes carry over."), move, true));
             }
             else
             {
-                FlatButton sw = Btn(L.T("切换…", "Switch…"), ButtonKind.Secondary, Theme.GlyphSwitch, OpenWizard);
-                sw.Enabled = scripts;
-                string desc = host.IsClient
-                    ? L.T("代理端口 ", "Proxy port ") + host.MixedPort + L.T("，节点和订阅在 ", "; nodes and subscriptions are managed in ") + host.Name + L.T(" 中管理。", ".")
-                    : mihomo + L.T("，节点由 ExitLock 写入。", "; ExitLock writes the nodes.");
-                sec.Add(Setting(cw, host.IsClient ? host.Name : "Clash Verge Rev", desc, sw, true));
+                FlatButton manage = MenuButton(L.T("管理", "Manage"), Theme.GlyphSettings,
+                    Tuple.Create(L.T("检查内核更新", "Check for a core update"), scripts && !RunBusy("core-update"), (Action)(() => { if (_app != null) _app.CheckCoreUpdate(this); })),
+                    Tuple.Create(L.T("重启内核", "Restart the core"), scripts && !RunBusy("core-restart"), (Action)(() => { if (_app != null) _app.RunAction(ScriptAction.CoreRestart(), this); })));
+                sec.Add(Setting(cw, L.T("内置内核", "Built-in core"), mihomo + L.T("，由系统任务开机运行。", ", run at startup by a system task."), manage, true));
             }
             col.Controls.Add(sec);
         }
@@ -600,10 +584,6 @@ namespace ExitLock
             var updT = new ToggleSwitch { Checked = _app == null || _app.UpdateCheckOn };
             updT.Click += (s, e) => { if (_app != null) { _app.ToggleUpdateCheck(); updT.Checked = _app.UpdateCheckOn; } };
             general.Add(Setting(gw, L.T("自动检查更新", "Check for updates automatically"), L.T("每天检查一次 GitHub 上的新版本，仅连接 GitHub。", "Checks GitHub for a new version once a day; nothing else is contacted."), updT, false));
-            var vergeT = new ToggleSwitch { Checked = _app == null || _app.VergeAcceptanceOn };
-            vergeT.Click += (s, e) => { if (_app != null) { _app.ToggleVergeAcceptance(); vergeT.Checked = _app.VergeAcceptanceOn; } };
-            if (CoreHost.Current.IsVerge) general.Add(Setting(gw, L.T("Clash Verge 更新后自动验收", "Acceptance after a Clash Verge update"),
-                L.T("Clash Verge 版本变化后，在后台运行一次普通验收（不断网）。", "After Clash Verge changes version, runs the quiet tests in the background (no outage)."), vergeT, false));
             var weekT = new ToggleSwitch { Checked = _app == null || _app.WeeklyAcceptanceOn };
             weekT.Click += (s, e) => { if (_app != null) { _app.ToggleWeeklyAcceptance(); weekT.Checked = _app.WeeklyAcceptanceOn; } };
             general.Add(Setting(gw, L.T("每周自动验收", "Weekly acceptance"),
@@ -662,23 +642,7 @@ namespace ExitLock
 
             var deploy = new Section(w, L.T("部署", "Setup"));
             int dw = deploy.ContentWidth;
-            // 退出 Clash Verge 后直接联网: a setting of the watchdog, kept in the admin-only guard dir (UAC to change).
             LocalState local = _l;
-            bool canQuit = local != null && local.Deployed && !local.OffFlag && Paths.ScriptsDir != null && !RunBusy("vergequit");
-            var quitT = new ToggleSwitch { Checked = local == null || !local.StrictVerge, Enabled = canQuit };
-            quitT.Click += (s, e) =>
-            {
-                if (_app == null) return;
-                bool want = !(local == null || !local.StrictVerge);
-                quitT.Checked = !want; // stays as it is until the script has changed it
-                _app.SetVergeQuit(this, want, () => { if (_settingsPage != null) _settingsPage.Rebuild(); });
-            };
-            // The built-in core has no window to quit.
-            if (!CoreHost.Current.IsBuiltin) deploy.Add(Setting(dw, CoreHost.For(L.T("退出 Clash Verge 后直接联网", "Go online directly when Clash Verge is quit")),
-                CoreHost.For(L.T("开启后，退出 Clash Verge 约 1-2 分钟后直接联网（真实 IP），重新打开后恢复保护；代理断线时仍会断网。",
-                    "When on, about 1-2 minutes after Clash Verge is quit, programs go online directly (real IP) until it is opened again; a dropped proxy still cuts the network.")) +
-                (local != null && local.Deployed && local.OffFlag ? L.T("断网保护关闭期间无法更改。", " It cannot be changed while protection is off.") : ""),
-                quitT, false));
             FlatButton wizard = Btn(L.T("打开部署向导", "Open the setup wizard"), ButtonKind.Secondary, Theme.GlyphRocket, OpenWizard);
             wizard.Enabled = Paths.ScriptsDir != null;
             deploy.Add(Setting(dw, L.T("部署向导", "Setup wizard"), L.T("电脑环境变化或需要重新配置时使用。", "For a changed PC, or to set up again."), wizard, false));

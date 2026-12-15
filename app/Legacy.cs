@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using Microsoft.Win32;
 
 namespace ExitLock
@@ -24,6 +25,23 @@ namespace ExitLock
         public const string GuardDir = @"C:\Program Files\ClashGuard";
         const string RunName = "ClashGuard";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        /// <summary>
+        /// The old version's core-host.txt names the built-in core; without it (or with kind=client) it
+        /// guarded Clash Verge's core or another client's, which the move to the built-in core takes over.
+        /// </summary>
+        public static bool HadBuiltin
+        {
+            get
+            {
+                try
+                {
+                    string f = Path.Combine(GuardDir, "core-host.txt");
+                    return File.Exists(f) && File.ReadAllLines(f).Any(l => l.Trim() == "kind=builtin");
+                }
+                catch { return false; }
+            }
+        }
 
         /// <summary>
         /// The old version is installed and this one is not: its program folder holds its off script

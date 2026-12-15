@@ -23,23 +23,14 @@ namespace ExitLock
             return ps.Length > 0;
         }
 
-        /// <summary>
-        /// The core to check a profile with: verge-mihomo.exe next to clash-verge.exe, else the built-in
-        /// core (installed, or next to ExitLock.exe); null when there is none.
-        /// </summary>
+        /// <summary>The core to check a profile with: the built-in core (installed, or next to ExitLock.exe); null when there is none.</summary>
         public static string FindCore()
         {
-            string gui = Paths.FindClashVergeExe();
-            if (gui != null && !CoreHost.Current.IsBuiltin)
-            {
-                string core = Path.Combine(Path.GetDirectoryName(gui), "verge-mihomo.exe");
-                if (File.Exists(core)) return core;
-            }
             return CoreHost.InstalledCore() ?? CoreHost.BundledCore();
         }
 
         /// <summary>
-        /// Runs "verge-mihomo -t" on the profile: parses everything, including node
+        /// Runs "mihomo -t" on the profile: parses everything, including node
         /// fields (a bad REALITY key or cipher fails here), without starting anything.
         /// Returns null when the profile is fine, otherwise the core's message.
         /// Throws when the check itself cannot run (caller treats that as "skipped").
@@ -47,14 +38,14 @@ namespace ExitLock
         public static string Validate(string profilePath)
         {
             string core = FindCore();
-            if (core == null) throw new InvalidOperationException(L.T("未找到 verge-mihomo.exe", "verge-mihomo.exe not found"));
-            // Private home dir with the geo databases, so the test never touches
-            // Clash Verge's own data dir and does not need to download anything.
+            if (core == null) throw new InvalidOperationException(L.T("未找到内置内核", "The built-in core was not found"));
+            // Private home dir with the geo databases (the installed core's, when there), so the test never
+            // touches the running core's home and need not download them again.
             string home = Path.Combine(Paths.DataDir, "core-test");
             Directory.CreateDirectory(home);
             foreach (string f in new[] { "geosite.dat", "geoip.dat", "Country.mmdb", "ASN.mmdb" })
             {
-                string src = Path.Combine(Paths.VergeDataDir, f);
+                string src = Path.Combine(CoreHost.BuiltinHome, f);
                 string dst = Path.Combine(home, f);
                 if (File.Exists(src) && !File.Exists(dst)) File.Copy(src, dst);
             }
@@ -87,40 +78,29 @@ namespace ExitLock
         public sealed class Readiness
         {
             public bool Service, Tun, Port, Rules, Egress;
-            /// <summary>The config the core runs has ExitLock's Overseas group: Clash Verge loaded the profile written for it.</summary>
+            /// <summary>The config the core runs has ExitLock's Overseas group: the profile written for it.</summary>
             public bool Loaded;
-            /// <summary>clash-verge.exe runs. The core keeps running without it, but a newly written profile only loads when it starts.</summary>
-            public bool Gui;
             public string EgressDetail = "";
             /// <summary>Why the rule sets are still missing: the core's error from the last retry, or "".</summary>
             public string RulesDetail = "";
             public bool All { get { return Service && Tun && Port && Loaded && Rules && Egress; } }
         }
 
-        /// <summary>What deploy.ps1's preflight needs: the service, the TUN, Clash Verge's port, rule mode and a working egress.</summary>
+        /// <summary>What deploy.ps1's preflight needs: the core running, its TUN, its port, rule mode and a working egress.</summary>
         public static Readiness Ready()
         {
             var r = new Readiness();
             CoreHost host = CoreHost.Current;
-            if (host.IsVerge || host.Service.Length > 0)
-            {
-                try
-                {
-                    using (var sc = new ServiceController(host.IsVerge ? "clash_verge_service" : host.Service))
-                        r.Service = sc.Status == ServiceControllerStatus.Running;
-                }
-                catch { }
-            }
-            else r.Service = host.CoreRunning();
+            r.Service = host.CoreRunning();
             try
             {
-                NetworkInterface tun = Verge.FindTun();
+                NetworkInterface tun = CoreApi.FindTun();
                 r.Tun = tun != null && tun.OperationalStatus == OperationalStatus.Up;
             }
             catch { }
             try
             {
-                int port = Verge.MixedPort;
+                int port = CoreApi.MixedPort;
                 r.Port = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port);
             }
             catch { }
@@ -130,17 +110,6 @@ namespace ExitLock
             }
             catch { }
             r.Loaded = ProfileLoaded();
-            if (host.IsVerge)
-            {
-                try
-                {
-                    Process[] gui = Process.GetProcessesByName("clash-verge");
-                    r.Gui = gui.Length > 0;
-                    foreach (Process x in gui) x.Dispose();
-                }
-                catch { }
-            }
-            else r.Gui = host.GuiRunning();
             if (r.Service && r.Tun)
             {
                 try
@@ -166,18 +135,14 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// The config Clash Verge last generated for the core (clash-verge.yaml, from its current profile) has
-        /// ExitLock's Overseas group. False when Clash Verge could not read profiles.yaml and runs with no
-        /// profile, or has not restarted since the profile was written. True when the file is missing (an
-        /// unknown Clash Verge layout: the overseas test and the rule sets still tell).
+        /// The built-in core's config has ExitLock's Overseas group. True when the file is missing (the
+        /// overseas test and the rule sets still tell).
         /// </summary>
         public static bool ProfileLoaded()
         {
-            CoreHost host = CoreHost.Current;
-            if (host.IsClient) return true; // another client's profile need not be ExitLock's
             try
             {
-                string f = host.IsBuiltin ? CoreHost.BuiltinConfigPath : Path.Combine(Paths.VergeDataDir, "clash-verge.yaml");
+                string f = CoreHost.BuiltinConfigPath;
                 if (!File.Exists(f)) return true;
                 return File.ReadLines(f, Encoding.UTF8).Any(l => OverseasGroup.IsMatch(l));
             }
@@ -186,14 +151,12 @@ namespace ExitLock
 
         static readonly Regex OverseasGroup = new Regex(@"^\s*-\s*name:\s*[""']?Overseas[""']?\s*$");
 
-        /// <summary>Both Loyalsoldier rule sets are in Clash Verge's ruleset folder.</summary>
+        /// <summary>Both Loyalsoldier rule sets are in the built-in core's ruleset folder.</summary>
         public static bool RulesDownloaded()
         {
-            CoreHost host = CoreHost.Current;
-            if (host.IsClient) return true; // its own rule sets, if any
             try
             {
-                string dir = Path.Combine(host.IsBuiltin ? CoreHost.BuiltinHome : Paths.VergeDataDir, "ruleset");
+                string dir = Path.Combine(CoreHost.BuiltinHome, "ruleset");
                 return Directory.Exists(dir) &&
                        Directory.GetFiles(dir, "loyalsoldier-*.yaml").Count(f => new FileInfo(f).Length > 100) >= 2;
             }
@@ -202,19 +165,19 @@ namespace ExitLock
 
         // ------------------------------------------------------------ other proxy software
 
-        // Proxy clients whose own TUN and system proxy take the traffic away from Clash Verge
-        // (seen: v2rayN with sing-box's TUN and xray). Before deploy they make the wizard's
-        // 服务和 TUN checks fail (rule sets not downloaded, no egress); deploy.ps1 stops them
-        // only at 开启保护, after those checks.
+        // Proxy clients whose own TUN and system proxy take the traffic away from the built-in core
+        // (seen: v2rayN with sing-box's TUN and xray). Before deploy they make the wizard's core
+        // checks fail (rule sets not downloaded, no egress); deploy.ps1 stops them only at 开启保护,
+        // after those checks. Clash Verge is not among them: core_install.ps1 and deploy.ps1 quit it
+        // the way it needs (its service starts a killed core again at once).
         static readonly string[] OtherTokens = { "v2rayn", "v2ray", "xray", "sing-box", "nekoray", "nekobox", "hiddify", "clash", "mihomo", "shadowsocks", "netch" };
 
         const string InternetSettings = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
         static bool IsOurs(string n)
         {
-            CoreHost h = CoreHost.Current;
-            // The core ExitLock guards, and its window, are not "other" clients.
-            if (!h.IsVerge && h.CoreProcs.Concat(h.GuiProcs).Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase))) return true;
+            // The built-in core is not an "other" client; neither is Clash Verge (above).
+            if (CoreHost.Current.CoreProcs.Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase))) return true;
             return n.StartsWith("clash-verge", StringComparison.Ordinal) || n.StartsWith("verge-mihomo", StringComparison.Ordinal) || n == "exitlock" ||
                    n == Path.GetFileNameWithoutExtension(CoreHost.BuiltinExe);
         }
@@ -238,7 +201,7 @@ namespace ExitLock
             return OtherProxyClients();
         }
 
-        /// <summary>Running proxy clients other than Clash Verge (process names), sorted. Always a new scan.</summary>
+        /// <summary>Running proxy clients other than the built-in core and Clash Verge (process names), sorted. Always a new scan.</summary>
         public static List<string> OtherProxyClients()
         {
             var hits = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -262,7 +225,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// The system proxy of this user when it points somewhere other than Clash Verge's
+        /// The system proxy of this user when it points somewhere other than the built-in core's
         /// port (left by another client: browsers then go to a proxy that is not there); else null.
         /// </summary>
         public static string ForeignSystemProxy()
@@ -275,7 +238,7 @@ namespace ExitLock
                     object en = k.GetValue("ProxyEnable");
                     string server = k.GetValue("ProxyServer") as string ?? "";
                     string pac = k.GetValue("AutoConfigURL") as string ?? "";
-                    string own = ":" + Verge.MixedPort;
+                    string own = ":" + CoreApi.MixedPort;
                     if (en is int && (int)en != 0 && server.Length > 0 && !server.Contains(own)) return server;
                     if (pac.Length > 0 && !pac.Contains(own)) return pac;
                 }
@@ -357,7 +320,7 @@ namespace ExitLock
 
         /// <summary>
         /// True when this Windows account is not an administrator. Its UAC prompt then takes another
-        /// account's password, and the elevated scripts would set up that account (its Clash Verge
+        /// account's password, and the elevated scripts would set up that account (its data
         /// folder, system proxy and backup) instead of this one.
         /// </summary>
         public static bool StandardAccount()
@@ -379,7 +342,7 @@ namespace ExitLock
         [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
         static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
 
-        /// <summary>True on an ARM64 PC, where Clash Verge's arm64 installer is the one to take.</summary>
+        /// <summary>True on an ARM64 PC, where the built-in core's arm64 build is the one to run.</summary>
         public static bool Arm64
         {
             get

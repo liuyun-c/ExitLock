@@ -8,9 +8,9 @@ namespace ExitLock
 {
     sealed partial class WizardForm
     {
-        // ------------------------------------------------------------ the built-in core's fewer steps
+        // ------------------------------------------------------------ the four steps
         //
-        // With the built-in core the wizard shows four steps: 欢迎 → 粘贴链接 → 安装并保护 → 完成.
+        // The wizard shows four steps: 欢迎 → 粘贴链接 → 安装并保护 → 完成.
         // The pages stay the same seven (their numbers too: the resume, the previews and the screenshots
         // use them), only the way through changes:
         //   - 连接方式 is skipped: the mode follows from what is pasted (jump + residential: chained; a
@@ -24,7 +24,6 @@ namespace ExitLock
         //     deploy.ps1 (see SetupBuiltin below). Picked up after an earlier run (the core installed),
         //     and after a run that installed the core but did not turn protection on, protection is its
         //     own run (Deploy), one prompt too.
-        // Clash Verge and the other clients keep all seven steps.
 
         static readonly string[] ExpressSteps = { L.T("欢迎", "Welcome"), L.T("粘贴链接", "Paste links"), L.T("安装并保护", "Install and protect"), L.T("完成", "Done") };
         static readonly string[] PhaseNames = { L.T("安装内置内核", "Install the built-in core"), L.T("等待内核就绪", "Wait for the core"), L.T("开启断网保护并验收", "Turn protection on and check it") };
@@ -49,25 +48,19 @@ namespace ExitLock
         StatusLine _modeLine, _modeWarn;
         FlatButton _btnModeAuto;
 
-        /// <summary>The built-in core: the fewer steps.</summary>
-        bool Express { get { return _core == Core.Builtin; } }
-
         /// <summary>The mode follows from what is pasted.</summary>
-        bool AutoModeOn { get { return Express && !_modeExplicit; } }
+        bool AutoModeOn { get { return !_modeExplicit; } }
 
         /// <summary>The step of the fewer ones a page belongs to.</summary>
         static int ExpressStep(int page) { return page == 0 ? 0 : page <= 2 ? 1 : page <= 5 ? 2 : 3; }
 
-        static string SideNote(bool express)
+        static string SideNote()
         {
-            return express
-                ? L.T("约需 3-5 分钟，期间将弹出\n一次管理员确认（UAC）", "About 3-5 minutes; Windows\nasks for approval (UAC)\nonce")
-                : L.T("约需 5-10 分钟，期间将弹出\n数次管理员确认（UAC）", "About 5-10 minutes; Windows\nasks for approval (UAC)\na few times");
+            return L.T("约需 3-5 分钟，期间将弹出\n一次管理员确认（UAC）", "About 3-5 minutes; Windows\nasks for approval (UAC)\nonce");
         }
 
         string StepTitle(int page)
         {
-            if (!Express) return _stepNames[page];
             if (page == 2) return ExpressSteps[1];
             if (page == 3) return ExpressSteps[2];
             if (page == 4) return L.T("详细检查", "Detailed checks");
@@ -76,9 +69,6 @@ namespace ExitLock
 
         void ShowSteps()
         {
-            _stepper.Visible = !Express;
-            _stepperX.Visible = Express;
-            _stepper.Current = _page == 6 && _deployed ? Steps.Length : _page;
             _stepperX.Current = _page == 6 && _deployed ? ExpressSteps.Length : ExpressStep(_page);
         }
 
@@ -87,8 +77,7 @@ namespace ExitLock
         {
             get
             {
-                return !Express ? (_core == Core.Client ? L.T("识别内核", "Find the core") : L.T("检查并写入", "Check and write"))
-                    : _installed ? L.T("开启保护", "Turn protection on") : L.T("安装并开启保护", "Install and protect");
+                return _installed ? L.T("开启保护", "Turn protection on") : L.T("安装并开启保护", "Install and protect");
             }
         }
 
@@ -153,7 +142,7 @@ namespace ExitLock
         void RenderModeLine()
         {
             if (_modeBox == null) return;
-            _modeBox.Visible = Express && _imported == null;
+            _modeBox.Visible = _imported == null;
             if (!_modeBox.Visible) return;
             bool any = JumpList().Count > 0 || _res != null;
             if (!_modeExplicit && !any)
@@ -210,8 +199,6 @@ namespace ExitLock
         /// <summary>Page 3 shown: the steps as they stand (not while one runs).</summary>
         void RenderPhases()
         {
-            _p3Phases.Visible = Express;
-            if (!Express) { _p3Reinstall.Visible = false; return; }
             if (_busy || _waitReady) return;
             _p3Detail.Visible = false;
             _p3Stop.Visible = false;
@@ -247,7 +234,7 @@ namespace ExitLock
         /// <summary>Page 3's button.</summary>
         void Start3()
         {
-            if (Express && _installed) StartReadyWait();
+            if (_installed) StartReadyWait();
             else Install();
         }
 
@@ -256,7 +243,7 @@ namespace ExitLock
         {
             if (_preview)
             {
-                Run(ScriptAction.On(ModeArg, false, CoreArg), null);
+                Run(ScriptAction.On(ModeArg, false, "builtin"), null);
                 return;
             }
             RenderTunTexts(); // the built-in core's check names
@@ -562,7 +549,7 @@ namespace ExitLock
             _waitReady = true;
             _waitSince = DateTime.Now.AddSeconds(-25);
             Phase(0, Mark.Ok, PhaseNames[0]);
-            RenderTun(new CoreCheck.Readiness { Gui = true, Service = true, Tun = true, Port = true, Loaded = true, Egress = true }, new List<string>());
+            RenderTun(new CoreCheck.Readiness { Service = true, Tun = true, Port = true, Loaded = true, Egress = true }, new List<string>());
             UpdateButtons();
         }
     }

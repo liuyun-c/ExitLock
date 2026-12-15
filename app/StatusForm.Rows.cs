@@ -49,7 +49,7 @@ namespace ExitLock
             bool current = r != null && x != null && x.Overseas != null && x.Overseas.Ok && r.Ip == x.Overseas.Ip;
             if (!current && x != null && Probe.IsLeak(x))
             {
-                // The exit is the real IP now (a leak, or direct while Clash Verge is quit): nothing to look up.
+                // The exit is the real IP now (a leak): nothing to look up.
                 _kSuper.Set("—", Theme.Faint, L.T("出口泄漏时暂停查询", "Lookups pause while the exit leaks"));
                 return;
             }
@@ -295,8 +295,8 @@ namespace ExitLock
         {
             DnsState d = Probe.CurrentDns(x);
             if (d == null) { _dnsLine.Set(Mark.Wait, Pending(x, busy)); return; }
-            string local = d.FakeIp == true ? L.T("本机 DNS 由 Clash 接管（fake-ip）", "Clash handles this PC's DNS (fake-ip)") :
-                           d.FakeIp == false ? L.T("本机 DNS 未经过 Clash（解析结果为 ", "This PC's DNS does not go through Clash (the answer is ") + M(d.FakeIpAnswer) + L.T("）", ")") :
+            string local = d.FakeIp == true ? L.T("本机 DNS 由内核接管（fake-ip）", "The core handles this PC's DNS (fake-ip)") :
+                           d.FakeIp == false ? L.T("本机 DNS 未经过内核（解析结果为 ", "This PC's DNS does not go through the core (the answer is ") + M(d.FakeIpAnswer) + L.T("）", ")") :
                            L.T("本机 DNS 无应答（", "This PC's DNS does not answer (") + d.FakeIpAnswer + L.T("）", ")");
             if (!d.Ok)
             {
@@ -487,8 +487,7 @@ namespace ExitLock
             int filters = l != null && l.Wfp != null && l.Wfp.Known ? l.Wfp.DirectFilters : -1;
             bool busy = RunBusy("direct");
             bool can = deployed && Paths.ScriptsDir != null && !busy;
-            bool quit = l != null && l.VergeQuit;
-            string key = string.Join("|", apps) + "#" + deployed + on + quit + filters + busy + (Paths.ScriptsDir != null) + (l == null) + "#" + w;
+            string key = string.Join("|", apps) + "#" + deployed + on + filters + busy + (Paths.ScriptsDir != null) + (l == null) + "#" + w;
             if (key == shown) return;
             shown = key;
 
@@ -514,9 +513,8 @@ namespace ExitLock
                 }
                 else if (deployed && !on)
                 {
-                    StatusLine note = Line(w, Mark.None, quit
-                        ? CoreHost.For(L.T("Clash Verge 已退出，目前所有程序均直接联网。重新打开后，列表中的程序仍保持直连。", "Clash Verge is quit, so every program goes online directly now. Once it runs again, the programs on the list still go direct."))
-                        : L.T("断网保护已关闭，目前所有程序均可直接联网。重新开启后，列表中的程序仍保持直连。", "Protection is off, so every program can go online directly now. Once it is back on, the programs on the list still go direct."));
+                    StatusLine note = Line(w, Mark.None,
+                        L.T("断网保护已关闭，目前所有程序均可直接联网。重新开启后，列表中的程序仍保持直连。", "Protection is off, so every program can go online directly now. Once it is back on, the programs on the list still go direct."));
                     note.Margin = Ui.Pad(0, 12, 0, 0);
                     list.Controls.Add(note);
                 }
@@ -823,7 +821,6 @@ namespace ExitLock
             if (!l.Deployed) { mark = Mark.Wait; return "—"; }
             if (l.OffFlag) { mark = Mark.Wait; return L.T("已暂停（保护已关闭）", "Paused (protection is off)"); }
             if (l.Paused) { mark = Mark.Wait; return L.T("等待恢复（" + l.PauseUntil.Value.ToString("HH:mm") + "）", "Waiting to resume (" + l.PauseUntil.Value.ToString("HH:mm") + ")"); }
-            if (l.VergeQuit) { mark = Mark.Wait; return CoreHost.For(L.T("等待 Clash Verge 重新打开", "Waiting for Clash Verge to run again")); }
             if (!l.WatchdogLast.HasValue) { mark = Mark.Warn; return L.T("无运行记录", "No runs recorded"); }
             TimeSpan ago = DateTime.Now - l.WatchdogLast.Value;
             int sec = (int)Math.Max(0, ago.TotalSeconds), min = (int)ago.TotalMinutes;

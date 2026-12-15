@@ -222,7 +222,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|vergeclosed|vergestrict|vergeold|vergequit|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|location|browsersmissing|quicmissing|afterupdate|builtin|builtindown|client|clientquit]
+        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|conflict|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|location|browsersmissing|quicmissing|afterupdate|builtin|builtindown|legacy|legacyoff]
         /// [WxH] [page] [arg]: the window at that client size in 96-DPI pixels (default 1140x800; narrower than 940
         /// shrinks the side bar to icons, and a narrow overview stacks in one column), showing page:
         /// overview (default), ipsuper|ippure|netcoffee (loads the real site; arg = milliseconds to wait,
@@ -231,15 +231,13 @@ namespace ExitLock
         /// </summary>
         public static int Status(string png, string state, string size = null, string page = null, string arg = null)
         {
-            if (state == "builtin" || state == "builtindown") CoreHost.Override = CoreHost.SampleBuiltin();
-            else if (state == "client" || state == "clientquit") CoreHost.Override = CoreHost.SampleClient();
-            else CoreHost.Override = CoreHost.Verge(); // not whatever this PC runs
+            CoreHost.Override = CoreHost.SampleBuiltin(); // not whatever this PC runs
             var l = new LocalState
             {
                 Time = DateTime.Now, Deployed = true, RestoreAvailable = true, FirewallBlock = false, GuardRules = 0,
                 FirewallDetail = "域放行，专用放行，公用放行", TunUp = true,
                 Wfp = new ExitLockWfp.State { Known = true, SubLayer = true, Filters = 22, BootFilters = 22, Slots = 22, BlockAll = true, DirectFilters = 4, DirectBootFilters = 4 },
-                ServiceInstalled = true, ServiceRunning = true, ClientRunning = true,
+                ServiceInstalled = true, ServiceRunning = true, TunName = CoreHost.BuiltinTun,
                 WatchdogLast = DateTime.Now.AddSeconds(-40), OtherOutboundAllow = 0, ChromeWebRtc = "disable_non_proxied_udp",
                 EdgeWebRtc = "disable_non_proxied_udp", ChromeInstalled = true, EdgeInstalled = true, FirefoxProfiles = 1, FirefoxRelayOnly = 1,
                 ChromeDoh = "off", EdgeDoh = "off", FirefoxTrrOff = 1, ChromeQuic = "0", EdgeQuic = "0",
@@ -367,7 +365,6 @@ namespace ExitLock
                 // v2rayN and its core still run after setup (it starts at login): the network comes and goes.
                 case "others": l.OtherClients = new System.Collections.Generic.List<string> { "v2rayN", "xray" }; break;
                 case "othersdown": l.OtherClients = new System.Collections.Generic.List<string> { "v2rayN", "xray" }; x.Overseas = new ExitInfo { Ok = false, Error = "超时" }; streak = 2; break;
-                // Clash Verge was quit (or did not start at login) while protection is on: nothing gets online.
                 // After an update: the watchdog in the guard dir is still the old version's.
                 case "helpers": l.HelpersOutdated = true; break;
                 // The first start after an update: the watchdog's scripts, Chrome's and Edge's QUIC policy and the
@@ -376,34 +373,19 @@ namespace ExitLock
                     l.HelpersOutdated = true; l.ChromeQuic = l.EdgeQuic = null;
                     l.PendingProfile = new System.Collections.Generic.List<string> { L.T("订阅地址只经过跳板，不经过住宅（sub.example.com）", "Subscription addresses go through the jump only, not the residential (sub.example.com)") };
                     break;
-                case "vergeclosed":
-                case "vergestrict":
-                case "vergeold":
-                    l.ClientRunning = false; l.TunUp = false;
-                    l.StrictVerge = state == "vergestrict"; l.HelpersOutdated = state == "vergeold";
-                    x.Domestic = new ExitInfo { Ok = false, Error = "超时" }; x.Overseas = new ExitInfo { Ok = false, Error = "超时" }; streak = 2;
-                    break;
-                // The window was closed, but the service keeps its core (and the TUN): still the proxy.
-                case "guiclosed": l.ClientRunning = false; break;
-                // ExitLock's own core / another client's (core-host.txt as the scripts write it)
-                case "builtin": l.TunName = CoreHost.BuiltinTun; break;
+                // the built-in core (core-host.txt as the scripts write it)
+                case "builtin": break;
                 case "builtindown":
-                    l.TunName = CoreHost.BuiltinTun; l.ServiceRunning = false; l.TunUp = false;
+                    l.ServiceRunning = false; l.TunUp = false;
                     x.Domestic = new ExitInfo { Ok = false, Error = "超时" }; x.Overseas = new ExitInfo { Ok = false, Error = "超时" }; streak = 2;
                     break;
-                case "client": l.TunName = "Mihomo"; break;
-                case "clientquit":
-                    l.TunName = "Mihomo"; l.ClientRunning = false; l.TunUp = false;
-                    x.Domestic = new ExitInfo { Ok = false, Error = "超时" }; x.Overseas = new ExitInfo { Ok = false, Error = "超时" }; streak = 2;
-                    break;
-                // Clash Verge was quit and the watchdog took the filters off: direct, the real IP everywhere.
-                case "vergequit":
-                    l.ClientRunning = false; l.TunUp = false; l.VergeQuitSince = DateTime.Now.AddMinutes(-12);
-                    l.Wfp = new ExitLockWfp.State { Known = true, Slots = 22 };
-                    x.Overseas = new ExitInfo { Ok = true, Ip = "198.51.100.23", Where = "中国 上海 电信", Country = "CN" };
-                    x.Claude = new ExitInfo { Ok = true, Ip = "198.51.100.23", Where = "CN", Country = "CN" };
-                    x.ChatGpt = new ExitInfo { Ok = true, Ip = "198.51.100.23", Where = "CN", Country = "CN" };
-                    x.Gemini = new TraceResult { Host = "gemini.google.com", Port = 443, Error = "无法连接 Clash Verge 的代理端口 7897。" };
+                // Clash Verge's core fights the built-in one for the TUN (the watchdog's verge-core-conflict.txt)
+                case "conflict": l.CoreConflict = true; break;
+                // Set up by 0.15.0 or earlier with Clash Verge's core: 改用内置内核 (protection on, or off)
+                case "legacy":
+                case "legacyoff":
+                    l.NeedsBuiltin = true; l.ServiceInstalled = false; l.ServiceRunning = false; l.TunName = "Meta";
+                    l.OffFlag = state == "legacyoff";
                     break;
             }
             var held = new System.Collections.Generic.List<AiService>();
@@ -426,7 +408,7 @@ namespace ExitLock
                 run.Tests.Add(new TestResult { Number = n, State = state == "failrun" && n == 4 ? "FAIL" : "PASS", Detail = state == "failrun" && n == 4 ? "ipify=timeout ipinfo=203.0.113.45 httpbin=203.0.113.45" : "" });
             foreach (int n in new[] { 9, 10, 11 }) run.Tests.Add(new TestResult { Number = n, State = "SKIP", Detail = "not run" });
             var hard = new LastRun { LogPath = "run-disruptive.log", Time = DateTime.Now.AddDays(-1).AddMinutes(-20), Finished = true, Tests = new System.Collections.Generic.List<TestResult>() };
-            foreach (int n in CoreHost.Current.IsBuiltin ? new[] { 13, 9, 10 } : new[] { 11, 9, 10 })
+            foreach (int n in new[] { 13, 9, 10 })
                 hard.Tests.Add(new TestResult { Number = n, State = state == "failrun" && n == 9 ? "FAIL" : "PASS", Detail = state == "failrun" && n == 9 ? "claude=000/28 ipify=000/28 baidu=000/28 baiduTries=3" : "" });
             LastRun.Preview = true;
             LastRun.OverrideDisruptive = state == "norun" ? null : hard;
@@ -452,17 +434,17 @@ namespace ExitLock
             f.PreviewHideIps(state == "hideip");
             if (state == "update") f.PreviewUpdate(new Release { Tag = "v0.4.2", Version = new Version(0, 4, 2) });
             string notice = state == "ipchange"
-                ? "14:05 海外出口 IP 变了：203.0.113.12（US）→ 203.0.113.45（US）\n不是你切换的话，先别登录重要账号：可能是住宅服务商换了 IP，或者在 Clash Verge 里选了别的节点。"
+                ? "14:05 海外出口 IP 变了：203.0.113.12（US）→ 203.0.113.45（US）\n不是你切换的话，先别登录重要账号：可能是住宅服务商换了 IP。"
                 : null;
             AfterUpdateView after = state == "afterupdate"
-                ? new AfterUpdateView { Updated = "v0.14.1", Needs = AfterUpdate.Decide(l, true, true, CoreHost.Current.IsBuiltin) }
+                ? new AfterUpdateView { Updated = "v0.14.1", Needs = AfterUpdate.Decide(l, true, true, true) }
                 : null;
             f.Render(l, x, v, false, state == "restricted", notice, after);
             Action open = () => { };
             switch (page ?? "")
             {
                 case "ipsuper": case "ippure": case "netcoffee": open = () => f.OpenSite(page); break;
-                case "nodes": open = () => { if (CoreHost.Current.IsClient) f.OpenNodes(); else f.OpenNodes(NodesForm.Preview(arg, f.PageColumn)); }; break;
+                case "nodes": open = () => f.OpenNodes(NodesForm.Preview(arg, f.PageColumn)); break;
                 case "run": open = () => f.OpenRunner(RunnerForm.Preview("pass")); break;
                 case "wizard": open = () => f.OpenWizard(WizardForm.Preview(0)); break;
                 case "diag": open = () => f.OpenDiagnostics(false); break;
@@ -515,7 +497,7 @@ namespace ExitLock
             var s = new ConnSnapshot { Time = DateTime.Now, ExitGroup = "Overseas" };
             if (arg == "down")
             {
-                s.Error = L.T("无法读取连接：Clash Verge 未运行，或其内核未启动。", "Cannot read the connections: Clash Verge is not running, or its core has not started.");
+                s.Error = L.T("无法读取连接：内置内核未运行。", "Cannot read the connections: the built-in core is not running.");
                 return s;
             }
             int id = 0;
@@ -638,7 +620,6 @@ namespace ExitLock
             }
             add(today.AddHours(0.02), "start", App.Version);
             add(today.AddHours(0.03), "ok", null);
-            add(n.AddHours(-6.4), "verge", "2.5.11");
             add(n.AddHours(-4.2), "off", "paused");
             add(n.AddHours(-3.95), "ok", null);
             add(n.AddHours(-2.05), "cut", null);
@@ -655,7 +636,7 @@ namespace ExitLock
             return Shot(RunnerForm.Preview(state), png);
         }
 
-        /// <summary>ExitLock.exe --preview-dialog &lt;png&gt; [off|close|quit|quitstrict|info|error]: the themed message box with sample text.</summary>
+        /// <summary>ExitLock.exe --preview-dialog &lt;png&gt; [off|close|quit|info|error]: the themed message box with sample text.</summary>
         public static int Dialog(string png, string kind)
         {
             if (kind == "subscription") return Shot(SubscriptionPicker.Preview(), png);
@@ -672,8 +653,7 @@ namespace ExitLock
                         "ExitLock · 更新到 v0.4.2？", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, "下载并更新", "稍后再说");
                     break;
                 case "quit":
-                case "quitstrict":
-                    f = new DialogForm(TrayApp.QuitText(kind == "quit"), TrayApp.QuitCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
+                    f = new DialogForm(TrayApp.QuitText(), TrayApp.QuitCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
                         MessageBoxDefaultButton.Button2, TrayApp.QuitOffLabel, TrayApp.QuitKeepLabel);
                     break;
                 case "info":
@@ -689,7 +669,7 @@ namespace ExitLock
                         "关闭后，代理一旦断开，所有程序都会直接使用你的真实 IP 联网，不再自动断网。\n\n" +
                         "• 接下来会弹出管理员确认（UAC），选择「是」后立即执行，中途不能停止。\n" +
                         "• 如果是误操作，执行页面中有「重新开启保护」，约 30 秒即可恢复。\n\n" +
-                        "如果只是无法上网，请先打开 Clash Verge 并等待约 1 分钟。",
+                        "如果只是无法上网，请先在「遇到问题」页重启内核并等待约 1 分钟。",
                         "ExitLock · 确定要关闭断网保护吗？", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                         "关闭保护", "暂不关闭");
                     break;

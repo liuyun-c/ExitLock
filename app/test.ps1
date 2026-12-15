@@ -1,9 +1,9 @@
 # Regression test for the share-link parser and profile builder.
 # Builds ExitLock.exe, turns each case below into a profile with --make-profile,
-# then validates it with Clash Verge's own core ("verge-mihomo -t") when installed.
+# then validates it with the built-in core ("exitlock-mihomo -t") when installed.
 # All links and keys here are fake (example.com / documentation IP ranges).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File app\test.ps1
-#   ... -Core <mihomo.exe>   validate with this core instead of the installed Clash Verge one
+#   ... -Core <mihomo.exe>   validate with this core instead of the installed built-in one
 #                            (CI); the run fails if it is missing. Missing geodata is downloaded by the core.
 param([switch]$NoBuild, [string]$Core)
 $ErrorActionPreference = 'Stop'
@@ -84,16 +84,16 @@ if ($Core) {
     if (-not (Test-Path -LiteralPath $Core)) { throw "core not found: $Core" }
     $core = $Core
 } else {
-    $core = @("$env:ProgramFiles\Clash Verge\verge-mihomo.exe", "$env:LOCALAPPDATA\Programs\Clash Verge\verge-mihomo.exe", 'D:\Clash Verge\verge-mihomo.exe') |
+    $core = @("$env:ProgramFiles\ExitLock\core\exitlock-mihomo.exe", (Join-Path (Split-Path $app -Parent) 'core\exitlock-mihomo.exe')) |
         Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 $home2 = Join-Path $work 'core-home'
 New-Item -ItemType Directory -Force $home2 | Out-Null
-$verge = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev'
+$geoHome = Join-Path $env:ProgramData 'ExitLock\core'
 foreach ($f in 'geosite.dat', 'geoip.dat', 'Country.mmdb', 'ASN.mmdb') {
-    if (Test-Path (Join-Path $verge $f)) { Copy-Item (Join-Path $verge $f) $home2 }
+    if (Test-Path (Join-Path $geoHome $f)) { Copy-Item (Join-Path $geoHome $f) $home2 }
 }
-if (-not $core) { Write-Host 'verge-mihomo.exe not found: profiles are generated but not validated by the core' }
+if (-not $core) { Write-Host 'exitlock-mihomo.exe not found: profiles are generated but not validated by the core' }
 
 function Invoke-Case([string]$name, [string[]]$lines) {
     $in = Join-Path $work "$name.txt"
@@ -529,35 +529,6 @@ foreach ($k in $editMustFail.Keys) {
     if ($r.Code -eq 0) { Write-Host "FAIL $k : expected an error"; $fail++ } else { Write-Host "PASS $k (rejected: $((Get-Content ($r.Out + '.error.txt') -Raw -Encoding UTF8).Trim()))" }
 }
 
-# 「用这个」 drops Clash Verge's own record of the exit group's node from profiles.yaml
-# (it would select the old one again on its next start). Only the current item changes.
-$sel = Join-Path $work 'profiles-selected.yaml'
-$fixture = Join-Path $app 'testdata\profiles-selected.yaml'
-Copy-Item $fixture $sel
-function Invoke-Forget([string]$group) {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, ('--forget-selected "' + $sel + '" "' + $group + '"'))
-    $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    if (-not $p.WaitForExit(30000)) { $p.Kill() }
-    return (Get-Content ($sel + '.result.txt') -Raw -Encoding UTF8).Trim()
-}
-$steps = @(
-    @('Overseas', '^before=Residential A removed=True after=\(none\) unknown=False$'),
-    @('Overseas', '^before=\(none\) removed=False after=\(none\) unknown=False$'),
-    @('Jump', '^before=HY2 Tokyo removed=True after=\(none\) unknown=False$'))
-$selOk = $true
-foreach ($s in $steps) {
-    $res = Invoke-Forget $s[0]
-    if ($res -notmatch $s[1]) { Write-Host "FAIL forget-selected $($s[0]) : $res"; $selOk = $false; break }
-}
-if ($selOk) {
-    $want = ((Get-Content $fixture -Raw -Encoding UTF8) -replace "`r`n", "`n") -replace
-        "  file: guard.yaml`n  selected:`n  - name: Jump`n    now: HY2 Tokyo`n  - name: Overseas`n    now: `"Residential A`"`n", "  file: guard.yaml`n"
-    $got = (Get-Content $sel -Raw -Encoding UTF8) -replace "`r`n", "`n"
-    if ($got -ne $want -or $want -eq ((Get-Content $fixture -Raw -Encoding UTF8) -replace "`r`n", "`n")) { Write-Host 'FAIL forget-selected : file is not the fixture minus the current item''s selected block'; $selOk = $false }
-}
-if ($selOk) { Write-Host 'PASS forget-selected (only the current item''s records removed)' } else { $fail++ }
-
 # Exit IP change alert: the first IP is only recorded, a new one needs a second sighting,
 # an odd answer that goes back is no change, and a switch in the node manager is no alert.
 $watchIn = Join-Path $work 'exit-watch.txt'
@@ -573,35 +544,6 @@ $want = 'Recorded|None|Unconfirmed|Reverted|Unconfirmed|Changed 203.0.113.1->203
         'Unconfirmed|Unconfirmed|Changed 203.0.113.3->203.0.113.5|last=203.0.113.5 JP'
 $got = if (Test-Path -LiteralPath $watchOut) { ((Get-Content -LiteralPath $watchOut -Encoding UTF8) | Where-Object { $_ }) -join '|' } else { '(no output)' }
 if ($got -eq $want) { Write-Host 'PASS exit-watch (record, confirm, revert, expected switch)' } else { Write-Host "FAIL exit-watch : $got"; $fail++ }
-
-# Clash Verge's log after ExitLock restarts it (format of 2.5.10): an old core that does not
-# exit blocks the new one ("refusing a second core") until it is ended. The log names its pid.
-$blocked = 'process verge-mihomo.exe (PID 19956) is still running; refusing a second core'
-$logStart = '[2026-12-03 00:06:39.991] INFO [ClashVergeRev] Version: 2.5.10'
-$logFail1 = '[2026-12-03 00:06:40.812] ERROR [Service] start core failed (code 1006): Failed to start owner core: ' + $blocked
-$logTry1 = '[2026-12-03 00:06:40.813] WARN [Core] service start attempt 1/5 failed: failed to start Service core at D:\Clash Verge\verge-mihomo.exe (code 1006): Failed to start owner core: ' + $blocked
-$logGone = '[2026-12-03 00:06:42.209] INFO [Service] Service is Unavailable("failed to start Service core (code 1006): ' + $blocked + '"), so no managed core can hold mixed proxy port 7897'
-$logSetup = '[2026-12-03 00:06:42.210] ERROR [Setup] core manager initialization failed: failed to start Service core (code 1006): ' + $blocked
-$logUp = '[2026-12-03 00:06:42.900] INFO [Core] Core running mode changed: NotRunning -> Service'
-$coreLogCases = [ordered]@{
-    'gave-up'   = @('2026-12-03 00:06:39', @($logStart, $logFail1, $logTry1, $logGone, $logSetup), 'state=3 pid=19956')
-    'failing'   = @('2026-12-03 00:06:39', @($logStart, $logFail1, $logTry1), 'state=2 pid=19956')
-    'started'   = @('2026-12-03 00:06:39', @($logStart, $logUp), 'state=1 pid=0')
-    'recovered' = @('2026-12-03 00:06:39', @($logStart, $logFail1, $logTry1, $logUp), 'state=1 pid=0')
-    'old-lines' = @('2026-12-03 00:07:00', @($logStart, $logFail1, $logTry1, $logGone, $logSetup), 'state=0 pid=0')
-}
-foreach ($k in $coreLogCases.Keys) {
-    $c = $coreLogCases[$k]
-    $logIn = Join-Path $work ('core-' + $k + '.log')
-    $logOut = Join-Path $work ('core-' + $k + '.out.txt')
-    Set-Content -LiteralPath $logIn -Encoding UTF8 -Value $c[1]
-    $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, ('--core-log "' + $logIn + '" "' + $c[0] + '" "' + $logOut + '"'))
-    $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    if (-not $p.WaitForExit(30000)) { $p.Kill() }
-    $got = if (Test-Path -LiteralPath $logOut) { (Get-Content -LiteralPath $logOut -Raw -Encoding UTF8).Trim() } else { '(no output)' }
-    if ($got -eq $c[2]) { Write-Host "PASS core-log $k ($got)" } else { Write-Host "FAIL core-log $k : $got (want $($c[2]))"; $fail++ }
-}
 
 # STUN parsers (UDP / WebRTC checks), the tray's and scripts\stun.ps1's, against the
 # sample responses of RFC 5769 (2.2 IPv4, 2.3 IPv6). No network.
@@ -993,40 +935,7 @@ $got = $pauseGot -join ' '
 $want = 'future:paused past:on/True/False junk:on/True/False far:on/True/False none:on/False/False'
 if ($got -eq $want) { Write-Host 'PASS watchdog pause handling' } else { Write-Host "FAIL watchdog pause : $got"; $fail++ }
 
-# Clash Verge's service: the watchdog's Get-ServiceStep, cut out of the script. Started again only
-# once it has been stopped 90 s, set to start with Windows (or Clash Verge is open), and no setup or
-# disruptive test is going on. Plus the process names it waits for.
-$fn = [regex]::Match($wd, '(?s)function Get-ServiceStep.*?\r?\n\}\r?\n').Value
-$setupRe = [regex]::Match($wd, "setupPattern = '([^']+)'").Groups[1].Value
-$svcCase = Join-Path $work 'service-step.ps1'
-$body = $fn + @'
-$now = [datetime]::UtcNow
-$cases = [ordered]@{
-    running     = @('Running', 'Automatic', $false, $null, @(), $false)
-    disabled    = @('Stopped', 'Disabled', $true, $now.AddMinutes(-5), @(), $false)
-    manualshut  = @('Stopped', 'Manual', $false, $now.AddMinutes(-5), @(), $false)
-    manualopen  = @('Stopped', 'Manual', $true, $now.AddMinutes(-5), @(), $false)
-    first       = @('Stopped', 'Automatic', $false, $null, @(), $false)
-    future      = @('Stopped', 'Automatic', $false, $now.AddMinutes(5), @(), $false)
-    recent      = @('Stopped', 'Automatic', $false, $now.AddSeconds(-30), @(), $false)
-    long        = @('Stopped', 'Automatic', $false, $now.AddSeconds(-120), @(), $false)
-    setup       = @('Stopped', 'Automatic', $false, $now.AddSeconds(-120), @('Clash.Verge_2.5.11_x64-setup'), $false)
-    test        = @('Stopped', 'Automatic', $false, $now.AddSeconds(-120), @(), $true)
-    none        = @('', '', $false, $null, @(), $false)
-}
-$out = foreach ($k in $cases.Keys) { $c = $cases[$k]; $k + ':' + (Get-ServiceStep $c[0] $c[1] $c[2] $c[3] $now ([string[]]$c[4]) $c[5]) }
-Write-Host ('STEPS ' + ($out -join ' '))
-'@
-[IO.File]::WriteAllText($svcCase, $body, (New-Object Text.UTF8Encoding($true)))
-$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $svcCase 2>&1 | Out-String)
-$names = @('Clash.Verge_2.5.11_x64-setup', 'clash-verge-service-install', 'clash-verge-service-uninstall', 'clash-verge', 'verge-mihomo', 'clash-verge-service') |
-    ForEach-Object { $_ + '=' + ($_ -match $setupRe) }
-$got = $(if ($o -match 'STEPS (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() }) + ' | ' + ($names -join ' ')
-$want = 'running:clear disabled:clear manualshut:clear manualopen:start first:note future:note recent:wait long:start setup:setup test:test none:clear | ' +
-        'Clash.Verge_2.5.11_x64-setup=True clash-verge-service-install=True clash-verge-service-uninstall=True clash-verge=False verge-mihomo=False clash-verge-service=False'
-if ($got -eq $want) { Write-Host 'PASS watchdog Clash Verge service handling' } else { Write-Host "FAIL watchdog service : $got"; $fail++ }
-
-# The built-in core ended (killed, crashed): started again at once, not after the service's 90 s, unless
+# The built-in core ended (killed, crashed): started again at once, unless
 # core_install.ps1 or deploy.ps1 runs; the start goes through the same mutex as the TUN restarts.
 $fn = [regex]::Match($wd, '(?s)function Get-CoreTaskStep.*?\r?\n\}\r?\n').Value
 $taskCase = Join-Path $work 'core-task-step.ps1'
@@ -1034,7 +943,7 @@ $taskCase = Join-Path $work 'core-task-step.ps1'
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $taskCase 2>&1 | Out-String)
 $got = $(if ($o -match 'TASK (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
 $repair = [regex]::Match($wd, '(?s)function Repair-CoreTask \{.*?\r?\n\}\r?\n').Value
-$branch = ($wd -match '(?s)if \(\$coreHost -and \$coreHost\.task\) \{.{0,200}\$status = \[string\]\(Repair-CoreTask') -and
+$branch = ($wd -match 'if \(\$coreHost\.task\) \{ \$status = \[string\]\(Repair-CoreTask') -and
     ($repair -match '(?s)Get-CoreTaskStep \$status \(\$status -eq ''Stopped'' -and \(Test-CoreInstalling\)\).{0,1200}Get-CoreCrashStep \$count \$last \$now.{0,900}Enter-CoreStart.{0,1800}Start-ScheduledTask -TaskName \$coreHost\.task') -and
     ($wd -match "Where-Object \{ \[string\]\`$_\.CommandLine -match '\(core_install\|deploy\)\\\.ps1' \}")
 if ($got -eq 'clear start setup' -and $branch) { Write-Host 'PASS watchdog starts an ended built-in core at once' } else { Write-Host "FAIL watchdog core task : $got branch=$branch"; $fail++ }
@@ -1066,7 +975,7 @@ $got = $(if ($o -match 'STEPS (.+)') { $Matches[1].Trim() } else { 'error: ' + $
 $want = 'first:start second:start third:start fourth:wait four4m:wait four5m:start many1m:wait nolast:start future:start'
 $wired = ($repair -match "(?s)Get-BuiltinCoreSays 8.{0,1200}\`$st\['said'\] = '1'") -and ($repair -match "(?s)core-crashing\.txt.{0,3000}WriteAllText\(\`$flagFile") -and
     ($repair -match "(?s)if \(\`$status -eq 'Running'\) \{.{0,300}Remove-Item -LiteralPath \`$crashFile, \`$flagFile") -and
-    ($wd -match '(?s)Stop-IfOff\r?\n[^\r\n]*\r?\n\s*if \(\$coreHost -and \$coreHost\.task -and \(Test-PauseActive\)\) \{ \[void\]\(Repair-CoreTask\) \}\r?\n\s*Stop-IfPaused')
+    ($wd -match '(?s)Stop-IfOff\r?\n[^\r\n]*\r?\n\s*if \(\$coreHost\.task -and \(Test-PauseActive\)\) \{ \[void\]\(Repair-CoreTask\) \}\r?\n\s*Stop-IfPaused')
 if ($got -eq $want -and $wired) { Write-Host 'PASS watchdog backs off from a built-in core that keeps ending' } else { Write-Host "FAIL watchdog core crash loop wired=$wired : $got"; $fail++ }
 
 # One watchdog run at a time (both tasks start at boot; pause.ps1 runs it as the administrator):
@@ -1082,10 +991,11 @@ $uses = ($wd -match '(?s)\ntry \{.{0,600}New-SharedMutex ''Global\\ExitLockWatch
     ($wd -notmatch "Mutex\(\`$false, 'Global\\") -and ($wd -match '(?s)ScriptLineNumber.{0,200}Log \("FAIL: " \+ \$_ \+ \$at\)')
 if ($got -eq 'S-1-5-18,S-1-5-32-544' -and $uses) { Write-Host 'PASS watchdog runs one at a time' } else { Write-Host "FAIL watchdog run mutex : $got uses=$uses"; $fail++ }
 
-# 破坏性验收 (scripts\disruptive.ps1) with the built-in core too. It does not run while the filters
-# are off (protection off, paused, let through while Clash Verge is closed, not deployed): a stopped
-# core would let programs out with the real IP. The exit is found when rules are not the config's
-# last block (the built-in core's sniffer, dns and tun follow them) and in Clash Verge's layout.
+# 破坏性验收 (scripts\disruptive.ps1) of the built-in core. It does not run without the built-in core,
+# nor while the filters are off (protection off, paused, let through while Clash Verge was closed
+# before 0.16.0, not deployed): a stopped core would let programs out with the real IP. The exit is
+# found when rules are not the config's last block (the built-in core's sniffer, dns and tun follow
+# them) and when they are.
 # Test 10 holds the watchdog's core-start mutex while the core is down; test 13 leaves the start to
 # the watchdog and starts the core itself only after 150 s.
 $dis = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\disruptive.ps1'), [Text.Encoding]::UTF8)
@@ -1133,7 +1043,8 @@ $order = @(
     ($t10 -match '(?s)Enter-CoreStartMutex 30000.{0,300}try \{.{0,200}Stop-ScheduledTask.*\} finally \{.*Start-ScheduledTask.*ReleaseMutex'),
     ($t13.IndexOf('Start-ScheduledTask') -gt $t13.IndexOf('TotalSeconds -lt 150') -and $t13.IndexOf('Enter-CoreStartMutex') -gt $t13.IndexOf('TotalSeconds -lt 150')),
     ($main.IndexOf('Get-NotRunReason') -gt 0 -and $main.IndexOf('Get-NotRunReason') -lt $main.IndexOf('Get-PipeInfo')),
-    ($main -match "(?s)if \(\`$builtin\) \{.{0,120}Name = '13'; Pass = \(Test-13\)"),
+    ($main.IndexOf('if (-not $builtin)') -gt 0 -and $main.IndexOf('if (-not $builtin)') -lt $main.IndexOf('Get-NotRunReason') -and
+     $main -match "Name = '13'; Pass = \(Test-13\)" -and $dis -notmatch 'Test-11|clash_verge_service'),
     ($chText -match "(?s)function Enter-CoreStartMutex.{0,400}'S-1-5-18', 'S-1-5-32-544'.{0,400}Mutex\(\`$false, 'Global\\ExitLockCoreStart'")
 ) -join ''
 if ($got -eq $want -and $order -eq 'TrueTrueTrueTrueTrue') { Write-Host 'PASS disruptive acceptance: built-in core, not while the filters are off, exit parsing' }
@@ -1201,87 +1112,16 @@ $want = 'level=warning msg="Start Tun interface timeout: set ipv4 options: Eleme
         'level=error msg="listen 127.0.0.1:7897 and 192.168.1.2 and 198.18.0.1: in use"'
 if ($got -eq $want) { Write-Host 'PASS built-in core output kept for the log' } else { Write-Host "FAIL core output : $got"; $fail++ }
 
-# 退出 Clash Verge 后直接联网: the watchdog's Get-VergeStep, cut out of the script. The filters come
-# off ('open') only when the window, the core and the TUN are all known to be gone, no setup runs,
-# someone has been signed in for 2 minutes, and two runs at least 50 s apart saw it closed; once
-# open they stay off until any of that changes. Anything unknown keeps them.
-$fn = [regex]::Match($wd, '(?s)function Get-VergeStep.*?\r?\n\}\r?\n').Value
-$vergeCase = Join-Path $work 'verge-step.ps1'
-$body = $fn + @'
-$now = [datetime]::UtcNow
-$long = $now.AddHours(-1)
-$cases = [ordered]@{
-    running    = @($false, $true, $true, $null, $long, @(), $false)
-    window     = @($false, $true, $false, $long, $long, @(), $false)
-    core       = @($false, $false, $true, $long, $long, @(), $false)
-    strict     = @($true, $false, $false, $long, $long, @(), $true)
-    noproc     = @($false, $null, $false, $long, $long, @(), $true)
-    nocore     = @($false, $false, $null, $long, $long, @(), $false)
-    setup      = @($false, $false, $false, $long, $long, @('Clash.Verge_2.5.11_x64-setup'), $true)
-    nologon    = @($false, $false, $false, $long, $null, @(), $true)
-    signedin   = @($false, $false, $false, $long, $now.AddSeconds(-30), @(), $false)
-    futurelog  = @($false, $false, $false, $long, $now.AddMinutes(5), @(), $false)
-    first      = @($false, $false, $false, $null, $long, @(), $false)
-    futuregone = @($false, $false, $false, $now.AddMinutes(5), $long, @(), $false)
-    recent     = @($false, $false, $false, $now.AddSeconds(-20), $long, @(), $false)
-    gone       = @($false, $false, $false, $now.AddSeconds(-61), $long, @(), $false)
-    stayopen   = @($false, $false, $false, $null, $now.AddSeconds(-30), @(), $true)
-    reopened   = @($false, $true, $false, $null, $long, @(), $true)
-    notseen    = @($false, $false, $false, $long, $long, @(), $false, $false, $true)
-    notseenold = @($false, $false, $false, $null, $long, @(), $false, $false, $true)
-    notseenjust = @($false, $false, $false, $long, $now.AddSeconds(-30), @(), $false, $false, $true)
-    notseenopen = @($false, $false, $false, $null, $long, @(), $true, $false, $true)
-    seengone   = @($false, $false, $false, $now.AddSeconds(-61), $long, @(), $false, $true, $true)
-    uninst     = @($false, $false, $false, $now.AddSeconds(-61), $long, @(), $false, $true, $false)
-    uninstopen = @($false, $false, $false, $null, $long, @(), $true, $true, $false)
-    uninstrun  = @($false, $true, $false, $null, $long, @(), $false, $true, $false)
-    uninststrict = @($true, $false, $false, $long, $long, @(), $false, $true, $false)
-    uninstsetup = @($false, $false, $false, $long, $long, @('Clash.Verge_2.5.11_x64-setup'), $false, $true, $false)
-}
-$out = foreach ($k in $cases.Keys) {
-    $c = $cases[$k]
-    $k + ':' + $(if ($c.Count -gt 7) { Get-VergeStep $c[0] $c[1] $c[2] $c[3] $c[4] $now ([string[]]$c[5]) $c[6] $c[7] $c[8] } else { Get-VergeStep $c[0] $c[1] $c[2] $c[3] $c[4] $now ([string[]]$c[5]) $c[6] })
-}
-Write-Host ('STEPS ' + ($out -join ' '))
-'@
-[IO.File]::WriteAllText($vergeCase, $body, (New-Object Text.UTF8Encoding($true)))
-$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $vergeCase 2>&1 | Out-String)
-$got = $(if ($o -match 'STEPS (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$want = 'running:running window:running core:running strict:strict noproc:unknown nocore:unknown setup:setup nologon:nologon ' +
-        'signedin:starting futurelog:starting first:note futuregone:note recent:wait gone:open stayopen:open reopened:running ' +
-        'notseen:notseen notseenold:notseen notseenjust:starting notseenopen:open seengone:open uninst:uninstalled uninstopen:uninstalled ' +
-        'uninstrun:running uninststrict:strict uninstsetup:setup'
-if ($got -eq $want) { Write-Host 'PASS watchdog Clash Verge quit handling' } else { Write-Host "FAIL watchdog Clash Verge quit : $got"; $fail++ }
-# Only 'open' takes the filters off, and the step that does it opens them only from there (Open: the
-# boot-time copies stay; Remove, which takes them too, is not called by the watchdog at all).
-$openOnly = ([regex]::Matches($wd, 'Guard\]::(Remove|Open)\(\)')).Count -eq 1 -and $wd -match '(?s)if \(\$vergeOpen\) \{\s+\$s = \[ExitLockWfp\.Guard\]::Read\(\).{0,400}Guard\]::Open\(\)'
-if ($openOnly) { Write-Host 'PASS watchdog removes filters only for a quit Clash Verge' } else { Write-Host 'FAIL watchdog filter removal is not limited to the open step'; $fail++ }
-# Seen in this sign-in (verge-seen.txt, the watchdog's Update-VergeSeen): a new sign-in starts
-# unseen and keeps where clash-verge.exe ran; running marks it seen; nobody signed in changes only
-# the program's path. The watchdog passes both to Get-VergeStep, and the uninstalled flag is shown.
-$fn = [regex]::Match($wd, '(?s)function Update-VergeSeen.*?\r?\n\}\r?\n').Value
-$seenCase = Join-Path $work 'verge-seen.ps1'
-$body = $fn + @'
-$st = @{}
-$r = @()
-$r += 'a=' + (Update-VergeSeen $st 'L1' $false '') + '/' + $st['seen']
-$r += 'b=' + (Update-VergeSeen $st 'L1' $true 'C:\CV\clash-verge.exe') + '/' + $st['seen'] + '/' + $st['exe']
-$r += 'c=' + (Update-VergeSeen $st 'L1' $false 'C:\CV\clash-verge.exe') + '/' + $st['seen']
-$st['said'] = '1'
-$r += 'd=' + (Update-VergeSeen $st 'L2' $false '') + '/' + $st['seen'] + '/' + $st['said'] + '/' + $st['exe']
-$r += 'e=' + (Update-VergeSeen $st '' $true 'D:\CV\clash-verge.exe') + '/' + $st['seen'] + '/' + $st['logon'] + '/' + $st['exe']
-Write-Host ('SEEN ' + ($r -join ' '))
-'@
-[IO.File]::WriteAllText($seenCase, $body, (New-Object Text.UTF8Encoding($true)))
-$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $seenCase 2>&1 | Out-String)
-$got = $(if ($o -match 'SEEN (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$want = 'a=True/ b=True/1/C:\CV\clash-verge.exe c=False/1 d=True///C:\CV\clash-verge.exe e=True//L2/D:\CV\clash-verge.exe'
-$wired = ($wd -match 'Get-VergeStep \(Test-Path -LiteralPath \$strictFile\).{0,200}\$wasOpen \(\$seenSt\[''seen''\] -eq ''1''\) \$installed') -and
-    ($wd -match "Test-VergeInstalled \(\[string\]\`$seenSt\['exe'\]\)") -and ($wd -match "verge-uninstalled\.txt") -and
-    ($wd -match 'has not started since sign-in; filters stay')
-if ($got -eq $want -and $wired) { Write-Host 'PASS watchdog: Clash Verge not started since sign-in or uninstalled keeps the filters' } else { Write-Host "FAIL watchdog seen/uninstalled wired=$wired : $got"; $fail++ }
+# Since 0.16.0 the watchdog never takes the filters off by itself (0.15.0's direct access while Clash
+# Verge was quit is gone): only pause.ps1 and off.ps1 do. That setting's files are cleared, and
+# filters left off for it go back; with no core-host.txt the built-in core's defaults are used.
+$noOpen = (([regex]::Matches($wd, 'Guard\]::(Remove|Open)\(\)')).Count -eq 0) -and
+    ($wd -match "(?s)foreach \(\`$f in 'verge-closed\.txt'.{0,300}Remove-Item") -and
+    ($wd -match '(?s)\$coreHost = Read-CoreHost\r?\nif \(-not \$coreHost\) \{ \$coreHost = New-BuiltinHost \}') -and
+    ($wd -notmatch 'Get-VergeStep|Get-ServiceStep|clash_verge_service|ClashVergeDir')
+if ($noOpen) { Write-Host 'PASS watchdog keeps the filters whatever runs (no direct access on a quit client)' } else { Write-Host 'FAIL watchdog still opens the filters by itself'; $fail++ }
 
-# Clash Verge's core beside the chosen core (step 2a): stopped at most twice within 10 minutes,
+# Clash Verge's core beside the built-in core (step 2a): stopped at most twice within 10 minutes,
 # then left 15 minutes after the last time (the watchdog's Get-ConflictStep); the app is told.
 $fn = [regex]::Match($wd, '(?s)function Get-ConflictStep.*?\r?\n\}\r?\n').Value
 $cfCase = Join-Path $work 'conflict-step.ps1'
@@ -1308,7 +1148,7 @@ $want = 'none:restart one:restart twonow:wait two14:wait two16:restart twofar:re
 $wired = ($wd -match '(?s)\(Test-VergeCore\) -and \(Test-ConflictRestart\)\) \{.{0,200}Enter-CoreStart') -and
     ($wd -match "(?s)function Test-ConflictRestart \{.{0,200}verge-core-conflict\.txt.{0,600}Get-ConflictStep") -and
     ([IO.File]::ReadAllText((Join-Path $app 'Probe.cs')) -match 'verge-core-conflict\.txt')
-if ($got -eq $want -and $wired) { Write-Host 'PASS watchdog backs off from Clash Verge''s core beside the chosen one' } else { Write-Host "FAIL watchdog core clash backoff wired=$wired : $got"; $fail++ }
+if ($got -eq $want -and $wired) { Write-Host 'PASS watchdog backs off from Clash Verge''s core beside the built-in one' } else { Write-Host "FAIL watchdog core clash backoff wired=$wired : $got"; $fail++ }
 
 # wfp.cs compiled once (corehost.ps1 Import-WfpGuard): the first run builds wfp-<hash>.dll and
 # deletes DLLs of other versions, the next loads it (same keys as from the source); the last
@@ -1369,11 +1209,11 @@ $kiRedeploy = ($ksText -match '(?s)helper scripts copied.*?\$before = \[ExitLock
 if ($kiRedeploy) { Write-Host 'PASS a failed redeploy keeps the protection from before' } else { Write-Host 'FAIL killswitch_install redeploy fallback / helper order / retries'; $fail++ }
 
 # Old protection-on backups go (deploy.ps1 Select-PrunedBackups): the first one (backup-path.txt)
-# and the newest 3 stay, and nothing but deploy-<time> folders is touched. The backup leaves out
-# Clash Verge's logs and geo data (create_exitlock_backup.ps1 Test-BackupItem).
+# and the newest 3 stay, and nothing but deploy-<time> folders is touched. The backup is the
+# system's settings only (create_exitlock_backup.ps1 state.json), no profile or node passwords.
 $depText2 = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\deploy.ps1'), [Text.Encoding]::UTF8)
 $bkText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\create_exitlock_backup.ps1'), [Text.Encoding]::UTF8)
-$fn = [regex]::Match($depText2, '(?s)function Select-PrunedBackups.*?\r?\n\}\r?\n').Value + [regex]::Match($bkText, '(?s)function Test-BackupItem.*?\r?\n\}\r?\n').Value
+$fn = [regex]::Match($depText2, '(?s)function Select-PrunedBackups.*?\r?\n\}\r?\n').Value
 $pruneCase = Join-Path $work 'prune-backups.ps1'
 $body = $fn + @'
 $names = @('deploy-20261201-090000', 'deploy-20261203-090000', 'latest', 'deploy-20261202-090000', 'deploy-20261205-090000', 'deploy-20261204-090000', 'deploy-x', 'deploy-20261206-090000')
@@ -1381,16 +1221,15 @@ $a = @(Select-PrunedBackups $names @('deploy-20261206-090000', 'deploy-20261201-
 $b = @(Select-PrunedBackups $names @('deploy-20261206-090000', '') 3) -join ','
 $c = @(Select-PrunedBackups @('deploy-20261201-090000', 'deploy-20261202-090000') @('') 3) -join ','
 $d = @(Select-PrunedBackups $names @('DEPLOY-20261202-090000') 3) -join ','
-$items = foreach ($i in @(@('verge.yaml', $false), @('profiles', $true), @('logs', $true), @('geoip.dat', $false), @('GeoSite.dat', $false), @('Country.mmdb', $false), @('geoip.metadb', $false), @('logs.txt', $false))) { $i[0] + '=' + (Test-BackupItem $i[0] $i[1]) }
-Write-Host ('PRUNE ' + $a + ' | ' + $b + ' | ' + $c + ' | ' + $d + ' | ' + ($items -join ' '))
+Write-Host ('PRUNE ' + $a + ' | ' + $b + ' | ' + $c + ' | ' + $d)
 '@
 [IO.File]::WriteAllText($pruneCase, $body, (New-Object Text.UTF8Encoding($true)))
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $pruneCase 2>&1 | Out-String)
 $got = $(if ($o -match 'PRUNE (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$want = 'deploy-20261202-090000,deploy-20261203-090000 | deploy-20261201-090000,deploy-20261202-090000,deploy-20261203-090000 |  | deploy-20261201-090000,deploy-20261203-090000 | ' +
-        'verge.yaml=True profiles=True logs=False geoip.dat=False GeoSite.dat=False Country.mmdb=False geoip.metadb=False logs.txt=True'
-$pruneWired = $depText2 -match '(?s)Log ''backup done''.{0,1500}Select-PrunedBackups \$names \$keep 3'
-if ($got -eq $want -and $pruneWired) { Write-Host 'PASS old deploy backups pruned (first and newest 3 kept); logs and geo data not backed up' } else { Write-Host "FAIL backup pruning wired=$pruneWired : $got"; $fail++ }
+$want = 'deploy-20261202-090000,deploy-20261203-090000 | deploy-20261201-090000,deploy-20261202-090000,deploy-20261203-090000 |  | deploy-20261201-090000,deploy-20261203-090000'
+$pruneWired = ($depText2 -match '(?s)Log ''backup done''.{0,1500}Select-PrunedBackups \$names \$keep 3') -and
+    ($bkText -match "Out-File \(Join-Path \`$dest 'state\.json'\)") -and ($bkText -notmatch 'Copy-Item|clash-verge|v2rayN|guiConfigs')
+if ($got -eq $want -and $pruneWired) { Write-Host 'PASS old deploy backups pruned (first and newest 3 kept); the backup holds no profile' } else { Write-Host "FAIL backup pruning wired=$pruneWired : $got"; $fail++ }
 
 # Without a guard dir copy of wfp.cs, restore.ps1 still takes the filters off (next to it, the DLL,
 # then the release's scripts folder the app passes); with none, it stops before the helpers go.
@@ -1399,17 +1238,18 @@ $rsText2 = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\
 $probeText = [IO.File]::ReadAllText((Join-Path $app 'Probe.cs'), [Text.Encoding]::UTF8)
 $runnerText = [IO.File]::ReadAllText((Join-Path $app 'Runner.cs'), [Text.Encoding]::UTF8)
 $rescue = ($rsText2 -match '(?s)foreach \(\$c in @\(\(Join-Path \$guardDir ''wfp\.cs''\), \(Join-Path \$PSScriptRoot ''wfp\.cs''\),.{0,300}''wfp-\*\.dll''.{0,400}Join-Path \$ScriptsDir ''wfp\.cs''') -and
-    ($rsText2 -match '(?s)\} else \{\s+Fail \(''wfp\.cs not found.{0,300}helper scripts stay.{0,400}# ExitLock''s own core or another client''s') -and
+    ($rsText2 -match '(?s)\} else \{\s+Fail \(''wfp\.cs not found.{0,300}helper scripts stay.{0,400}# 4\. The helpers and the choice of core go') -and
     ($runnerText -match '-ScriptsDir " \+ Quote\(Paths\.ScriptsDir\)') -and ($runnerText -match 'File\.Exists\(Paths\.OffScript\) \|\| RepoScript\("killswitch_off\.ps1"\) == null') -and
     ($probeText -match 'if \(!s\.Deployed && s\.Wfp != null && s\.Wfp\.Known && s\.Wfp\.SubLayer\) s\.Deployed = true;')
 if ($rescue) { Write-Host 'PASS filters without helpers: counted as set up, turned off and restored with the release''s scripts' } else { Write-Host 'FAIL restore wfp.cs fallback / Deployed by sublayer / off script fallback'; $fail++ }
 
-# The app says it: Clash Verge uninstalled, its core beside the chosen one, and a network that
-# wants a web sign-in where the proxy is down (all in both languages).
-$appSays = ($probeText -match 'if \(l\.VergeUninstalled\)\s+\{\s+v\.Headline = L\.T\("Clash Verge [^"]+", "Clash Verge is uninstalled: offline"\)') -and
-    ($probeText -match 'verge-uninstalled\.txt') -and ($probeText -match '(?s)static string CoreConflictText\(LocalState l\).{0,600}return \(crash != null \? crash \+ "\\n" : ""\) \+ L\.T\("Clash Verge [^"]+" \+ mine \+ "[^"]+",\s+"Clash Verge''s core is fighting') -and
+# The app says it: Clash Verge's core beside the built-in one, an install that still has to move to
+# the built-in core, and a network that wants a web sign-in where the proxy is down (all in both
+# languages).
+$appSays = ($probeText -match '(?s)static string CoreConflictText\(LocalState l\).{0,300}return \(crash != null \? crash \+ "\\n" : ""\) \+ L\.T\("Clash Verge [^"]+",\s+"Clash Verge''s core is fighting the built-in core') -and
+    ($probeText -match '(?s)if \(l\.NeedsBuiltin\).{0,1500}v\.Headline = L\.T\("[^"]+", "Move to the built-in core"\)') -and
     (([regex]::Matches($probeText, '"\\n" \+ CaptivePortalHint\(\)')).Count -eq 2) -and ($probeText -match '(?s)static string CaptivePortalHint\(\)\s+\{\s+return L\.T\(')
-if ($appSays) { Write-Host 'PASS app shows Clash Verge uninstalled, the core clash and the web sign-in hint' } else { Write-Host 'FAIL app: uninstalled / core clash / captive portal texts'; $fail++ }
+if ($appSays) { Write-Host 'PASS app shows the core clash, the move to the built-in core and the web sign-in hint' } else { Write-Host 'FAIL app: core clash / move / captive portal texts'; $fail++ }
 
 # Acceptance test 8 also sends DNS to the router around the TUN (must get no answer) and checks
 # the local network (ping, else ARP); what cannot be told for sure is INFO, not a failure.
@@ -1419,64 +1259,51 @@ $t8Sub = ($acc8 -match '(?s)PhysicalV4\(\[ref\]\$phys\).{0,1800}New-Object Net\.
     ($acc8 -match 'Log \(''INFO test 8: '' \+ \$infoLine\)') -and ($acc8 -match '\$t8 = \$wfpOk -and \$bypassOk -and \$taskOk -and \$repairOk -and \$dnsOk -and \$lanOk\r?\nAdd-Result 8 ')
 if ($t8Sub) { Write-Host 'PASS acceptance test 8 checks DNS to the router and the local network' } else { Write-Host 'FAIL acceptance test 8 DNS/LAN sub-checks'; $fail++ }
 
-# 关闭保护并退出 (quit_verge.ps1): a core the Clash Verge service runs gets its TUN turned off (the
-# service would start a killed one again), any other is ended; a system proxy or PAC on this PC
-# is cleared, any other left alone.
-$qv = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\quit_verge.ps1'), [Text.Encoding]::UTF8)
-$fn = [regex]::Match($qv, '(?s)function Get-CoreStep.*?\r?\n\}\r?\n').Value + [regex]::Match($qv, '(?s)function Test-Loopback.*?\r?\n\}\r?\n').Value
-$quitCase = Join-Path $work 'quit-verge.ps1'
+# 关闭保护并退出 (stop_core.ps1): a system proxy or PAC on this PC is cleared, any other left alone.
+$qv = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\stop_core.ps1'), [Text.Encoding]::UTF8)
+$fn = [regex]::Match($qv, '(?s)function Test-Loopback.*?\r?\n\}\r?\n').Value
+$quitCase = Join-Path $work 'stop-core.ps1'
 $body = $fn + @'
-$svc = @('4321')
-$cases = [ordered]@{
-    none    = @()
-    service = @([pscustomobject]@{ Pid = 10; Parent = 4321 })
-    mixed   = @([pscustomobject]@{ Pid = 10; Parent = 999 }, [pscustomobject]@{ Pid = 11; Parent = 4321 })
-    orphan  = @([pscustomobject]@{ Pid = 10; Parent = 999 })
-}
-$steps = foreach ($k in $cases.Keys) { $k + ':' + (Get-CoreStep $cases[$k] $svc) }
 $addr = [ordered]@{
     plain = '127.0.0.1:7897'; scheme = 'http=127.0.0.1:7897;https=127.0.0.1:7897'; pac = 'http://127.0.0.1:33331/commands/pac'
     local = 'localhost:7890'; v6 = '[::1]:7897'; corp = 'proxy.corp.example:8080'; lan = '10.0.0.1:8080'; like = '1127.0.0.1:80'; empty = ''
 }
 $loop = foreach ($k in $addr.Keys) { $k + '=' + (Test-Loopback $addr[$k]) }
-Write-Host ('STEPS ' + ($steps -join ' ') + ' | ' + ($loop -join ' '))
+Write-Host ('STEPS ' + ($loop -join ' '))
 '@
 [IO.File]::WriteAllText($quitCase, $body, (New-Object Text.UTF8Encoding($true)))
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $quitCase 2>&1 | Out-String)
 $got = $(if ($o -match 'STEPS (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$want = 'none:none service:tunoff mixed:tunoff orphan:kill | plain=True scheme=True pac=True local=True v6=True corp=False lan=False like=False empty=False'
-if ($got -eq $want) { Write-Host 'PASS quit_verge core and proxy handling' } else { Write-Host "FAIL quit_verge : $got"; $fail++ }
-# Protection goes off first, and Clash Verge is left alone when that fails; the Clash Verge service
-# is never stopped (Clash Verge needs it the next time it opens).
-$order = $qv -match '(?s)& \$OffScript.{0,400}exit 1\s*\}.*\$gui = Get-Gui'
-$noStop = $qv -notmatch '(?i)Stop-Service|sc(\.exe)?\s+stop|Set-Service'
-if ($order -and $noStop) { Write-Host 'PASS quit_verge turns protection off first and leaves the service running' } else { Write-Host "FAIL quit_verge order=$order noStop=$noStop"; $fail++ }
+$want = 'plain=True scheme=True pac=True local=True v6=True corp=False lan=False like=False empty=False'
+if ($got -eq $want) { Write-Host 'PASS stop_core proxy handling' } else { Write-Host "FAIL stop_core : $got"; $fail++ }
+# Protection goes off first, and the core is left running when that fails; then its task is stopped
+# (it stays registered for the next start-up) and its process ended.
+$order = $qv -match '(?s)& \$OffScript.{0,400}exit 1\s*\}.*Stop-ScheduledTask -TaskName \$coreHost\.task.{0,400}Stop-Process -Id \$p\.Id'
+$noUnreg = $qv -notmatch '(?i)Unregister-ScheduledTask|clash-verge|verge-mihomo'
+if ($order -and $noUnreg) { Write-Host 'PASS stop_core turns protection off first and keeps the core task' } else { Write-Host "FAIL stop_core order=$order noUnreg=$noUnreg"; $fail++ }
 # 开启保护 from the tray: the acceptance is left to the tray, and only then.
 $dep = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\deploy.ps1'), [Text.Encoding]::UTF8)
 if ($dep -match '\[switch\]\$SkipAcceptance' -and $dep -match '(?s)if \(\$SkipAcceptance\) \{.{0,200}\} elseif \(Test-Path -LiteralPath \$acceptance\)') { Write-Host 'PASS deploy skips the acceptance only when asked' } else { Write-Host 'FAIL deploy -SkipAcceptance'; $fail++ }
-# Clash Verge quit (the tray opens it again): deploy waits for its service and TUN, and starts a stopped service.
-if ($dep -match '(?s)Start-Service clash_verge_service.{0,400}for \(\$i = 0; \$i -lt 45.{0,600}Fail ''Meta TUN not Up') { Write-Host 'PASS deploy waits for a Clash Verge just opened' } else { Write-Host 'FAIL deploy does not wait for Clash Verge'; $fail++ }
+# Only the built-in core: deploy refuses an install that still guards the core of 0.15.0 or earlier.
+if ($dep -match "(?s)\`$coreHost = Read-CoreHost\r?\nif \(-not \`$coreHost -or \`$coreHost\.kind -ne 'builtin'\) \{ Fail" -and $dep -notmatch 'cutover|ClashVergeDir|v2rayN') { Write-Host 'PASS deploy needs the built-in core' } else { Write-Host 'FAIL deploy still handles other cores'; $fail++ }
 
-# Another core chosen (core_install.ps1): Clash Verge's core outlives its window, so Clash Verge is quit
-# (its service before its core: the service starts an ended core again) ahead of the check for another
-# core, and its start at login turned off; -Remove brings that back.
+# The built-in core installed (core_install.ps1): Clash Verge's core outlives its window, so Clash Verge
+# is quit (its service before its core: the service starts an ended core again) ahead of the check for
+# another core, and its start at login turned off; restore.ps1 brings that back.
 $ci = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\core_install.ps1'), [Text.Encoding]::UTF8)
 $stopFn = [regex]::Match($ci, '(?s)function Stop-Verge.*?\r?\n\}\r?\n').Value
-# Clash Verge's service starts its last core at boot by itself: while another core is chosen it starts
-# on demand only (corehost.ps1 Stop-VergeService), and -Remove, restore.ps1 and the watchdog agree.
+# Clash Verge's service starts its last core at boot by itself: beside the built-in core it starts on
+# demand only (corehost.ps1 Stop-VergeService), and restore.ps1 and the watchdog agree.
 $chText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\corehost.ps1'), [Text.Encoding]::UTF8)
 $svcFn = [regex]::Match($chText, '(?s)function Stop-VergeService.*?\r?\n\}\r?\n').Value
 $wdText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\killswitch_watchdog.ps1'), [Text.Encoding]::UTF8)
 $rsText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\restore.ps1'), [Text.Encoding]::UTF8)
 $ciOrder = ($stopFn -match '(?s)Stop-VergeService.*Set-VergeAutoLaunch ''false''.*Remove-ItemProperty') -and
     ($svcFn -match '(?s)\[int\]\$p\.Start -eq 2.*VergeServiceStartFile.*start= demand.*Stop-Service.*\$cores = @\(Get-VergeCores\).*Stop-Process') -and
-    ($ci -match '(?s)function Restore-Verge \{.{0,700}Restore-VergeServiceStart.{0,400}Start-Service.{0,500}Get-SignedInUser.{0,200}Restore-VergeAutostart \$sid \$ad') -and
-    ($depText -match "core_install\.ps1'\) -Remove -UserSid \`$UserSid -UserAppData \`$UserAppData") -and
+    ($ci -notmatch '\$Remove|\$Client|Find-ClientCore|Restore-Verge') -and
     ($wdText -match '(?s)# 2a\..{0,700}Test-VergeCore.{0,300}Stop-VergeService.{0,500}Restart-BuiltinCore.{0,900}# 2b\.') -and
-    ($rsText -match '(?s)if \(\$coreHost\) \{.{0,800}Restore-VergeServiceStart.{0,800}Get-SignedInUser.{0,300}Restore-VergeAutostart \$sid \$ad.{0,200}if \(\$coreHost\.kind -eq ''builtin''\) \{.{0,300}Start-Service.{0,500}if \(\$hadAutostart.{0,300}Start-Process explorer\.exe.{0,900}exit 0') -and
-    ($ci -match 'Stop-Verge\r?\n\s+\$found = Find-ClientCore') -and
+    ($rsText -match '(?s)Restore-VergeServiceStart.{0,500}Get-SignedInUser.{0,300}Restore-VergeAutostart \$sid \$ad.{0,300}if \(\$svcBack\).{0,300}Start-Service.{0,500}if \(\$hadAutostart\).{0,900}Start-Process explorer\.exe') -and
     ($ci -match '(?s)Stop-Verge\r?\n# \(a config test.{0,300}Get-CimInstance Win32_Process.{0,300}Test-RunningCoreCommand.{0,300}Fail \(''another Clash core is running') -and
-    ($ci -match '(?s)if \(\$Remove\) \{.{0,600}Restore-Verge') -and
     ($ci -match '(?s)if \(\$Restart\) \{.{0,900}Wait-CoreUp.{0,120}Write-CoreSays.{0,200}exit 0')
 $fn = [regex]::Match($ci, '(?s)function Set-VergeAutoLaunch.*?\r?\n\}\r?\n').Value
 $launchCase = Join-Path $work 'verge-launch.ps1'
@@ -1500,7 +1327,7 @@ $got = $(if ($o -match 'LAUNCH (.+)') { $Matches[1].Trim() } else { 'error: ' + 
 $want = 'enable_tun_mode: true/enable_auto_launch: false/enable_silent_start: false/ | enable_tun_mode: true/enable_auto_launch: true/enable_silent_start: false/ | enable_tun_mode: true/'
 if ($ciOrder -and $got -eq $want) { Write-Host 'PASS core_install quits Clash Verge and turns its start at login off' } else { Write-Host "FAIL core_install Clash Verge order=$ciOrder : $got"; $fail++ }
 
-# Clash Verge's start at login back (corehost.ps1 Restore-VergeAutostart, for -Remove and restore.ps1):
+# Clash Verge's start at login back (corehost.ps1 Restore-VergeAutostart, for restore.ps1):
 # only when verge-autostart.txt is there; a Run key that cannot be written keeps the file and is a WARN,
 # and enable_auto_launch is still set. A SID with no hive here: no real Run key is touched.
 $fn = [regex]::Match($chText, '(?s)function Restore-VergeAutostart.*?\r?\n\}\r?\n').Value
@@ -1550,15 +1377,12 @@ if ($rcOk -and $rcUse) { Write-Host 'PASS a core config test is not taken for a 
 # The helpers are the same in each script, and work: a missing adapter is '', and a refused proxy
 # gives 000 (no network needed).
 $ki = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\killswitch_install.ps1'), [Text.Encoding]::UTF8)
-$co = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\cutover.ps1'), [Text.Encoding]::UTF8)
 function Get-Fn([string]$Text, [string]$Name) { [regex]::Match($Text, '(?s)function ' + $Name + '\b.*?\r?\n\}\r?\n').Value }
 $same = $true
 foreach ($n in 'Get-NicStatus', 'Start-Curl', 'Wait-Curl') {
     $a = Get-Fn $dep $n
     if (-not $a -or $a -ne (Get-Fn $ki $n)) { $same = $false }
 }
-if (-not (Get-Fn $co 'Get-NicStatus') -or (Get-Fn $co 'Get-NicStatus') -ne (Get-Fn $dep 'Get-NicStatus')) { $same = $false }
-if ((Get-Fn $co 'Test-GuardTask') -ne (Get-Fn $dep 'Test-GuardTask')) { $same = $false }
 $helperCase = Join-Path $work 'deploy-helpers.ps1'
 $body = (Get-Fn $dep 'Get-NicStatus') + (Get-Fn $dep 'Start-Curl') + (Get-Fn $dep 'Wait-Curl') + @'
 $first = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces())[0]
@@ -1571,36 +1395,27 @@ Write-Host ('HELPERS nic=' + $nic + ' curl=' + (Wait-Curl $p1) + ',' + (Wait-Cur
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $helperCase 2>&1 | Out-String)
 $got = $(if ($o -match 'HELPERS (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
 if ($same -and $got -eq 'nic=True curl=000,000') { Write-Host 'PASS deploy helpers (adapter status, background 204)' } else { Write-Host "FAIL deploy helpers same=$same : $got"; $fail++ }
-# Clash Verge's TUN by name: the same helper in every script that looks for it, and it reads
-# tun.device from the config (only under tun:, quoted or not) and finds the adapter.
-$tunScripts = 'deploy', 'quit_verge', 'killswitch_install', 'cutover', 'acceptance', 'disruptive', 'direct_apps', 'restore', 'create_exitlock_backup', 'killswitch_watchdog'
+# The built-in core's TUN by name: the same helper in every script that looks for it (core-host.txt's
+# tun, else ExitLock), and no adapter name hard-coded.
+$tunScripts = 'deploy', 'stop_core', 'killswitch_install', 'acceptance', 'disruptive', 'direct_apps', 'killswitch_watchdog'
 $tunSame = $true
-$tunRef = (Get-Fn $dep 'Read-TunDevice') + (Get-Fn $dep 'Get-TunName')
+$tunRef = Get-Fn $dep 'Get-TunName'
 foreach ($n in $tunScripts) {
     $t = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) ('scripts\' + $n + '.ps1')), [Text.Encoding]::UTF8)
-    if (-not (Get-Fn $t 'Get-TunName') -or ((Get-Fn $t 'Read-TunDevice') + (Get-Fn $t 'Get-TunName')) -ne $tunRef) { $tunSame = $false; Write-Host "  TUN helper differs in $n" }
-    if ($t -match '-Name ''Meta''|NicStatus ''Meta''|InterfaceAlias ''Meta''|\$paths, ''Meta''') { $tunSame = $false; Write-Host "  hard-coded Meta left in $n" }
+    if ($n -ne 'stop_core' -and (-not (Get-Fn $t 'Get-TunName') -or (Get-Fn $t 'Get-TunName') -ne $tunRef)) { $tunSame = $false; Write-Host "  TUN helper differs in $n" }
+    if ($t -match '-Name ''Meta''|NicStatus ''Meta''|InterfaceAlias ''Meta''|\$paths, ''Meta''|Read-TunDevice|clash-verge\.yaml') { $tunSame = $false; Write-Host "  Clash Verge's TUN left in $n" }
 }
 $tunCase = Join-Path $work 'tun-helper.ps1'
-$tunDir = Join-Path $work 'tun-cfg'
-New-Item -ItemType Directory -Force $tunDir | Out-Null
-$cfgs = [ordered]@{
-    'plain' = "mode: rule`ntun:`n  enable: true`n  stack: mixed`n  dns-hijack:`n  - any:53`n  device: Clash Tun`n  auto-route: true`ndns:`n  enable: true`n"
-    'quoted' = "tun:`r`n  enable: true`r`n  device: `"Meta2`" # renamed`r`n"
-    'none' = "tun:`n  enable: true`n  stack: mixed`nprofile:`n  device: NotTun`n"
-    'elsewhere' = "other:`n  device: Wrong`ntun:`n  enable: true`n"
-}
-foreach ($k in $cfgs.Keys) { [IO.File]::WriteAllText((Join-Path $tunDir "$k.yaml"), $cfgs[$k], (New-Object Text.UTF8Encoding($false))) }
-$body = "param([string]`$Dir)`n" + $tunRef + @'
-$r = foreach ($k in 'plain', 'quoted', 'none', 'elsewhere', 'missing') { $k + '=' + (Read-TunDevice (Join-Path $Dir "$k.yaml")) }
-$name = Get-TunName (Join-Path $Dir 'none.yaml')
-$ok = $name -eq 'Meta' -or [bool]([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.Name -eq $name })
-Write-Host ('TUN ' + ($r -join ' ') + ' found=' + $ok)
+$body = $tunRef + @'
+$a = Get-TunName
+$script:coreHost = @{ tun = 'Other' }
+$b = Get-TunName
+Write-Host ('TUN ' + $a + ' ' + $b)
 '@
 [IO.File]::WriteAllText($tunCase, $body, (New-Object Text.UTF8Encoding($true)))
-$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $tunCase -Dir $tunDir 2>&1 | Out-String)
+$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $tunCase 2>&1 | Out-String)
 $got = $(if ($o -match 'TUN (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-if ($tunSame -and $got -eq 'plain=Clash Tun quoted=Meta2 none= elsewhere= missing= found=True') { Write-Host 'PASS TUN adapter by name (same helper everywhere, tun.device read)' } else { Write-Host "FAIL TUN helper same=$tunSame : $got"; $fail++ }
+if ($tunSame -and $got -eq 'ExitLock Other') { Write-Host 'PASS TUN adapter by name (same helper everywhere)' } else { Write-Host "FAIL TUN helper same=$tunSame : $got"; $fail++ }
 # The black box (blocked.log): the watchdog's Format-Blocked on made-up drops, in Windows PowerShell
 # 5.1 as the SYSTEM task runs it, read back the way the Records page reads it. Per program: the
 # first drop's time and address, how many, the last drop's time; '?' when WFP gave no program.
@@ -1635,7 +1450,7 @@ $want = 'steam.exe 2 2026-12-07T10:00:00 2026-12-07T10:00:05 198.51.100.7:27015/
 if ($code -eq 0 -and $got -eq $want) { Write-Host 'PASS blocked.log (watchdog Format-Blocked, read back by Records)' } else { Write-Host "FAIL blocked.log : $got"; $fail++ }
 # The order that keeps it safe: deploy has its 204 before it changes the browsers or the filters,
 # and tells the kill switch install so; the install starts both post-block checks before it waits.
-$depOrder = $dep -match '(?s)\$egress = Start-Curl.*?0a\. The program folder.*?Wait-Curl \$egress.*?2b\. Browser WebRTC.*?& \$install -ClashVergeDir \$ClashVergeDir -EgressChecked'
+$depOrder = $dep -match '(?s)\$egress = Start-Curl.*?0a\. The program folder.*?Wait-Curl \$egress.*?2b\. Browser WebRTC.*?& \$install -EgressChecked'
 $kiOrder = $ki -match '(?s)if \(-not \$EgressChecked\) \{ \$egress = Start-Curl.*?Wait-Curl \$egress.*?Guard\]::Apply\(\$plan\).*?\$p1 = Start-Curl.{0,80}\$p2 = Start-Curl.*?\$c1 = Wait-Curl \$p1'
 if ($depOrder -and $kiOrder) { Write-Host 'PASS turning on checks the egress before any change, and in parallel after' } else { Write-Host "FAIL egress order deploy=$depOrder install=$kiOrder"; $fail++ }
 
@@ -1653,7 +1468,7 @@ foreach ($f in 'builtin.yaml', 'builtin-http.yaml', 'subscription-profile.yaml',
     if ($t -match 'test is successful') { Write-Host "PASS core accepts $f" } else { Write-Host "FAIL core rejected $f : $(($t -split "`n" | Select-String 'level=(error|fatal)' | Select-Object -Last 1))"; $fail++ }
 }
 # acceptance.ps1 on the built-in core's config: the blocks it reads end at the next top-level key (dns
-# and tun follow the rules there; Clash Verge writes rules last), and the quoted secret opens the core's
+# and tun follow the rules there), and the quoted secret opens the core's
 # API. A copy of the core runs here with only its API and a proxy port (no TUN): it answers, and its log
 # shows a request sent through it, as tests 3-6 read it; the secret with its quotes is refused.
 $acc = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\acceptance.ps1'), [Text.Encoding]::UTF8)
@@ -1704,8 +1519,8 @@ $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $apiCase -Scripts (Join-P
 $got = $(if ($o -match 'ACC (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
 $want = 'last=MATCH blocks=True verge=MATCH,G secret=0123456789abcdef0123456789abcdef dq=abc bare=abc none=|' + $(if ($apiCore) { ' api=200 log=Match->DIRECT quoted=401' } else { '' })
 if ($got -eq $want) { Write-Host ('PASS acceptance reads the built-in core''s config and API' + $(if ($apiCore) { '' } else { ' (no core here: API not run)' })) } else { Write-Host "FAIL acceptance on the built-in core : $got"; $fail++ }
-# scripts\corehost.ps1 in Windows PowerShell 5.1: core-host.txt round trip, unknown kinds, the built-in
-# host, command lines and controllers read from a config; looking for another client does not throw.
+# scripts\corehost.ps1 in Windows PowerShell 5.1: core-host.txt round trip (a client's of 0.15.0 too,
+# so the move can tell it), unknown kinds, the built-in host and controllers read from a config.
 $chCase = Join-Path $work 'corehost-case.ps1'
 $body = @'
 param([string]$Scripts, [string]$Work)
@@ -1726,24 +1541,20 @@ $out += 'badkind=' + ($null -eq (Read-CoreHost $f))
 $out += 'missing=' + ($null -eq (Read-CoreHost (Join-Path $Work 'none.txt')))
 $b = New-BuiltinHost 7897
 $out += 'builtin=' + ((Split-Path $b.allow[0] -Leaf) + '|' + $b.coreproc[0] + '|' + $b.tun + '|' + $b.task + '|' + $b.port)
-$t = Split-CommandLine '"C:\Program Files\Mihomo Party\resources\sidecar\mihomo.exe" -d "C:\Users\x\AppData\Roaming\mihomo-party\work" -ext-ctl-pipe \\.\pipe\MihomoParty\mihomo'
-$out += 'd=' + (Get-FlagValue $t 'd')
-$out += 'pipe=' + (Get-FlagValue $t 'ext-ctl-pipe')
-$out += 'eq=' + (Get-FlagValue (Split-CommandLine 'core.exe --f=a.yaml -d x') 'f')
 [IO.File]::WriteAllText($h.config, "mixed-port: 7890`nsecret: 'abc'`nexternal-controller: 0.0.0.0:9090`ntun:`n  enable: true`n  device: Mihomo`n")
 $h.controller = ''
 $c = Get-HostController $h
 $out += 'ctl=' + $c.Endpoint + ' secret=' + $c.Secret + ' tun=' + (Get-YamlTunDevice (Get-HostConfigText $h)) + ' port=' + (Get-YamlTop (Get-HostConfigText $h) 'mixed-port')
 [IO.File]::WriteAllText($h.config, "external-controller-pipe: \\.\pipe\verge-mihomo-x`nexternal-controller: ''`n")
 $out += 'ctlpipe=' + (Get-HostController $h).Endpoint
-$null = Find-ClientCore
+$out += 'noclient=' + (-not (Get-Command Find-ClientCore -ErrorAction SilentlyContinue))
 Write-Host ('COREHOST ' + ($out -join ' ; '))
 '@
 Set-Content -LiteralPath $chCase -Encoding ASCII -Value $body
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $chCase -Scripts (Join-Path (Split-Path $app -Parent) 'scripts') -Work (Join-Path $work 'corehost') 2>&1 | Out-String)
 $got = $(if ($o -match 'COREHOST (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
-$want = 'rt=True ; badkind=True ; missing=True ; builtin=exitlock-mihomo.exe|exitlock-mihomo|ExitLock|ExitLockCore|7897 ; d=C:\Users\x\AppData\Roaming\mihomo-party\work ; pipe=\\.\pipe\MihomoParty\mihomo ; eq=a.yaml ; ctl=http:127.0.0.1:9090 secret=abc tun=Mihomo port=7890 ; ctlpipe=pipe:verge-mihomo-x'
-if ($got -eq $want) { Write-Host 'PASS corehost.ps1 (core-host.txt, command lines, controllers)' } else { Write-Host "FAIL corehost.ps1 : $got"; $fail++ }
+$want = 'rt=True ; badkind=True ; missing=True ; builtin=exitlock-mihomo.exe|exitlock-mihomo|ExitLock|ExitLockCore|7897 ; ctl=http:127.0.0.1:9090 secret=abc tun=Mihomo port=7890 ; ctlpipe=pipe:verge-mihomo-x ; noclient=True'
+if ($got -eq $want) { Write-Host 'PASS corehost.ps1 (core-host.txt, controllers)' } else { Write-Host "FAIL corehost.ps1 : $got"; $fail++ }
 # Every script that reads core-host.txt finds corehost.ps1 where it runs: in the repo / release scripts
 # folder, and in the guard folder (the install and the scripts that put helpers there copy it).
 $hostScripts = 'deploy', 'core_install', 'killswitch_install', 'direct_apps'
@@ -2003,16 +1814,20 @@ $sbRunner = [IO.File]::ReadAllText((Join-Path $app 'Runner.cs'))
 $sbWizard = [IO.File]::ReadAllText((Join-Path $app 'WizardForm.Express.cs')) + [IO.File]::ReadAllText((Join-Path $app 'WizardForm.cs'))
 $sbCore = $sb.IndexOf("Invoke-Child 'core_install.ps1' `$coreArgs")
 $sbWait = $sb.IndexOf("Write-Word `$StageFile ('installed '")
-$sbDeploy = $sb.IndexOf("Invoke-Child 'deploy.ps1' `$deployArgs")
+$sbDeploy = $sb.LastIndexOf("Invoke-Child 'deploy.ps1' `$deployArgs")
+# -Move (the tray's move to the built-in core): core_install.ps1, then deploy.ps1 at once, with no wizard.
+$sbMove = $sb.IndexOf('if ($Move) {')
+$sbMoveOk = $sbMove -gt $sbCore -and $sbMove -lt $sbWait -and $sb.IndexOf("Invoke-Child 'deploy.ps1' `$deployArgs", $sbMove) -lt $sbWait -and
+    $sb.Contains("if (-not `$Move -and (-not `$StageFile -or -not `$GoFile))") -and $sbRunner.Contains('Args = "-Move -ConfigFile " + Quote(configFile)')
 $sbWords = @([regex]::Matches($sb, '\$w\.Word -eq ''(\w+)''') | ForEach-Object { $_.Groups[1].Value })
-$sbStatic = $sb.StartsWith('#Requires -RunAsAdministrator') -and $sbCore -gt 0 -and $sbWait -gt $sbCore -and $sbDeploy -gt $sbWait -and
+$sbStatic = $sb.StartsWith('#Requires -RunAsAdministrator') -and $sbCore -gt 0 -and $sbWait -gt $sbCore -and $sbDeploy -gt $sbWait -and $sbMoveOk -and
     @([IO.File]::ReadAllBytes($sbPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
     ($sbWords -join ',') -eq 'cancel,go,rules' -and [regex]::Matches($sb, '\$w\.Word').Count -eq 3 -and
     $sb -notmatch 'Invoke-Expression|\biex\b|Start-Process|Get-Content|Remove-Item|\.Delete\(|\. \$' -and
     $sb.Contains('& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @ChildArgs 2>&1') -and
     $sbRunner.Contains('RepoScript("setup_builtin.ps1")') -and $sbRunner.Contains('" -Mode " + mode + " -Core builtin -StageFile " + Quote(stageFile) + " -GoFile " + Quote(goFile)') -and
     $sbRunner.Contains('public const int SetupNotProtected = 20;') -and
-    $sbWizard.Contains('Run(ScriptAction.SetupBuiltin(cfg, path, ModeArg, stage, go), SetupDone)') -and $sbWizard.Contains('if (Express) { SetupBuiltin(cfg, path, note, clean); return; }') -and
+    $sbWizard.Contains('Run(ScriptAction.SetupBuiltin(cfg, path, ModeArg, stage, go), SetupDone)') -and $sbWizard.Contains('SetupBuiltin(cfg, path, note, clean);') -and
     $sbWizard.Contains('File.WriteAllText(_setupGo, "go", ') -and $sbWizard.Contains('File.WriteAllText(_setupGo, "cancel", ') -and $sbWizard.Contains('SetupCancel();') -and
     $sbWizard.Contains('File.WriteAllText(_setupGo, "rules", ') -and $sbWizard.Contains('(s, e) => SetupStop()')
 # Run here (without its #Requires line) next to stand-ins for the two scripts, started as the tray would,
@@ -2113,13 +1928,14 @@ $qOk = $qBl.Contains("-Name 'QuicAllowed' -Value 0 -Type DWord") -and $bf.Contai
     [IO.File]::ReadAllText((Join-Path $app 'Browsers.cs')).Contains('"QuicAllowed"') -and [IO.File]::ReadAllText((Join-Path $app 'StatusForm.Rows.cs')).Contains('bool allSet = policyOk && quicOk;')
 if ($qOk) { Write-Host 'PASS QuicAllowed set, read back, checked, backed up and restored' } else { Write-Host 'FAIL QuicAllowed in the browser scripts or the overview'; $fail++ }
 
-# The wizard starts with the built-in core (listed first), except where ExitLock already runs with
-# Clash Verge (protection set up, or its profile written by an earlier run); on Windows on ARM too (core\arm64\).
+# The wizard sets up the built-in core only (no choice of core); its first page checks that the core is
+# there (core\arm64\ on Windows on ARM too), and the express setup turns protection on with it.
 $wz = [IO.File]::ReadAllText((Join-Path $app 'WizardForm.cs'))
-$ic = [regex]::Match($wz, '(?s)static Core InitialCore\(\)\s*\{(.*?)\n        \}').Groups[1].Value
-$icOrder = $ic -match '(?s)IsBuiltin\) return Core\.Builtin;.*IsClient\) return Core\.Client;.*if \(verge && \(File\.Exists\(Paths\.OffScript\) \|\| VergeProfileOurs\(\)\)\) return Core\.Verge;.*BundledCore\(\) != null\) return Core\.Builtin;.*if \(verge\) return Core\.Verge;'
-$icCards = $wz -match 'core\.Add\(_rcBuiltin, _rcVerge, _rcClient\);'
-if ($icOrder -and $icCards) { Write-Host 'PASS the wizard starts with the built-in core' } else { Write-Host "FAIL wizard default core : order=$icOrder cards=$icCards"; $fail++ }
+$wx = [IO.File]::ReadAllText((Join-Path $app 'WizardForm.Express.cs'))
+$wzOk = ($wz -notmatch 'enum Core\b|_rcVerge|_rcClient|Core\.Verge|Core\.Client') -and
+    ($wz -match 'CoreHost\.InstalledCore\(\) \?\? CoreHost\.BundledCore\(\)') -and ($wz -match 'core\\\\arm64\\\\exitlock-mihomo\.exe') -and
+    ($wx -match 'ScriptAction\.On\(ModeArg, false, "builtin"\)')
+if ($wzOk) { Write-Host 'PASS the wizard sets up the built-in core only' } else { Write-Host 'FAIL wizard still offers other cores'; $fail++ }
 
 if ($fail -gt 0) { Write-Host "$fail failed"; exit 1 }
 Write-Host 'all passed'

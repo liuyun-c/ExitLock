@@ -7,13 +7,12 @@ namespace ExitLock
     static partial class Program
     {
         /// <summary>
-        /// Part of --logic-selftest: which script tests make up 破坏性验收 1-3 for each core (the built-in
-        /// core's 3 is the script's 13), the numbers shown for them, and the order of a run's results.
+        /// Part of --logic-selftest: which script tests make up 破坏性验收 1-3 (the script's 9, 10 and 13; 11
+        /// only in an old run's log), the numbers shown for them, and the order of a run's results.
         /// </summary>
         static void AcceptanceChecks(Action<bool, string> check)
         {
-            check(RunnerForm.DisruptiveFor(false).SequenceEqual(new[] { 9, 10, 11 }) && RunnerForm.DisruptiveFor(true).SequenceEqual(new[] { 9, 10, 13 }),
-                "disruptive tests: Clash Verge's are 9, 10, 11; the built-in core's 9, 10, 13");
+            check(RunnerForm.DisruptiveTests.SequenceEqual(new[] { 9, 10, 13 }), "disruptive tests: 9, 10, 13");
             check(RunnerForm.TestLabel(9) == 1 && RunnerForm.TestLabel(10) == 2 && RunnerForm.TestLabel(11) == 3 && RunnerForm.TestLabel(13) == 3 &&
                   RunnerForm.TestLabel(12) == 9 && RunnerForm.TestLabel(8) == 8,
                 "disruptive tests: 13 is shown as 3 like 11; test 12 stays 9 of the regular ones");

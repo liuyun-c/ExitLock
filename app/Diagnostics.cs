@@ -37,7 +37,7 @@ namespace ExitLock
                 new KeyValuePair<string, string>("00-summary.txt", Safe(() => Summary(local, exits, verdict))),
                 new KeyValuePair<string, string>("01-firewall.txt", Safe(Firewall)),
                 new KeyValuePair<string, string>("02-network.txt", Safe(Network)),
-                new KeyValuePair<string, string>("03-clash-verge.txt", Safe(Verge)),
+                new KeyValuePair<string, string>("03-core.txt", Safe(Core)),
                 new KeyValuePair<string, string>("04-startup.txt", Safe(Startup)),
             };
             foreach (KeyValuePair<string, string> f in LogFiles())
@@ -160,19 +160,17 @@ namespace ExitLock
                 sb.AppendLine("已部署(off.ps1): " + l.Deployed + "   restore.ps1: " + l.RestoreAvailable + "   off.flag: " + l.OffFlag);
                 sb.AppendLine("断网保护: " + (l.KillSwitchOn ? "开着" : "没开") + "   " + l.KillSwitchDetail);
                 if (l.PauseUntil.HasValue) sb.AppendLine("暂停到: " + l.PauseUntil.Value.ToString("yyyy-MM-dd HH:mm:ss") + (l.Paused ? "" : "（过滤规则已在，等待自愈任务删除暂停记录）"));
-                sb.AppendLine("退出 Clash Verge 后直接联网: " + (l.StrictVerge ? "关（保持断网）" : "开") +
-                              (l.VergeQuitSince.HasValue ? "   Clash Verge 已退出、放行直连，自 " + l.VergeQuitSince.Value.ToString("yyyy-MM-dd HH:mm:ss") + (l.VergeQuit ? "" : "（过滤规则已在）") : ""));
-                sb.AppendLine("Clash Verge 版本: " + (l.VergeVersion.Length > 0 ? l.VergeVersion : "未找到") + "   界面语言: " + (L.English ? "English" : "中文") + "（设置: " + L.Choice + "）");
+                sb.AppendLine("界面语言: " + (L.English ? "English" : "中文") + "（设置: " + L.Choice + "）");
                 CoreHost host = CoreHost.Current;
-                sb.AppendLine("代理内核: " + (host.IsVerge ? "Clash Verge" : host.IsBuiltin ? "内置内核" : host.Name + "（其他客户端）") +
-                              (host.IsVerge ? "" : "   端口 " + host.MixedPort + "   TUN " + host.Tun + "   控制 " + host.Controller + "   服务 " + host.Service + "   任务 " + host.Task +
-                                                   "   界面 " + host.Gui + "   配置 " + host.Config + "   放行 " + string.Join("；", host.Allow)));
-                if (host.IsBuiltin) sb.AppendLine("内置内核程序: " + (CoreHost.InstalledCore() ?? "未安装") + " " + CoreHost.CoreVersion(CoreHost.InstalledCore()) + "   运行: " + host.CoreRunning());
+                sb.AppendLine("内置内核: " + (host.Installed ? "已安装" : l.NeedsBuiltin ? "未安装（旧版本的 " + (LegacyCore.Kind() == "client" ? "其他客户端" : "Clash Verge") + " 内核，待改用）" : "未安装") +
+                              (host.Installed ? "   端口 " + host.MixedPort + "   TUN " + host.Tun + "   控制 " + host.Controller + "   任务 " + host.Task +
+                                                "   配置 " + host.Config + "   放行 " + string.Join("；", host.Allow) : ""));
+                sb.AppendLine("内置内核程序: " + (CoreHost.InstalledCore() ?? "未安装") + " " + CoreHost.CoreVersion(CoreHost.InstalledCore()) + "   运行: " + host.CoreRunning());
                 sb.AppendLine("WFP: " + l.Wfp);
                 sb.AppendLine("防火墙: " + l.FirewallDetail + "   全部阻断: " + l.FirewallBlock + "   旧版防火墙方案: " + l.LegacyFirewall);
                 sb.AppendLine("ExitLock 规则数: " + l.GuardRules + "   其他启用的出站放行规则(持久存储): " + l.OtherOutboundAllow +
                               "   读取来源: " + l.FirewallSource + (l.FirewallError != null ? "   错误: " + l.FirewallError : ""));
-                sb.AppendLine("TUN(" + l.TunName + ") Up: " + l.TunUp + "   服务已装: " + l.ServiceInstalled + "   服务运行: " + l.ServiceRunning + "   客户端运行: " + l.ClientRunning);
+                sb.AppendLine("TUN(" + l.TunName + ") Up: " + l.TunUp + "   内置内核已装: " + l.ServiceInstalled + "   内置内核运行: " + l.ServiceRunning + "   待改用内置内核: " + l.NeedsBuiltin);
                 sb.AppendLine(Safe(StartupLine) + "（详见 04-startup.txt）");
                 sb.AppendLine("系统里的自愈任务脚本: " + (l.HelpersOutdated ? "旧版本（概览里有「更新自愈任务」）" : "与本版本一致"));
                 sb.AppendLine("watchdog 最近: " + (l.WatchdogLast.HasValue ? l.WatchdogLast.Value.ToString("yyyy-MM-dd HH:mm:ss") : "无") + "   " + l.WatchdogLastLine);
@@ -457,38 +455,28 @@ namespace ExitLock
             }
         }
 
-        static readonly Regex VergeKeys = new Regex(@"^(enable_\w+|clash_core|verge_\w*port\w*|tun_\w+|auto_close_connection|proxy_auto_config)\s*:.*$", RegexOptions.Multiline);
-        static readonly Regex ConfigKeys = new Regex(@"^\s*(mode|ipv6|mixed-port|allow-lan|log-level|stack|strict-route|auto-route|auto-detect-interface|enhanced-mode|fake-ip-range|dns-hijack|enable|device)\s*:.*$", RegexOptions.Multiline);
+        static readonly Regex ConfigKeys = new Regex(@"^\s*(mode|ipv6|mixed-port|allow-lan|log-level|stack|strict-route|auto-route|auto-detect-interface|enhanced-mode|fake-ip-range|dns-hijack|enable|device|mtu|tcp-concurrent)\s*:.*$", RegexOptions.Multiline);
 
-        static string Verge()
+        static string Core()
         {
             var sb = new StringBuilder();
-            string exe = Paths.FindClashVergeExe();
-            sb.AppendLine("clash-verge.exe: " + (exe ?? "未找到"));
-            if (exe != null)
-            {
-                FileVersionInfo fv = FileVersionInfo.GetVersionInfo(exe);
-                sb.AppendLine("版本: " + fv.FileMajorPart + "." + fv.FileMinorPart + "." + fv.FileBuildPart);
-            }
+            string exe = CoreHost.InstalledCore();
+            sb.AppendLine("内置内核: " + (exe ?? "未安装") + (exe != null ? "  " + CoreHost.CoreVersion(exe) : ""));
+            sb.AppendLine("附带的内核: " + (CoreHost.BundledCore() ?? "未找到"));
             sb.AppendLine();
-            string dir = Paths.VergeDataDir;
-            sb.AppendLine("== verge.yaml（只取开关项） ==");
-            sb.AppendLine(Pick(Path.Combine(dir, "verge.yaml"), VergeKeys));
-            sb.AppendLine("== config.yaml（只取模式/TUN/DNS 项，不含 secret） ==");
-            sb.AppendLine(Pick(Path.Combine(dir, "config.yaml"), ConfigKeys));
-            sb.AppendLine("== clash-verge.yaml（内核实际运行的配置，只取模式/TUN/DNS 项） ==");
-            sb.AppendLine(Pick(Path.Combine(dir, "clash-verge.yaml"), ConfigKeys));
+            sb.AppendLine("== config.yaml（内核实际运行的配置，只取模式/TUN/DNS 项，不含 secret） ==");
+            sb.AppendLine(Pick(CoreHost.BuiltinConfigPath, ConfigKeys));
             sb.AppendLine("== 当前配置 ==");
             try
             {
                 string perr;
                 string cur = ProfileEditor.CurrentProfilePath(out perr);
-                sb.AppendLine("profiles.yaml: " + (cur != null ? "当前配置 " + Path.GetFileName(cur) : perr));
+                sb.AppendLine("profile.yaml: " + (cur != null ? "存在" : perr));
             }
-            catch (Exception e) { sb.AppendLine("profiles.yaml: 读取失败 " + e.Message); }
-            sb.AppendLine("内核运行的配置含 Overseas 组（Clash Verge 已加载 ExitLock 的配置）: " + (CoreCheck.ProfileLoaded() ? "是" : "否"));
+            catch (Exception e) { sb.AppendLine("profile.yaml: 读取失败 " + e.Message); }
+            sb.AppendLine("内核运行的配置含 Overseas 组（已加载 ExitLock 的配置）: " + (CoreCheck.ProfileLoaded() ? "是" : "否"));
             sb.AppendLine("== 规则集 ==");
-            string rd = Path.Combine(dir, "ruleset");
+            string rd = Path.Combine(CoreHost.BuiltinHome, "ruleset");
             if (!Directory.Exists(rd)) sb.AppendLine("ruleset 目录不存在");
             else
                 foreach (string f in Directory.GetFiles(rd))
@@ -496,17 +484,18 @@ namespace ExitLock
                     var fi = new FileInfo(f);
                     sb.AppendLine(fi.Name + "  " + fi.Length + " B  " + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm"));
                 }
-            List<Verge.RuleProvider> providers = null;
-            try { providers = ExitLock.Verge.RuleProviders(); } catch { }
+            List<CoreApi.RuleProvider> providers = null;
+            try { providers = CoreApi.RuleProviders(); } catch { }
             if (providers == null) sb.AppendLine("内核 API: 连不上");
             else
-                foreach (Verge.RuleProvider r in providers)
+                foreach (CoreApi.RuleProvider r in providers)
                     sb.AppendLine("内核 API: " + r.Name + " " + r.Vehicle + " 规则 " + r.Rules + " 条，更新于 " + r.UpdatedAt);
             sb.AppendLine();
-            sb.AppendLine("== profiles 目录（只列文件名，不含内容） ==");
-            string pd = Path.Combine(dir, "profiles");
-            if (Directory.Exists(pd))
-                foreach (string f in Directory.GetFiles(pd)) sb.AppendLine(Path.GetFileName(f) + "  " + new FileInfo(f).Length + " B");
+            // Clash Verge is not used, but its core fights the built-in one for the TUN when it runs.
+            string verge = Paths.FindClashVergeExe();
+            sb.AppendLine("== Clash Verge（会与内置内核冲突） ==");
+            sb.AppendLine("clash-verge.exe: " + (verge ?? "未找到") + "   运行: " + (CoreCheck.Running("clash-verge") ? "是" : "否") +
+                          "   内核运行: " + (CoreCheck.Running("verge-mihomo") || CoreCheck.Running("verge-mihomo-alpha") ? "是" : "否"));
             return sb.ToString();
         }
 
@@ -708,10 +697,12 @@ namespace ExitLock
         {
             var r = new Redactor();
             var files = new List<string>();
-            string pd = Path.Combine(Paths.VergeDataDir, "profiles");
+            files.Add(CoreHost.BuiltinProfilePath);
+            files.Add(CoreHost.BuiltinConfigPath);
+            // an older version's Clash Verge profiles (an install not moved to the built-in core yet)
+            string pd = Path.Combine(LegacyCore.VergeDataDir, "profiles");
             if (Directory.Exists(pd)) files.AddRange(Directory.GetFiles(pd, "*.yaml"));
             files.Add(Path.Combine(Path.GetTempPath(), "guard.yaml"));
-            files.Add(Path.Combine(Paths.VergeDataDir, "config.yaml"));
             var seen = new HashSet<string>();
             long budget = 8 * 1024 * 1024;
             foreach (string f in files)

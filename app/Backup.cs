@@ -14,7 +14,7 @@ namespace ExitLock
     sealed class BackupContent
     {
         public string App = "", Created = "";
-        public string Profile = "";                              // the Clash Verge profile in use (nodes and residentials)
+        public string Profile = "";                              // the built-in core's profile (nodes and residentials)
         public List<string> DirectApps = new List<string>();      // the direct programs (paths)
         public List<string> ConfirmedIps = new List<string>();    // AI 闸门's confirmed exit IPs
 
@@ -137,7 +137,7 @@ namespace ExitLock
         {
             string err;
             string path = ProfileEditor.CurrentProfilePath(out err);
-            if (path == null || !File.Exists(path)) throw new InvalidOperationException(err ?? L.T("找不到 Clash Verge 当前使用的配置文件", "The profile Clash Verge uses was not found"));
+            if (path == null || !File.Exists(path)) throw new InvalidOperationException(err ?? L.T("找不到内置内核的配置文件", "The built-in core's profile was not found"));
             byte[] bytes = File.ReadAllBytes(path);
             ProfileEditor ed = new ProfileEditor(path, bytes);
             if (ed.Problem != null) throw new InvalidOperationException(L.T("当前配置无法导出：", "The profile in use cannot be exported: ") + ed.Problem);

@@ -36,13 +36,13 @@ function Stop-Watchdog {
     New-Item -ItemType File -Path (Join-Path $guard 'off.flag') -Force | Out-Null
     # Off for good: a pause that was running has nothing left to end.
     Remove-Item -LiteralPath (Join-Path $guard 'pause-until.txt') -Force -ErrorAction SilentlyContinue
-    # ... nor does direct access while Clash Verge is quit (strict-verge.txt, the setting, stays).
+    # ... nor does direct access while Clash Verge is quit (0.15.0 and earlier).
     Remove-Item -LiteralPath (Join-Path $guard 'verge-closed.txt'), (Join-Path $guard 'verge-gone.txt') -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -match 'ExitLock\\watchdog\.ps1' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     # The watchdog's tasks, not ExitLockCore (the built-in core's): with protection off the core
-    # keeps running, as Clash Verge does, and turning protection on finds it still there.
+    # keeps running (the proxy stays), and turning protection on finds it still there.
     Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match '^ExitLock' -and $_.TaskName -ne 'ExitLockCore' } | ForEach-Object {
         Stop-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false -ErrorAction SilentlyContinue

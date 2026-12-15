@@ -6,7 +6,7 @@
 - [ToDesk, Steam or a game does not work](#todesk-steam-or-a-game-does-not-work)
 - [Are domestic sites slower?](#are-domestic-sites-slower)
 - [Do I need a residential IP?](#do-i-need-a-residential-ip)
-- [I use Clash Verge or Mihomo Party. Can I keep it?](#i-use-clash-verge-or-mihomo-party-can-i-keep-it)
+- [Can it still work with Clash Verge or Mihomo Party?](#can-it-still-work-with-clash-verge-or-mihomo-party)
 - [The exit IP changed and Claude stopped working](#the-exit-ip-changed-and-claude-stopped-working)
 - [SmartScreen or my antivirus warns about it](#smartscreen-or-my-antivirus-warns-about-it)
 - [Does ExitLock collect my data?](#does-exitlock-collect-my-data)
@@ -16,10 +16,10 @@
 
 ## I cannot get online with ExitLock on
 
-Usually the proxy itself has a problem: a node is down, the residential plan ran out, or the client is not running. The kill switch is then doing its job: it would rather take you offline than let programs use your real IP. Try these in order:
+Usually the proxy itself has a problem: a node is down, the residential plan ran out, or the core is not running. The kill switch is then doing its job: it would rather take you offline than let programs use your real IP. Try these in order:
 
 1. Read the advice on the main window's Overview. It says which part has the problem (the TUN adapter, a jump, the residential, ...).
-2. With Clash Verge, open Clash Verge and wait about a minute.
+2. Wait about a minute (the watchdog restarts the core), or click Restart the core on the Help page.
 3. Switch Protection off on the main window, or pause it for 5 minutes to 2 hours (it comes back by itself).
 4. If the tray program will not open, double-click "ExitLock 恢复网络" (restore network) on the Desktop and choose Yes when Windows asks.
 5. If none of that works, follow the manual steps in the [emergency guide](emergency.en.md).
@@ -47,15 +47,11 @@ With the built-in core the wizard picks the mode from what you paste: a jump and
 
 Without a residential proxy yet, set up with Jump only. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
 
-## I use Clash Verge or Mihomo Party. Can I keep it?
+## Can it still work with Clash Verge or Mihomo Party?
 
-Yes. The setup wizard's first step chooses the proxy core:
+Not from 0.16.0 on: ExitLock uses only its own built-in core (Mihomo) and needs no other proxy software. Two proxy programs with their virtual adapters on fight over the traffic, so quit v2rayN, Mihomo Party and other proxy software before setting up. Clash Verge may stay installed: installing the built-in core quits it and turns off its start at login; if you open it again later, the watchdog stops its core and the overview tells you.
 
-- **Built-in core**: no other proxy software is needed.
-- **Clash Verge Rev**: ExitLock writes the routing profile into Clash Verge, which runs the core.
-- **Another client** (Mihomo Party, FlClash, Clash Nyanpasu, ...): nodes and rules stay in that client, and ExitLock only does the kill switch and the exit checks.
-
-Quit proxy software you do not use, such as v2rayN, before setting up. Two TUN adapters get in each other's way.
+On a PC set up with Clash Verge or another client by 0.15.0 or earlier, the overview says "Move to the built-in core" after the update: click Move to the built-in core. With Clash Verge its nodes carry over and it takes one administrator prompt; with another client the setup wizard opens, where you paste the node links or the subscription address again. Until then the kill switch keeps working and the IP does not leak. See [Upgrading from 0.15 or earlier](../README.en.md#upgrading-from-015-or-earlier) in the README.
 
 ## The exit IP changed and Claude stopped working
 
@@ -77,7 +73,7 @@ No. ExitLock has no analytics or telemetry, and no server of its own. To check t
 
 ## How do I uninstall it?
 
-1. On the main window, choose Settings → Restore the pre-install state. This removes the kill switch's filters and scheduled tasks, stops and removes the built-in core, and puts back the settings that setup changed. If you used v2rayN before, it switches back to v2rayN.
+1. On the main window, choose Settings → Restore the pre-install state. This removes the kill switch's filters and scheduled tasks, stops and removes the built-in core, and puts back the settings that setup changed (with Clash Verge installed, its start at login and its service too).
 2. Once the restore passes, ExitLock turns off its own start at login, deletes the "ExitLock 恢复网络" desktop shortcut and asks whether to uninstall. Choose Uninstall and quit and Yes when Windows asks for approval (UAC): after ExitLock quits, it deletes `C:\ProgramData\ExitLock` (the built-in core's node profile with its credentials), `C:\Program Files\ExitLock` (the remaining logs), `%APPDATA%\ExitLock` (logs and records), and the program folder when its name starts with ExitLock and it holds only the program's files. The backup from before the install, `%USERPROFILE%\exitlock-backup`, stays. If you choose Keep, or the program folder holds other files, quit ExitLock and delete those folders by hand.
 
 If the tray program will not open, run this in an administrator PowerShell:

@@ -4,8 +4,8 @@
   ExitLock one-shot deploy: preflight -> backup -> kill switch -> acceptance.
 
 .DESCRIPTION
-  Requires Clash Verge Rev already installed, service mode installed, TUN on,
-  and a local profile with your nodes/residential filled in.
+  Requires the built-in core installed and running with its TUN (core_install.ps1, which the
+  setup wizard runs through setup_builtin.ps1).
 
   Run from the repo root (-Mode chain|direct|jump is the connection mode the user chose):
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Mode chain
@@ -15,12 +15,9 @@ param(
     # (residential only) or jump (jump only, no residential yet). Passed to
     # acceptance test 2; auto accepts any.
     [ValidateSet('auto', 'chain', 'direct', 'jump')][string]$Mode = 'auto',
-    # The core to guard: keep (the one core-host.txt names, Clash Verge when none), verge
-    # (Clash Verge again), builtin (ExitLock's own, installed by core_install.ps1) or client
-    # (another client's core, found as it runs now).
-    [ValidateSet('keep', 'verge', 'builtin', 'client')][string]$Core = 'keep',
-    [string]$V2rayNDir = 'C:\Program Files\v2rayN',
-    [string]$ClashVergeDir = 'C:\Program Files\Clash Verge',
+    # The core to guard: the built-in one (core_install.ps1 installs it and records it in
+    # core-host.txt). keep and builtin are the same since 0.16.0 (keep: what the tray passes).
+    [ValidateSet('keep', 'builtin')][string]$Core = 'keep',
     # The signed-in user's AppData\Roaming (the tray passes it: an elevated run may see an
     # administrator's): Firefox profiles are found there.
     [string]$UserAppData = $env:APPDATA,
@@ -38,35 +35,11 @@ $root = $PSScriptRoot
 $log = Join-Path $BackupDir 'deploy.log'
 New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
 
-# Clash Verge's TUN adapter is named Meta unless renamed in its settings (tun.device in its
-# config); its wintun description says Meta or Mihomo either way. Read-TunDevice gives the
-# configured name ('' when none); Get-TunName the adapter, one that is up first ('Meta' when
-# there is none, so checks and messages read as before).
-function Read-TunDevice([string]$Config) {
-    # ExitLock's own core or another client's (corehost.ps1): the adapter it uses.
+# The built-in core's TUN adapter (core-host.txt, read by corehost.ps1): ExitLock unless it names another.
+function Get-TunName {
     if ($script:coreHost -and $script:coreHost.tun) { return [string]$script:coreHost.tun }
-    if (-not $Config -or -not (Test-Path -LiteralPath $Config)) { return '' }
-    try {
-        $t = [IO.File]::ReadAllText($Config)
-        $m = [regex]::Match($t, '(?m)^tun:[ \t]*\r?\n(?:[ \t]+.*\r?\n|[ \t]*\r?\n)*?[ \t]+device:[ \t]*["'']?([^"''\r\n#]*?)["'']?[ \t]*(?:#.*)?\r?$')
-        if ($m.Success) { return $m.Groups[1].Value.Trim() }
-    } catch { }
-    return ''
+    return 'ExitLock'
 }
-function Get-TunName([string]$Config) {
-    $want = Read-TunDevice $Config
-    $seen = ''
-    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        $d = [string]$n.Description
-        if (-not (($want -and $n.Name -eq $want) -or $n.Name -eq 'Meta' -or $d -like 'Meta Tunnel*' -or $d -like 'Mihomo*')) { continue }
-        if ([string]$n.OperationalStatus -eq 'Up') { return $n.Name }
-        if (-not $seen) { $seen = $n.Name }
-    }
-    if ($seen) { return $seen }
-    if ($want) { return $want }
-    return 'Meta'
-}
-$tunCfg = Join-Path $UserAppData 'io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml'
 function Log($m) {
     $line = '[' + (Get-Date -Format 'HH:mm:ss') + '] ' + $m
     $line | Out-File $log -Append -Encoding utf8
@@ -75,13 +48,6 @@ function Log($m) {
 function Fail($m) {
     Log ('FAIL: ' + $m)
     exit 1
-}
-function Find-ExeDir([string]$exe, [string[]]$candidates) {
-    $n = [IO.Path]::GetFileNameWithoutExtension($exe)
-    $p = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
-    if ($p) { return (Split-Path -Parent $p.Path) }
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath (Join-Path $c $exe)) { return $c } }
-    return ''
 }
 # A network adapter's status by its name ('' when there is none, or it is disabled). .NET
 # answers in a few ms; the first Get-NetAdapter in a process takes most of a second.
@@ -119,8 +85,7 @@ function Wait-Curl($P) {
     $P.WaitForExit()
     return $out.Trim()
 }
-# Each turn-on makes a deploy-<time> backup, with the node passwords of Clash Verge's profiles in
-# it. Of the folder names in $Names, the deploy backups to delete, oldest first: all but the
+# Each turn-on makes a deploy-<time> backup. Of the folder names in $Names, the deploy backups to delete, oldest first: all but the
 # newest $Newest and those in $Keep (the first backup, the state before ExitLock, which
 # backup-path.txt names for restore.ps1; and this run's). Other folders are never touched.
 function Select-PrunedBackups([string[]]$Names, [string[]]$Keep, [int]$Newest = 3) {
@@ -131,33 +96,9 @@ function Select-PrunedBackups([string[]]$Names, [string[]]$Keep, [int]$Newest = 
     }
     return $drop
 }
-if (-not (Test-Path -LiteralPath (Join-Path $V2rayNDir 'v2rayN.exe'))) {
-    $d = Find-ExeDir 'v2rayN.exe' @(
-        (Join-Path $env:ProgramFiles 'v2rayN'),
-        (Join-Path $env:ProgramFiles 'v2rayN\v2rayN-windows-64'),
-        (Join-Path $env:LOCALAPPDATA 'v2rayN'),
-        'D:\Software\v2rayN',
-        'D:\Software\v2rayN\v2rayN-windows-64'
-    )
-    if ($d) { $V2rayNDir = $d }
-}
-if (-not (Test-Path -LiteralPath (Join-Path $ClashVergeDir 'clash-verge.exe'))) {
-    $dirs = @((Join-Path $env:ProgramFiles 'Clash Verge'), (Join-Path $env:LOCALAPPDATA 'Programs\Clash Verge'), 'D:\Clash Verge')
-    # The folder Clash Verge's installer recorded comes first: it can be any folder.
-    foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Clash Verge', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Clash Verge') {
-        try {
-            $i = ([string](Get-ItemProperty -LiteralPath $k -ErrorAction Stop).InstallLocation).Trim().Trim('"')
-            if ($i) { $dirs = @($i) + $dirs }
-        } catch { }
-    }
-    $d = Find-ExeDir 'clash-verge.exe' $dirs
-    if ($d) { $ClashVergeDir = $d }
-}
-
 Log 'ExitLock deploy start'
 Log ('repo=' + $root)
 Log ('backup=' + $BackupDir)
-Log ('v2rayN=' + $V2rayNDir + ' clashVerge=' + $ClashVergeDir)
 
 # 0. An install from when this program was called ClashGuard: taken over first (its tasks, folders
 #    and core under the new names; the filters stay in place). Nothing to do returns at once.
@@ -168,37 +109,17 @@ if (Test-Path -LiteralPath $migrate) {
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail 'taking over the ClashGuard install failed (see the lines above); run this again' }
 }
 
-# 0a. Which core: Clash Verge (no core-host.txt), ExitLock's own (core_install.ps1 wrote
-#     core-host.txt) or another client's, found as it runs now (corehost.ps1).
+# 0a. The built-in core, as core_install.ps1 recorded it in core-host.txt. An install of 0.15.0 or
+#     earlier that guarded Clash Verge's core or another client's has none: ExitLock moves it to
+#     the built-in core first (Move to the built-in core: setup_builtin.ps1 -Move).
 . (Join-Path $root 'corehost.ps1')
-$coreHost = $null
-if ($Core -eq 'client') {
-    $found = Find-ClientCore
-    if ($found -is [string]) { Fail $found }
-    Write-CoreHost $found
-    $coreHost = $found
-    Log ('core: ' + $found.name + ' port=' + $found.port + ' tun=' + $found.tun + ' controller=' + $found.controller + ' config=' + $found.config + ' service=' + $found.service)
-    foreach ($p in $found.allow) { Log ('  core program ' + $p) }
-} elseif ($Core -eq 'builtin') {
-    $coreHost = Read-CoreHost
-    if (-not $coreHost -or $coreHost.kind -ne 'builtin') { Fail 'the ExitLock core is not installed (core_install.ps1)' }
-    Log ('core: ExitLock built-in, port ' + $coreHost.port)
-} elseif ($Core -eq 'keep') {
-    $coreHost = Read-CoreHost
-    if ($coreHost) { Log ('core: ' + $coreHost.name + ' (' + $coreHost.kind + '), port ' + $coreHost.port) }
-} else {
-    $old = Read-CoreHost
-    if ($old) {
-        # The signed-in user's: Clash Verge's start at login goes back to their Run key.
-        if ($old.kind -eq 'builtin') { & (Join-Path $root 'core_install.ps1') -Remove -UserSid $UserSid -UserAppData $UserAppData | ForEach-Object { Log $_ } }
-        Remove-Item -LiteralPath $CoreHostFile -Force -ErrorAction SilentlyContinue
-        Log ('core: Clash Verge again (was ' + $old.name + ')')
-    }
-}
+$coreHost = Read-CoreHost
+if (-not $coreHost -or $coreHost.kind -ne 'builtin') { Fail 'the built-in core is not installed (core_install.ps1): open ExitLock and move to the built-in core, or run the setup wizard' }
+Log ('core: ExitLock built-in, port ' + $coreHost.port)
 
 # ExitLock's own core stopped (Turn off and stop the built-in core): started again with protection.
-if ($coreHost -and $coreHost.task -and -not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) {
-    if ($coreHost.kind -eq 'builtin' -and -not (Get-ScheduledTask -TaskName $coreHost.task -ErrorAction SilentlyContinue)) {
+if ($coreHost.task -and -not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) {
+    if (-not (Get-ScheduledTask -TaskName $coreHost.task -ErrorAction SilentlyContinue)) {
         # 0.12.0's off.ps1 removed the core's task with the watchdog's: core_install.ps1 -Restart
         # registers it again and starts the core.
         Log ('the core task ' + $coreHost.task + ' is missing; registering it again')
@@ -207,7 +128,7 @@ if ($coreHost -and $coreHost.task -and -not (Get-Process -Name $coreHost.corepro
     } else {
         Log ('starting the core (task ' + $coreHost.task + ')')
         Start-ScheduledTask -TaskName $coreHost.task
-        for ($i = 0; $i -lt 60 -and (Get-NicStatus (Get-TunName $tunCfg)) -ne 'Up'; $i++) { Start-Sleep -Milliseconds 500 }
+        for ($i = 0; $i -lt 60 -and (Get-NicStatus (Get-TunName)) -ne 'Up'; $i++) { Start-Sleep -Milliseconds 500 }
     }
 }
 
@@ -216,7 +137,7 @@ if ($coreHost -and $coreHost.task -and -not (Get-Process -Name $coreHost.corepro
 # traffic and the checks below and after this (the acceptance) may go through it. Stopped now, as
 # the watchdog would within a minute, and ExitLock's core started again, as it does not take the
 # address or the port once they are free. The watchdog's mutex keeps the two from doing it at once.
-if ($coreHost -and $coreHost.kind -eq 'builtin' -and $coreHost.task -and (Get-Command Test-VergeCore -ErrorAction SilentlyContinue) -and (Test-VergeCore)) {
+if ($coreHost.task -and (Get-Command Test-VergeCore -ErrorAction SilentlyContinue) -and (Test-VergeCore)) {
     $mutex = $null
     $owned = $false
     try {
@@ -245,47 +166,9 @@ if ($coreHost -and $coreHost.kind -eq 'builtin' -and $coreHost.task -and (Get-Co
     }
 }
 
-# 0. cutover: make Clash Verge the only active client. If TUN is down or the
-#    restored config.yaml would override the profile (IPv6/mips/no strict-route),
-#    run the full cutover so Clash Verge is restarted with hardened settings.
-#    (Not for another core: its client keeps its own settings.)
-$cutover = Join-Path $root 'cutover.ps1'
-$cfgPath = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\config.yaml'
-$cfgBad = $true
-if (Test-Path -LiteralPath $cfgPath) {
-    $ct = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8
-    $cfgBad = ($ct -match '(?m)^ipv6:\s*true') -or ($ct -match '(?m)^\s*stack:\s*mips') -or ($ct -match '(?m)^\s*strict-route:\s*false')
-}
-$vyPath = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\verge.yaml'
-if (Test-Path -LiteralPath $vyPath) {
-    $vy = Get-Content -LiteralPath $vyPath -Raw -Encoding UTF8
-    if ($vy -match 'enable_auto_launch:\s*false' -or $vy -match 'enable_dns_settings:\s*true' -or $vy -notmatch 'enable_tun_mode:\s*true') { $cfgBad = $true }
-}
-$needCutover = (((Get-NicStatus (Get-TunName $tunCfg)) -ne 'Up') -or $cfgBad) -and (-not (Test-GuardTask))
-$fullCutover = $needCutover -and (Test-Path -LiteralPath $cutover)
-$egress = $null
-if ($coreHost) {
-    $fullCutover = $false
-    $egress = Start-Curl '--noproxy "*"' 20
-} elseif (-not $fullCutover) {
-    Log 'cutover: stop v2rayN/sing-box, clear system proxy, disable singbox_tun'
-    $others = @(Get-Process v2rayN, sing-box -ErrorAction SilentlyContinue)
-    $others | Stop-Process -Force -ErrorAction SilentlyContinue
-    $is = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-    Set-ItemProperty $is -Name ProxyEnable -Value 0
-    Set-ItemProperty $is -Name ProxyServer -Value ''
-    Set-ItemProperty $is -Name AutoConfigURL -Value ''
-    netsh winhttp reset proxy | Out-Null
-    $sbTun = Get-NicStatus 'singbox_tun'
-    if ($sbTun) { Disable-NetAdapter -Name 'singbox_tun' -Confirm:$false -ErrorAction SilentlyContinue }
-    # Let the routes settle, only when something was stopped.
-    if ($others.Count -gt 0 -or $sbTun) { Start-Sleep -Seconds 2 }
-    Log 'cutover done'
-    # 1a. The preflight's 204 through the TUN runs in the background during the folder check,
-    #     the preflight and the backup; its result is needed only after them (1b). A full
-    #     cutover ends with this same check.
-    $egress = Start-Curl '--noproxy "*"' 20
-}
+# 1a. The preflight's 204 through the TUN runs in the background during the folder check, the
+#     preflight and the backup; its result is needed only after them (1b).
+$egress = Start-Curl '--noproxy "*"' 20
 
 # 0a. The program folder: this script and the kill switch's scripts (copied from here to run as
 #     SYSTEM) come from it, so only administrators, SYSTEM and the user may change it. Leaves
@@ -303,53 +186,11 @@ if (Test-Path -LiteralPath $harden) {
 # before each script checked below, or this 2 (folder left as it is) reads as their failure.
 $global:LASTEXITCODE = 0
 
-if ($fullCutover) {
-    Log 'cutover: start Clash Verge with hardened config'
-    $global:LASTEXITCODE = 0
-    & $cutover -V2rayNDir $V2rayNDir -ClashVergeDir $ClashVergeDir
-    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail 'cutover failed; see C:\Program Files\ExitLock\cutover.log' }
-    Log 'cutover done'
-}
-
 # 1. preflight
-if ($coreHost) {
-    if ((Get-NicStatus (Get-TunName $tunCfg)) -ne 'Up') { Fail ((Get-TunName $tunCfg) + ' TUN not Up. Turn TUN on in ' + $coreHost.name + ', then rerun.') }
-    if ($coreHost.service) {
-        $svc = Get-Service $coreHost.service -ErrorAction SilentlyContinue
-        if (-not $svc -or $svc.Status -ne 'Running') { Fail ($coreHost.service + ' not Running.') }
-    }
-    if (-not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) { Fail ($coreHost.name + ' core not running.') }
-} else {
-    # Clash Verge just opened (the tray opens it when it was quit): its service and TUN take a
-    # few seconds. A service left stopped (it can stop when Clash Verge quits) is started here.
-    $svc = Get-Service clash_verge_service -ErrorAction SilentlyContinue
-    if ($svc -and [string]$svc.Status -eq 'Stopped' -and [string]$svc.StartType -ne 'Disabled') {
-        try { Start-Service clash_verge_service -ErrorAction Stop; Log 'clash_verge_service was stopped: started' }
-        catch { Log ('WARN: clash_verge_service did not start: ' + $_.Exception.Message) }
-    }
-    for ($i = 0; $i -lt 45; $i++) {
-        $svc = Get-Service clash_verge_service -ErrorAction SilentlyContinue
-        if ((Get-NicStatus (Get-TunName $tunCfg)) -eq 'Up' -and $svc -and [string]$svc.Status -eq 'Running') { break }
-        if ($i -eq 0) { Log 'waiting for Clash Verge (service and TUN), up to 45 s' }
-        Start-Sleep -Seconds 1
-    }
-    if ((Get-NicStatus (Get-TunName $tunCfg)) -ne 'Up') { Fail 'Meta TUN not Up. Open Clash Verge, enable TUN, then rerun.' }
-    $svc = Get-Service clash_verge_service -ErrorAction SilentlyContinue
-    if (-not $svc -or $svc.Status -ne 'Running') { Fail 'clash_verge_service not Running. Install service mode first.' }
-}
-# Clash Verge's proxy port: 7897 unless it was changed in Clash Verge's settings (as the tray reads it).
-function Read-Port([string]$File, [string]$Key) {
-    try {
-        $m = [regex]::Match([IO.File]::ReadAllText($File), '(?m)^' + $Key + ':\s*(\d+)\s*$')
-        if ($m.Success) { $p = [int]$m.Groups[1].Value; if ($p -gt 0 -and $p -lt 65536) { return $p } }
-    } catch { }
-    return 0
-}
-$vergeData = Join-Path $UserAppData 'io.github.clash-verge-rev.clash-verge-rev'
-$mixedPort = Read-Port (Join-Path $vergeData 'clash-verge.yaml') 'mixed-port'
-if (-not $mixedPort) { $mixedPort = Read-Port (Join-Path $vergeData 'verge.yaml') 'verge_mixed_port' }
-if (-not $mixedPort) { $mixedPort = 7897 }
-if ($coreHost -and $coreHost.port) { $mixedPort = $coreHost.port }
+if ((Get-NicStatus (Get-TunName)) -ne 'Up') { Fail ((Get-TunName) + ' TUN not Up: the built-in core has no virtual adapter. Restart the core in ExitLock, then rerun.') }
+if (-not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) { Fail 'the built-in core is not running.' }
+$mixedPort = 7897
+if ($coreHost.port) { $mixedPort = $coreHost.port }
 $listen = Get-NetTCPConnection -LocalPort $mixedPort -State Listen -ErrorAction SilentlyContinue
 if (-not $listen) { Fail ('proxy port ' + $mixedPort + ' not listening.') }
 Log 'preflight OK'
@@ -359,7 +200,7 @@ $backup = Join-Path $root 'create_exitlock_backup.ps1'
 if (Test-Path -LiteralPath $backup) {
     Log 'running backup'
     $global:LASTEXITCODE = 0
-    & $backup -V2rayNDir $V2rayNDir -ClashVergeDir $ClashVergeDir -BackupRoot $BackupDir
+    & $backup -BackupRoot $BackupDir
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { Fail 'backup failed' }
     Log 'backup done'
     # Remember the FIRST backup (the real pre-change state) for restore.ps1.
@@ -389,8 +230,7 @@ if (Test-Path -LiteralPath $backup) {
     Log 'WARN: create_exitlock_backup.ps1 missing; skipping backup'
 }
 
-# 1b. The 204 through the TUN started at the cutover: it must pass before the steps below
-#     change anything.
+# 1b. The 204 through the TUN started above: it must pass before the steps below change anything.
 if ($egress) {
     $code = Wait-Curl $egress
     # A core that has just started (switched to, or restarted) can fail its first request: up to
@@ -419,9 +259,9 @@ if (Test-Path -LiteralPath $browsers) {
 $install = Join-Path $root 'killswitch_install.ps1'
 if (-not (Test-Path -LiteralPath $install)) { Fail 'killswitch_install.ps1 missing' }
 Log 'running kill switch install'
-# The 204 through the TUN is done (above, or at the end of the cutover): not again there.
+# The 204 through the TUN is done (above): not again there.
 $global:LASTEXITCODE = 0
-& $install -ClashVergeDir $ClashVergeDir -EgressChecked -MixedPort $mixedPort
+& $install -EgressChecked -MixedPort $mixedPort
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     Fail 'kill switch install failed; see C:\Program Files\ExitLock\killswitch-install.log'
 }
@@ -462,9 +302,9 @@ if ($SkipAcceptance) {
 } elseif (Test-Path -LiteralPath $acceptance) {
     Log 'running acceptance 1-8, 12'
     $global:LASTEXITCODE = 0
-    & $acceptance -Mode $Mode -ClashVergeDir $ClashVergeDir
+    & $acceptance -Mode $Mode
     $acc = $LASTEXITCODE
-    Log ('acceptance exit=' + $acc + ' (0=all pass; 1=some fail; skipped 9-11 are not failures; see acceptance.log)')
+    Log ('acceptance exit=' + $acc + ' (0=all pass; 1=some fail; skipped 9, 10 and 13 are not failures; see acceptance.log)')
 } else {
     Log 'WARN: acceptance.ps1 missing'
 }

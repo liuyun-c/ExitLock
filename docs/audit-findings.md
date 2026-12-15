@@ -1,6 +1,6 @@
 ﻿# Critical audit findings (from 9 completed audits; historical record)
 
-> **Status: historical.** These findings come from auditing the original machine (2026-11-29) and are kept for traceability. The repo scripts have since been changed: privileged scripts live in `C:\Program Files\ExitLock` with an explicit ACL, `harden_paths.ps1` verifies the backup `restore.ps1` SHA256 before copying, restores set firewall profiles before removing guard rules, `NotConfigured` values are written back as their effective local value (on / inbound Block / outbound Allow), and the generated backup restore stands down both watchdog tasks. Read the Issue/Evidence text as the original state, not as the current code.
+> **Status: historical.** These findings come from auditing the original machine (2026-11-29) and are kept for traceability. The repo scripts have since been changed: privileged scripts live in `C:\Program Files\ExitLock` with an explicit ACL, `harden_paths.ps1` verifies the backup `restore.ps1` SHA256 before copying, restores set firewall profiles before removing guard rules, `NotConfigured` values are written back as their effective local value (on / inbound Block / outbound Allow), and the generated backup restore stands down both watchdog tasks. Read the Issue/Evidence text as the original state, not as the current code. Since 0.16.0 ExitLock no longer works with Clash Verge at all (only its built-in core), and `harden_paths.ps1` is gone.
 
 ## 1. service/install directory ACL (local privilege escalation)
 

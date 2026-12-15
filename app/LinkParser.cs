@@ -134,7 +134,7 @@ namespace ExitLock
                 case "tuic": return Tuic(link.Substring(sep + 3));
                 case "anytls": return AnyTls(link.Substring(sep + 3));
                 default:
-                    throw new FormatException(L.T("暂不支持 ", "not supported yet: ") + scheme + L.T("://（支持 hysteria2、vless、trojan、ss、vmess、tuic、anytls）。其他协议的节点请在 Clash Verge 中自行添加", ":// (supported: hysteria2, vless, trojan, ss, vmess, tuic, anytls). Add nodes of other protocols in Clash Verge yourself"));
+                    throw new FormatException(L.T("暂不支持 ", "not supported yet: ") + scheme + L.T("://（支持 hysteria2、vless、trojan、ss、vmess、tuic、anytls）", ":// (supported: hysteria2, vless, trojan, ss, vmess, tuic, anytls)"));
             }
         }
 

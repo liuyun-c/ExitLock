@@ -42,7 +42,7 @@ namespace ExitLock
         Label _brand, _ver, _sitesLabel, _proxyLabel;
         NavItem _navUpdate;
         Release _previewUpdate; // preview only: as if a check had found one
-        NavItem _navHome, _navAccept, _navRecords, _navTask, _navWizard, _navNodes, _navConns, _navDirect, _navVerge, _navHelp, _navSettings;
+        NavItem _navHome, _navAccept, _navRecords, _navTask, _navWizard, _navNodes, _navConns, _navDirect, _navHelp, _navSettings;
         ConnectionsView _connsView;
         readonly List<NavItem> _navSites = new List<NavItem>();
         readonly Dictionary<NavItem, string> _navTips = new Dictionary<NavItem, string>();
@@ -78,7 +78,7 @@ namespace ExitLock
         PictureBox _icon;
         Label _headline, _advice, _checked;
         FlatButton _refresh, _hide;
-        FlatButton _heroVerge, _heroOff, _heroHelpers, _heroGate; // under the advice: Clash Verge not running / old helper scripts / Claude waits
+        FlatButton _heroMove, _heroHelpers, _heroGate; // under the advice: 改用内置内核 / old helper scripts / Claude waits
         readonly List<FlatButton> _heroShown = new List<FlatButton>(); // which of them (Visible reads false until the window is shown)
         StatTile _kSuper, _kPure, _kTrust;
         SourceRow _rOverseas, _rType, _rDomestic;
@@ -122,7 +122,7 @@ namespace ExitLock
 
         bool _hideIps;
 
-        static string[] StateRows { get { return new[] { L.T("虚拟网卡（TUN）", "Virtual adapter (TUN)"), CoreHost.Current.ServiceLabel, L.T("自愈任务", "Watchdog") }; } }
+        static string[] StateRows { get { return new[] { L.T("虚拟网卡（TUN）", "Virtual adapter (TUN)"), L.T("内置内核", "Built-in core"), L.T("自愈任务", "Watchdog") }; } }
 
         // ------------------------------------------------------------ the sites
 
@@ -244,7 +244,6 @@ namespace ExitLock
             _navNodes = Nav(Theme.GlyphSwitch, L.T("管理节点", "Nodes"), L.T("更换住宅、添加跳板、切换连接方式、测速", "Change the residential, add jumps, switch the connection mode, test speed"), OpenNodes);
             _navConns = Nav(Theme.GlyphConnections, L.T("连接", "Connections"), L.T("每个程序当前的连接走哪条规则、经过哪个节点，以及查询某个网址的走向", "Which rule and node each program's connections use now, and where an address goes"), OpenConnections);
             _navDirect = Nav(Theme.GlyphApps, L.T("直连程序", "Direct programs"), L.T("允许指定程序绕过代理、使用真实 IP 联网，以及最近被断网保护拦截的程序", "Let chosen programs go around the proxy with the real IP, and the programs protection stopped lately"), OpenDirectPage);
-            _navVerge = Nav(Theme.GlyphOpen, "Clash Verge", L.T("打开 Clash Verge 的窗口：节点延迟、连接和日志", "Opens the Clash Verge window: node latency, connections and logs"), () => { if (_app != null) _app.OpenClashVerge(); });
 
             _navHelp = Nav(Theme.GlyphHelp, L.T("遇到问题", "Help"), L.T("无法上网时的处理步骤，以及导出诊断包", "What to do when you cannot get online, and exporting diagnostics"), OpenHelp);
             _navHelp.Tint = Theme.Warn;
@@ -347,15 +346,6 @@ namespace ExitLock
             Place(_navNodes, x, ref y, w);
             Place(_navConns, x, ref y, w);
             Place(_navDirect, x, ref y, w);
-            // the client's window (the built-in core has none)
-            CoreHost host = CoreHost.Current;
-            _navVerge.Visible = !host.IsBuiltin;
-            if (!host.IsBuiltin)
-            {
-                _navVerge.Text = host.Name;
-                _navTips[_navVerge] = L.T("打开 ", "Opens the ") + host.Name + L.T(" 的窗口：节点延迟、连接和日志", " window: node latency, connections and logs");
-                Place(_navVerge, x, ref y, w);
-            }
             // 遇到问题 and 设置 sit at the bottom (below the rest when the window is short)
             Release update = _app != null ? _app.UpdateAvailable : _previewUpdate;
             _navUpdate.Visible = update != null;
@@ -521,14 +511,13 @@ namespace ExitLock
             RefitNodes();
             if (_nodesHost != null && !_nodesHost.IsDisposed) { Show(_nodesHost); return; }
             string err = L.T("预览模式下没有配置文件。", "Preview mode has no profile.");
-            CoreHost host = CoreHost.Current;
             string path = null;
-            // Another client's nodes and subscriptions are its own: ExitLock does not write them.
-            if (host.IsClient) err = L.T("当前使用 ", "ExitLock guards ") + host.Name + L.T(" 的内核，节点和订阅请在 ", "'s core: manage the nodes and subscriptions in ") + host.Name + L.T(" 中管理。ExitLock 负责断网保护和出口检查。", " itself. ExitLock looks after protection and the exit checks.");
+            // An older version's core (Clash Verge's, another client's): its nodes go over with 改用内置内核.
+            if (_l != null && _l.NeedsBuiltin) err = L.T("从本版本起，ExitLock 只使用内置内核。请先在概览中点击「改用内置内核」，之后即可在此管理节点。", "From this version on, ExitLock uses only the built-in core. Click Move to the built-in core on the overview first; the nodes are managed here after that.");
             else if (_app != null) path = ProfileEditor.CurrentProfilePath(out err);
             if (path == null)
             {
-                // the reason, in place of the page (Clash Verge missing, no profile yet...)
+                // the reason, in place of the page (no profile yet, an older version's core...)
                 if (_nodesError != null) { _pages.Controls.Remove(_nodesError); _nodesError.Dispose(); }
                 string reason = err;
                 _nodesError = new CardPage(L.T("管理节点", "Nodes"), null)
@@ -541,10 +530,7 @@ namespace ExitLock
                         var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = Padding.Empty };
                         var retry = new FlatButton(L.T("重试", "Retry"), ButtonKind.Primary, Theme.GlyphRefresh);
                         retry.Click += (s, e) => OpenNodes();
-                        var verge = new FlatButton(L.T("打开 ", "Open ") + host.Name, host.IsClient ? ButtonKind.Primary : ButtonKind.Secondary, Theme.GlyphOpen);
-                        verge.Click += (s, e) => { if (_app != null) _app.OpenClashVerge(); };
-                        if (!host.IsClient) row.Controls.Add(retry);
-                        if (!host.IsBuiltin) row.Controls.Add(verge);
+                        row.Controls.Add(retry);
                         col.Controls.Add(row);
                     },
                 };

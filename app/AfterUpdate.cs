@@ -93,13 +93,13 @@ namespace ExitLock
 
         /// <summary>
         /// What 一键补齐 would do now, or null: nothing to do, or not now. Only while protection is on with
-        /// the filters in place (set up by the wizard, not off, not paused, not direct because Clash Verge
-        /// is quit); the scripts' steps only with the release's scripts at hand; the profile only for a
-        /// core whose profile ExitLock writes (Clash Verge, the built-in core) and while it runs with its TUN.
+        /// the filters in place (set up by the wizard, not off, not paused) and the built-in core installed
+        /// (改用内置内核 brings an older version's install up to date itself); the scripts' steps only with
+        /// the release's scripts at hand; the profile only while the core runs with its TUN.
         /// </summary>
         public static AfterUpdateNeeds Decide(LocalState l, bool scripts, bool canEditProfile, bool builtin)
         {
-            if (l == null || !l.Deployed || l.OffFlag || l.Paused || l.VergeQuit || !l.KillSwitchOn) return null;
+            if (l == null || !l.Deployed || l.OffFlag || l.Paused || l.NeedsBuiltin || !l.KillSwitchOn) return null;
             var n = new AfterUpdateNeeds
             {
                 Helpers = scripts && l.HelpersOutdated,
@@ -234,19 +234,19 @@ namespace ExitLock
         {
             mtu = false;
             CoreHost h = CoreHost.Current;
-            if (!h.CanEditProfile) return new List<string>();
+            if (!h.Installed) return new List<string>();
             string err;
             string path = ProfileEditor.CurrentProfilePath(out err);
             if (path == null) return new List<string>();
-            string key = h.Kind + "|" + path + "|" + Stamp(path) + "|" + Stamp(SubscriptionSync.FilePath) + "|" +
-                         (h.IsBuiltin ? Stamp(CoreHost.BuiltinConfigPath) : "") + "|" + AiGate.Enabled;
+            string key = path + "|" + Stamp(path) + "|" + Stamp(SubscriptionSync.FilePath) + "|" +
+                         Stamp(CoreHost.BuiltinConfigPath) + "|" + AiGate.Enabled;
             lock (Gate)
             {
                 if (key != _key)
                 {
                     ProfileEditor ed = WithPending(path);
                     _changes = ed != null ? new List<string>(ed.Changes) : new List<string>();
-                    _mtu = h.IsBuiltin && BuiltinMtuMissing();
+                    _mtu = BuiltinMtuMissing();
                     _key = key;
                     if (_changes.Count > 0 || _mtu)
                         App.Log("after update: " + _changes.Count + " pending profile change(s)" + (_mtu ? ", the built-in core's config has no TUN mtu" : ""));
@@ -259,9 +259,9 @@ namespace ExitLock
         /// <summary>
         /// 一键补齐's profile step: what 管理节点 → 保存并生效 does with the changes the page would make on its
         /// own, without the page. The new profile is checked by the core first (nothing is written if that
-        /// fails), the old one backed up next to it, the new one written and loaded: Clash Verge restarts,
-        /// the built-in core has its config composed again (with the TUN mtu) and reloads it, which makes
-        /// its TUN anew. The network drops for a few seconds either way. Then up to 90 s for the core to run
+        /// fails), the old one backed up next to it, the new one written and loaded: the built-in core has
+        /// its config composed again (with the TUN mtu) and reloads it, which makes its TUN anew. The
+        /// network drops for a few seconds. Then up to 90 s for the core to run
         /// it with overseas access; if it does not, what was there before goes back (the recommended answer
         /// in 管理节点). The built-in core with nothing to change but the mtu: its config is composed again
         /// from the profile as it is. Runs off the UI thread; <paramref name="progress"/> gets each step.
@@ -277,19 +277,18 @@ namespace ExitLock
         /// (on the profile as read, without 一键补齐's own) in place of 一键补齐's: 订阅更新 applying a refreshed
         /// subscription on its own. <paramref name="subs"/>: the subscriptions as they are after those changes,
         /// kept for 订阅更新 once the profile is written (as 管理节点 keeps them). <paramref name="tag"/>: for the log.
-        /// <paramref name="unattended"/>: nobody started it (订阅更新's own run): Windows is never asked for
-        /// administrator approval (a stuck Clash Verge core is a failure, and goes back), and a profile that went
-        /// back once is not tried again (<see cref="RolledBackPath"/>) until the change is another one.
+        /// <paramref name="unattended"/>: nobody started it (订阅更新's own run): a profile that went back once
+        /// is not tried again (<see cref="RolledBackPath"/>) until the change is another one.
         /// </summary>
         internal static bool ApplyProfile(Action<string> progress, Action<ProfileEditor> edit, List<SubscriptionEntry> subs, string tag, bool unattended, out string message)
         {
             if (progress == null) progress = _ => { };
             CoreHost h = CoreHost.Current;
             string err = null;
-            string path = h.CanEditProfile ? ProfileEditor.CurrentProfilePath(out err) : null;
+            string path = ProfileEditor.CurrentProfilePath(out err);
             if (path == null)
             {
-                message = L.T("未应用新配置：", "The new profile was not applied: ") + (err ?? L.T("节点请在 ", "change the nodes in ") + h.Name + L.T(" 中修改。", " itself."));
+                message = L.T("未应用新配置：", "The new profile was not applied: ") + err;
                 return false;
             }
             ProfileEditor ed = edit == null ? WithPending(path) : Plain(path);
@@ -303,7 +302,7 @@ namespace ExitLock
                 message = L.T("无法读取配置文件，新配置未应用。请打开「管理节点」查看。", "The profile could not be read, so the new profile was not applied. Open Nodes to see why.");
                 return false;
             }
-            bool mtu = edit == null && h.IsBuiltin && BuiltinMtuMissing();
+            bool mtu = edit == null && BuiltinMtuMissing();
             var items = new List<string>(ed.Changes);
             if (mtu) items.Add(L.T("内置内核的虚拟网卡 MTU 设为 1500", "the built-in core's virtual adapter MTU set to 1500"));
             if (items.Count == 0)
@@ -320,7 +319,7 @@ namespace ExitLock
                 return false;
             }
             string prevConfig = null;
-            try { if (h.IsBuiltin && File.Exists(CoreHost.BuiltinConfigPath)) prevConfig = File.ReadAllText(CoreHost.BuiltinConfigPath, Encoding.UTF8); }
+            try { if (File.Exists(CoreHost.BuiltinConfigPath)) prevConfig = File.ReadAllText(CoreHost.BuiltinConfigPath, Encoding.UTF8); }
             catch (Exception e) { App.Log(tag + ": built-in config not read: " + e.Message); }
             string backup = null;
             SubscriptionSync.Saved prevSubs = null;
@@ -366,12 +365,12 @@ namespace ExitLock
                 catch (Exception e) { App.Log("subscriptions: " + e.Message); }
             }
             App.Log(tag + ": profile " + (ed.Dirty ? "written (" + ed.Changes.Count + " changes)" : "unchanged") +
-                    (mtu ? ", the built-in core's config composed again for the TUN mtu" : "") + "; loading it into " + h.Name);
+                    (mtu ? ", the built-in core's config composed again for the TUN mtu" : "") + "; loading it into the built-in core");
 
             // 3. Loaded into the core, then overseas access checked.
             progress(L.T("正在加载新配置，网络会中断几秒…", "Loading the new profile; the network drops for a few seconds…"));
             DateTime t0 = DateTime.Now;
-            string applyErr = CoreHost.ApplyProfile(path, null, progress, !unattended);
+            string applyErr = CoreHost.ApplyProfile(path, progress);
             string what;
             bool deadEgress = false; // loaded, but no overseas access: the change itself is suspect
             if (applyErr == null)
@@ -392,7 +391,7 @@ namespace ExitLock
             }
             else
             {
-                // (the built-in core's config is replaced already, and Clash Verge may run the new profile at its next start)
+                // (the built-in core's config is replaced already)
                 string why = applyErr.TrimEnd();
                 what = L.T("新配置未能加载：", "The new profile did not load: ") + why + (why.EndsWith("\u3002", StringComparison.Ordinal) || why.EndsWith(".", StringComparison.Ordinal) ? "" : L.T("。", "."));
                 App.Log(tag + ": profile not loaded (" + why.Split('\n')[0] + "), going back");
@@ -400,7 +399,7 @@ namespace ExitLock
 
             // 4. Not loaded, or not running with overseas access: what was there before goes back, the subscriptions too.
             // Not tried again on its own only when it loaded and overseas access stayed down: a load that failed
-            // (a stuck core, no UAC in the background) may well work next time.
+            // (the core restarting meanwhile) may well work next time.
             if (unattended && ed.Dirty && deadEgress) SetRolledBack(print);
             progress(L.T("正在恢复修改前的配置…", "Putting back the previous profile…"));
             try
@@ -409,7 +408,7 @@ namespace ExitLock
                 if (prevSubs != null) SubscriptionSync.Restore(prevSubs);
                 DateTime t1 = DateTime.Now;
                 string back;
-                if (h.IsBuiltin && prevConfig != null)
+                if (prevConfig != null)
                 {
                     // the config as it ran before (without the mtu, too): composing it again would add the mtu back
                     lock (CoreHost.ConfigGate)
@@ -418,9 +417,9 @@ namespace ExitLock
                             AtomicFile.WriteAllBytes(CoreHost.BuiltinProfilePath, prev);
                         AtomicFile.WriteAllText(CoreHost.BuiltinConfigPath, prevConfig, new UTF8Encoding(false));
                     }
-                    back = Verge.ReloadConfig(CoreHost.BuiltinConfigPath);
+                    back = CoreApi.ReloadConfig(CoreHost.BuiltinConfigPath);
                 }
-                else back = CoreHost.ApplyProfile(path, null, progress, !unattended);
+                else back = CoreHost.ApplyProfile(path, progress);
                 if (back != null) message = what + L.T("已恢复修改前的配置，但：", " The previous profile is back, but: ") + back;
                 else
                 {

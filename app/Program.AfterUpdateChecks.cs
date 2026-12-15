@@ -9,7 +9,7 @@ namespace ExitLock
         /// <summary>
         /// Part of --logic-selftest: what 一键补齐 offers after an update (AfterUpdate.Decide: the watchdog's
         /// scripts, the browser policies, the profile and the built-in core's TUN mtu; never while protection is
-        /// off, paused, not set up or direct because Clash Verge is quit), and how a composed config without the
+        /// off, paused, not set up or waiting for 改用内置内核), and how a composed config without the
         /// mtu is found (CoreHost.TunMtuMissing).
         /// </summary>
         static void AfterUpdateChecks(Action<bool, string> check)
@@ -17,7 +17,7 @@ namespace ExitLock
             // protection on with everything in place: Chrome, Edge and one Firefox profile set
             Func<LocalState> good = () => new LocalState
             {
-                Time = DateTime.Now, Deployed = true, TunUp = true, ServiceInstalled = true, ServiceRunning = true, ClientRunning = true,
+                Time = DateTime.Now, Deployed = true, TunUp = true, ServiceInstalled = true, ServiceRunning = true,
                 Wfp = new ExitLockWfp.State { Known = true, SubLayer = true, Filters = 22, BootFilters = 22, Slots = 22, BlockAll = true },
                 ChromeInstalled = true, EdgeInstalled = true, ChromeWebRtc = Browsers.Wanted, EdgeWebRtc = Browsers.Wanted,
                 ChromeQuic = Browsers.QuicWanted, EdgeQuic = Browsers.QuicWanted, ChromeDoh = Browsers.DohWanted, EdgeDoh = Browsers.DohWanted,
@@ -78,7 +78,7 @@ namespace ExitLock
             b.EdgeQuic = null;
             check(!AfterUpdate.BrowsersIncomplete(b), "after update: browsers before the install");
 
-            // never while protection is off, paused, not set up, direct with Clash Verge quit, or with the filters missing
+            // never while protection is off, paused, not set up, waiting for 改用内置内核, or with the filters missing
             Func<Action<LocalState>, bool> offered = change =>
             {
                 LocalState s = good();
@@ -90,7 +90,7 @@ namespace ExitLock
             check(!offered(s => s.OffFlag = true), "after update: not while protection is off");
             check(!offered(s => { s.Wfp.BlockAll = false; s.PauseUntil = DateTime.Now.AddMinutes(10); }), "after update: not while paused");
             check(!offered(s => s.Deployed = false), "after update: not before the wizard set it up");
-            check(!offered(s => { s.Wfp.BlockAll = false; s.VergeQuitSince = DateTime.Now.AddMinutes(-3); }), "after update: not while direct with Clash Verge quit");
+            check(!offered(s => s.NeedsBuiltin = true), "after update: not while an older version's core waits for the move");
             check(!offered(s => s.Wfp.BlockAll = false), "after update: not with the filters missing");
 
             // a config composed before 0.14.0 (no mtu in its tun section) is found; this version's, a user's own

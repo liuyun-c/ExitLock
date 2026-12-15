@@ -17,7 +17,6 @@ namespace ExitLock
         public string Key;
         public string Title;
         public string Script;
-        public string Command;  // instead of Script: a PowerShell command line (e.g. winget)
         public string Args = "";
         public bool Elevated;
         public string Running;
@@ -34,42 +33,15 @@ namespace ExitLock
         /// <summary>PowerShell single-quoted literal.</summary>
         public static string Quote(string s) { return "'" + s.Replace("'", "''") + "'"; }
 
-        public static ScriptAction InstallProfile(string profilePath)
-        {
-            return new ScriptAction
-            {
-                Key = "install-profile", Title = L.T("写入 Clash Verge 配置", "Write the Clash Verge profile"), Script = RepoScript("install_profile.ps1"),
-                Args = "-ProfilePath " + Quote(profilePath),
-                Running = L.T("正在将配置写入 Clash Verge（设为当前配置，并开启 TUN 和开机自启）…", "Writing the profile to Clash Verge (made current, with TUN and start at login on)…"),
-                Success = L.T("配置已写入 Clash Verge。", "The profile is in Clash Verge."),
-                Failure = L.T("写入失败，请查看下方日志中的错误信息。", "Writing failed; see the errors in the log below."),
-            };
-        }
-
         public static ScriptAction Disruptive()
         {
-            bool builtin = CoreHost.Current.IsBuiltin;
             return new ScriptAction
             {
                 Key = "disruptive", Title = L.T("破坏性验收", "Disruptive acceptance"), Script = RepoScript("disruptive.ps1"),
                 Elevated = true, MustNotInterrupt = true, ParseTests = true,
-                Running = builtin
-                    ? L.T("正在运行破坏性验收：依次模拟出口失效、内核停止、内核意外退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped core and the core quitting unexpectedly, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…")
-                    : L.T("正在运行破坏性验收：依次模拟出口失效、代理服务停止、Clash Verge 界面退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped proxy service and a closed Clash Verge window, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…"),
-                Success = L.T("破坏性验收全部通过：出口失效或代理服务停止时，均不会暴露真实 IP。", "The disruptive acceptance passed: neither a dead exit nor a stopped proxy service exposes the real IP."),
+                Running = L.T("正在运行破坏性验收：依次模拟出口失效、内核停止、内核意外退出。期间会短暂断网，每项结束后自动恢复，约需 2-5 分钟…", "Running the disruptive acceptance: a dead exit, a stopped core and the core quitting unexpectedly, one after another. The network drops for short spells and comes back after each one; about 2-5 minutes…"),
+                Success = L.T("破坏性验收全部通过：出口失效、内核停止或意外退出时，均不会暴露真实 IP。", "The disruptive acceptance passed: a dead exit, a stopped core or a core that quits never exposes the real IP."),
                 Failure = L.T("有项目未通过，请查看日志中的 restored= 行；如网络未恢复，请按「遇到问题」页的步骤处理。", "Some checks failed. See the restored= lines in the log; if the network did not come back, follow the steps on the Help page."),
-            };
-        }
-
-        public static ScriptAction InstallClashVerge()
-        {
-            return new ScriptAction
-            {
-                Key = "winget-clash-verge", Title = L.T("安装 Clash Verge Rev", "Install Clash Verge Rev"),
-                Command = "winget install --id ClashVergeRev.ClashVergeRev -e --accept-package-agreements --accept-source-agreements",
-                Running = L.T("正在通过 winget 下载并安装 Clash Verge Rev（需要能访问 GitHub，可能弹出管理员确认）…", "Downloading and installing Clash Verge Rev with winget (needs access to GitHub; Windows may ask for administrator approval)…"),
-                Success = L.T("Clash Verge Rev 已安装。", "Clash Verge Rev is installed."),
-                Failure = L.T("安装未成功，可点击「打开下载页」，手动下载 x64-setup.exe 进行安装。", "The install did not succeed. Click Open download page and install x64-setup.exe yourself."),
             };
         }
 
@@ -83,7 +55,7 @@ namespace ExitLock
                 Script = File.Exists(Paths.OffScript) || RepoScript("killswitch_off.ps1") == null ? Paths.OffScript : RepoScript("killswitch_off.ps1"),
                 Elevated = true, MustNotInterrupt = true,
                 Running = L.T("正在关闭断网保护，删除 ExitLock 的过滤规则…", "Turning protection off: removing ExitLock's filters…"),
-                Success = L.T("断网保护已关闭，过滤规则已删除，Clash Verge 可正常使用。\n请注意：此后代理一旦断开，程序会直接使用真实 IP 联网。如为误操作，请点击下方的「重新开启保护」。", "Protection is off and its filters are gone; Clash Verge works as before.\nNote: from now on, programs use your real IP as soon as the proxy drops. If this was a mistake, click Turn protection back on below."),
+                Success = L.T("断网保护已关闭，过滤规则已删除。\n请注意：此后代理一旦断开，程序会直接使用真实 IP 联网。如为误操作，请点击下方的「重新开启保护」。", "Protection is off and its filters are gone.\nNote: from now on, programs use your real IP as soon as the proxy drops. If this was a mistake, click Turn protection back on below."),
                 Failure = L.T("关闭未完成，请查看日志中的 FAIL 行。如仍无法上网，请按「遇到问题」页的步骤处理。", "Turning off did not finish; see the FAIL lines in the log. If you still cannot get online, follow the steps on the Help page."),
             };
         }
@@ -93,7 +65,7 @@ namespace ExitLock
         /// Leave the acceptance (usually under a minute of the run) to the caller, which runs it quietly
         /// afterwards: protection is on as soon as the filters are in.
         /// </param>
-        /// <param name="core">deploy.ps1 -Core: keep (default), verge, builtin or client</param>
+        /// <param name="core">deploy.ps1 -Core: keep (default) or builtin</param>
         public static ScriptAction On(string mode = "auto", bool quick = false, string core = CoreHost.KeepArg)
         {
             return new ScriptAction
@@ -114,23 +86,21 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// 关闭保护并退出 (the quit dialog): protection off (off.ps1), then Clash Verge quit and its
-        /// TUN gone, so this PC goes online directly (scripts\quit_verge.ps1). Exit 4: protection
-        /// is off, but Clash Verge's TUN is still up.
+        /// 关闭保护并退出 (the quit dialog): protection off (off.ps1), then the built-in core stopped and
+        /// its TUN gone, so this PC goes online directly (scripts\stop_core.ps1). Exit 4: protection is
+        /// off, but the TUN is still up.
         /// </summary>
-        public static ScriptAction OffAndQuitVerge()
+        public static ScriptAction OffAndStopCore()
         {
             return new ScriptAction
             {
-                Key = "offquit", Title = CoreHost.Current.IsBuiltin ? L.T("关闭保护并停止内置内核", "Turn protection off and stop the built-in core") : CoreHost.For(L.T("关闭保护并退出 Clash Verge", "Turn protection off and quit Clash Verge")),
-                Script = RepoScript("quit_verge.ps1"),
-                Args = "-OffScript " + Quote(Paths.OffScript) +
-                       " -UserAppData " + Quote(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)) +
-                       " -UserSid " + Quote(FolderAcl.UserSid),
+                Key = "offquit", Title = L.T("关闭保护并停止内核", "Turn protection off and stop the core"),
+                Script = RepoScript("stop_core.ps1"),
+                Args = "-OffScript " + Quote(Paths.OffScript) + " -UserSid " + Quote(FolderAcl.UserSid),
                 Elevated = true, MustNotInterrupt = true,
-                Running = CoreHost.Current.IsBuiltin ? L.T("正在关闭断网保护并停止内置内核（停止代理）…", "Turning protection off, then stopping the built-in core (the proxy)…") : CoreHost.For(L.T("正在关闭断网保护并退出 Clash Verge（停止代理）…", "Turning protection off, then quitting Clash Verge (stopping the proxy)…")),
-                Success = CoreHost.Current.IsBuiltin ? L.T("断网保护和内置内核均已关闭，本机现在直接上网（真实 IP）。重新开启保护时内核会一并启动。", "Protection and the built-in core are both off; this PC now goes online directly (your real IP). Turning protection on starts the core again.") : CoreHost.For(L.T("断网保护和 Clash Verge 均已关闭，本机现在直接上网（真实 IP）。", "Protection and Clash Verge are both off; this PC now goes online directly (your real IP).")),
-                Failure = L.T("未全部完成，请查看日志中的 FAIL 行。\n如仅 Clash Verge 未能退出：请打开 Clash Verge，在其托盘菜单中选择「退出」，之后即可直接上网。", "Not everything finished; see the FAIL lines in the log.\nIf only Clash Verge did not quit: open Clash Verge and choose Quit in its tray menu; after that you go online directly."),
+                Running = L.T("正在关闭断网保护并停止内置内核（停止代理）…", "Turning protection off, then stopping the built-in core (the proxy)…"),
+                Success = L.T("断网保护和内置内核均已关闭，本机现在直接上网（真实 IP）。重新开启保护时内核会一并启动。", "Protection and the built-in core are both off; this PC now goes online directly (your real IP). Turning protection on starts the core again."),
+                Failure = L.T("未全部完成，请查看日志中的 FAIL 行。", "Not everything finished; see the FAIL lines in the log."),
             };
         }
 
@@ -193,6 +163,28 @@ namespace ExitLock
             };
         }
 
+        /// <summary>
+        /// 改用内置内核 (an install of 0.15.0 or earlier that guarded Clash Verge's core): the built-in core
+        /// installed with <paramref name="configFile"/> and protection turned on again, in one administrator
+        /// run (scripts\setup_builtin.ps1 -Move). The filters let the new core out as soon as it is recorded.
+        /// The acceptance is the caller's, quietly afterwards.
+        /// </summary>
+        public static ScriptAction MoveToBuiltin(string configFile, string profileFile)
+        {
+            return new ScriptAction
+            {
+                Key = "core-move", Title = L.T("改用内置内核", "Move to the built-in core"), Script = RepoScript("setup_builtin.ps1"),
+                Args = "-Move -ConfigFile " + Quote(configFile) + " -ProfileFile " + Quote(profileFile) +
+                       (CoreHost.BundledCore() != null ? " -CoreSource " + Quote(CoreHost.BundledCore()) : "") + UserArgs + " -Mode auto -Core builtin",
+                Elevated = true, MustNotInterrupt = true, ParseTests = true,
+                Running = L.T("正在改用内置内核（只需一次管理员确认）：", "Moving to the built-in core (one administrator approval): ") +
+                          (Paths.FindClashVergeExe() != null ? L.T("退出 Clash Verge 并关闭其开机自启、", "Clash Verge quit with its start at login off, ") : "") +
+                          L.T("安装并启动内置内核 → 过滤规则改为放行内置内核 → 重新开启断网保护，约需 1 分钟，期间网络保持保护…", "the built-in core installed and started → the filters let it out instead → protection on again; about a minute, protected throughout…"),
+                Success = L.T("已改用内置内核，断网保护已开启。\n普通验收正在后台运行，如有未通过的项目将发出提醒。Clash Verge 已不再需要，可自行卸载。", "The built-in core is in use and protection is on.\nThe acceptance runs in the background; you are told if anything fails. Clash Verge is no longer needed and can be uninstalled."),
+                Failure = L.T("未能全部完成，请查看日志中的 FAIL 行。断网保护的过滤规则未删除，真实 IP 不会泄漏；如无法上网，请在「设置」中点击「重新运行部署向导」。", "Not everything finished; see the FAIL lines in the log. The protection filters stay, so the real IP does not leak; if you cannot get online, click Run the setup wizard again in Settings."),
+            };
+        }
+
         /// <summary>setup_builtin.ps1's exit code: the core is installed, protection was not turned on.</summary>
         public const int SetupNotProtected = 20;
 
@@ -209,39 +201,10 @@ namespace ExitLock
             };
         }
 
-        /// <summary>
-        /// 其他客户端: its core, as it runs now, found and recorded (core_install.ps1 -Client); the built-in
-        /// core, if installed, is stopped first. Protection is off when this runs.
-        /// </summary>
-        public static ScriptAction ClientRegister(string name)
-        {
-            return new ScriptAction
-            {
-                Key = "core-client", Title = L.T("识别 ", "Find ") + name + L.T(" 的内核", "'s core"), Script = RepoScript("core_install.ps1"),
-                Args = "-Client" + UserArgs, Elevated = true, MustNotInterrupt = true,
-                Running = L.T("正在识别 ", "Finding ") + name + L.T(" 的内核、代理端口和虚拟网卡…", "'s core, proxy port and virtual adapter…"),
-                Success = L.T("已识别 ", "Found ") + name + L.T(" 的内核。", "'s core."),
-                Failure = L.T("未能识别内核，请确认该客户端已打开并开启虚拟网卡（TUN）模式，然后重试。", "The core was not found. Make sure the client is open with TUN mode on, then try again."),
-            };
-        }
-
-        /// <summary>The signed-in user's SID and AppData\Roaming (an elevated run may see an administrator's): Clash Verge's start at login and verge.yaml are that user's.</summary>
+        /// <summary>The signed-in user's SID and AppData\Roaming (an elevated run may see an administrator's): the user whose Clash Verge start at login is turned off, and whose data folder is ExitLock's.</summary>
         static string UserArgs
         {
             get { return " -UserSid " + Quote(FolderAcl.UserSid) + " -UserAppData " + Quote(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)); }
-        }
-
-        /// <summary>Back to Clash Verge: the built-in core stopped and its task removed, the recorded core forgotten, Clash Verge's start at login back (core_install.ps1 -Remove).</summary>
-        public static ScriptAction CoreRemove()
-        {
-            return new ScriptAction
-            {
-                Key = "core-remove", Title = L.T("改用 Clash Verge", "Use Clash Verge"), Script = RepoScript("core_install.ps1"),
-                Args = "-Remove" + UserArgs, Elevated = true, MustNotInterrupt = true,
-                Running = L.T("正在停止内置内核并改用 Clash Verge…", "Stopping the built-in core and switching to Clash Verge…"),
-                Success = L.T("已改用 Clash Verge。", "Clash Verge is used now."),
-                Failure = L.T("切换未完成，请查看日志中的 FAIL 行。", "The switch did not finish; see the FAIL lines in the log."),
-            };
         }
 
         /// <summary>设置 → 内核 → 重启内核: the built-in core's task stopped and started again (the network drops for a moment).</summary>
@@ -312,25 +275,6 @@ namespace ExitLock
             };
         }
 
-        /// <summary>
-        /// 设置 → 退出 Clash Verge 后直接联网: Direct lets the watchdog take the filters off while
-        /// Clash Verge is quit; Block keeps the network cut (scripts\pause.ps1 -VergeQuit).
-        /// </summary>
-        public static ScriptAction VergeQuit(bool direct)
-        {
-            return new ScriptAction
-            {
-                Key = "vergequit", Title = L.T("退出 Clash Verge 后直接联网", "Go online directly when Clash Verge is quit"), Script = RepoScript("pause.ps1"),
-                Args = "-VergeQuit " + (direct ? "Direct" : "Block"), Elevated = true, MustNotInterrupt = true,
-                Running = L.T("正在更改设置并检查过滤规则…", "Changing the setting, then checking the filters once…"),
-                Success = direct
-                    ? L.T("已开启：退出 Clash Verge 后，1-2 分钟内自动放行直连；重新打开 Clash Verge 后保护自动恢复。", "On: after you quit Clash Verge, traffic goes out directly within 1-2 minutes; open Clash Verge again and protection comes back by itself.")
-                    : L.T("已关闭：Clash Verge 退出后网络保持断开，真实 IP 不会泄漏。", "Off: the network stays cut while Clash Verge is quit, so your real IP cannot leak."),
-                Failure = L.T("设置未更改，请查看日志中的 FAIL 行。断网保护不受影响。", "The setting did not change; see the FAIL lines in the log. Protection is not affected."),
-            };
-        }
-
-        /// <summary>立即恢复: ends a pause now (scripts\pause.ps1 -Resume).</summary>
         public static ScriptAction Resume()
         {
             return new ScriptAction
@@ -446,7 +390,7 @@ namespace ExitLock
         // Keyed by the scripts' numbers (their logs keep them).
         static readonly Dictionary<int, string> TestNames = new Dictionary<int, string>
         {
-            { 1, L.T("Clash Verge 设置正确（规则模式、TUN、开机自启、关闭 IPv6）", "Clash Verge is set up right (rule mode, TUN, start at login, IPv6 off)") }, // see TestName: named after the core
+            { 1, L.T("内置内核设置正确（规则模式、TUN、开机自启、关闭 IPv6）", "The built-in core is set up right (rule mode, TUN, start with Windows, IPv6 off)") }, // see TestName: named after the core
             { 2, L.T("兜底规则指向海外出口组，出口为住宅（或跳板）", "The final rule points at the overseas exit group, and the exit is the residential (or the jump)") },
             { 3, L.T("国内网站直连，不经过代理", "Domestic sites go direct, not through the proxy") },
             { 4, L.T("各海外检测源看到同一个出口 IP", "Every overseas checker sees the same exit IP") },
@@ -455,25 +399,24 @@ namespace ExitLock
             { 7, L.T("断网保护安装日志中没有失败记录", "The protection install log has no failures") },
             { 8, L.T("WFP 过滤规则完整，绕过 TUN 的连接被拦截，自愈任务正常", "The WFP filters are complete, connections around TUN are blocked, and the watchdog works") },
             { 9, L.T("出口失效时，海外访问失败且不绕过代理", "With a dead exit, overseas access fails and does not go around the proxy") },
-            { 10, L.T("代理服务停止后，普通程序被拦截", "With the proxy service stopped, ordinary programs are blocked") },
-            { 11, L.T("退出 Clash Verge 界面后不泄漏", "No leak after closing the Clash Verge window") },
+            { 10, L.T("内核停止后，普通程序被拦截", "With the core stopped, ordinary programs are blocked") },
+            { 11, L.T("关闭代理客户端界面后不泄漏（0.15.0 及更早版本）", "No leak after closing the proxy client's window (0.15.0 and earlier)") },
             { 12, L.T("海外 UDP（WebRTC、QUIC）不暴露真实 IP，浏览器 WebRTC 设置到位", "Overseas UDP (WebRTC, QUIC) does not expose the real IP, and the browsers' WebRTC settings are in place") },
             { 13, L.T("内核意外退出时不泄漏，并由自愈任务自动恢复", "No leak when the core quits unexpectedly, and the watchdog starts it again") },
         };
 
         /// <summary>The scripts' numbers of 普通验收 (shown as 1-9) and 破坏性验收 (shown as 1-3), in order.
-        /// The built-in core has no window to close: its 破坏性验收 3 is the script's 13 instead of 11.</summary>
+        /// 11 (a client's window closed) is from 0.15.0 and earlier: an old run's log may still have it, as 3.</summary>
         public static readonly int[] QuietTests = { 1, 2, 3, 4, 5, 6, 7, 8, 12 };
-        static readonly int[] DisruptiveVerge = { 9, 10, 11 }, DisruptiveBuiltin = { 9, 10, 13 };
-        public static int[] DisruptiveTests { get { return DisruptiveFor(CoreHost.Current.IsBuiltin); } }
-        public static int[] DisruptiveFor(bool builtin) { return builtin ? DisruptiveBuiltin : DisruptiveVerge; }
+        public static readonly int[] DisruptiveTests = { 9, 10, 13 };
 
         public static bool IsDisruptive(int n) { return (n >= 9 && n <= 11) || n == 13; }
 
         /// <summary>The number shown for a test: its place in 普通验收 or 破坏性验收.</summary>
         public static int TestLabel(int n)
         {
-            int i = Array.IndexOf(IsDisruptive(n) ? DisruptiveFor(n == 13) : QuietTests, n);
+            if (n == 11) return 3;
+            int i = Array.IndexOf(IsDisruptive(n) ? DisruptiveTests : QuietTests, n);
             return i >= 0 ? i + 1 : n;
         }
 
@@ -481,15 +424,6 @@ namespace ExitLock
         {
             string name;
             if (!TestNames.TryGetValue(n, out name)) return "";
-            if (n == 1)
-            {
-                // test 1 checks the settings of the core in use: the built-in core's, or another client's
-                CoreHost host = CoreHost.Current;
-                if (host.IsBuiltin) return L.T("内置内核设置正确（规则模式、TUN、开机自启、关闭 IPv6）", "The built-in core is set up right (rule mode, TUN, start with Windows, IPv6 off)");
-                return CoreHost.For(name);
-            }
-            // test 10 stops the built-in core itself (there is no proxy service), as 破坏性验收's text says
-            if (n == 10 && CoreHost.Current.IsBuiltin) return L.T("内核停止后，普通程序被拦截", "With the core stopped, ordinary programs are blocked");
             return name;
         }
 
@@ -705,7 +639,7 @@ namespace ExitLock
 
         public static string Missing(ScriptAction a)
         {
-            if (!string.IsNullOrEmpty(a.Command) || (!string.IsNullOrEmpty(a.Script) && File.Exists(a.Script))) return null;
+            if (!string.IsNullOrEmpty(a.Script) && File.Exists(a.Script)) return null;
             return L.T("找不到脚本：" + (a.Script ?? "scripts\\ 目录") + "\n请从完整的发布包（包含 scripts 文件夹）中运行 ExitLock.exe。",
                        "Script not found: " + (a.Script ?? "the scripts\\ folder") + "\nRun ExitLock.exe from the complete release folder (with its scripts folder).");
         }
@@ -717,7 +651,6 @@ namespace ExitLock
         /// </summary>
         public static Process Launch(ScriptAction a, out string logPath)
         {
-            bool isCommand = !string.IsNullOrEmpty(a.Command);
             logPath = Path.Combine(Paths.RunsDir, "run-" + a.Key + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             File.WriteAllText(logPath, "", new UTF8Encoding(false));
             OldFiles.PruneRuns(logPath);
@@ -732,12 +665,10 @@ namespace ExitLock
                 "$log = " + Quote(logPath) + "\n" +
                 "$enc = New-Object System.Text.UTF8Encoding($false)\n" +
                 "function W([string]$s) { try { [IO.File]::AppendAllText($log, $s + \"`r`n\", $enc) } catch { } }\n" +
-                "W ('> ' + " + Quote(isCommand ? a.Command : a.Script) + ")\n" +
+                "W ('> ' + " + Quote(a.Script) + ")\n" +
                 "$global:LASTEXITCODE = 1\n" +
-                (isCommand
-                    ? "& { " + a.Command + " } 2>&1 | ForEach-Object { W ([string]$_) }\n"
-                    : "& " + Quote(Paths.PowerShellExe) + " -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
-                      Quote(a.Script) + " " + a.Args + " 2>&1 | ForEach-Object { W ([string]$_) }\n") +
+                "& " + Quote(Paths.PowerShellExe) + " -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+                Quote(a.Script) + " " + a.Args + " 2>&1 | ForEach-Object { W ([string]$_) }\n" +
                 "$code = $LASTEXITCODE\n" +
                 "if ($null -eq $code) { $code = 1 }\n" +
                 "W ('__EXITLOCK_EXIT__ ' + $code)\n" +
@@ -749,7 +680,7 @@ namespace ExitLock
             {
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
-                WorkingDirectory = isCommand ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.GetDirectoryName(a.Script),
+                WorkingDirectory = Path.GetDirectoryName(a.Script),
             };
             if (a.Elevated) psi.Verb = "runas";
             Process p = Process.Start(psi);
@@ -935,7 +866,7 @@ namespace ExitLock
     }
 
     /// <summary>
-    /// A run without a window (the acceptance after a Clash Verge update). Its log lands in runs\
+    /// A run without a window (the acceptance after 开启保护, the weekly one). Its log lands in runs\
     /// like any other run's, so the 验收 page shows the results. Never elevated.
     /// </summary>
     sealed class QuietRun

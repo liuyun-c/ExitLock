@@ -16,7 +16,7 @@ namespace ExitLock
     /// more residential exits and pick the one in use, and list the other
     /// residential addresses that anti-detect browsers connect to, without editing
     /// YAML and without turning protection off. Save = validate with the core →
-    /// back up → write → restart Clash Verge → check it loaded and the internet works,
+    /// back up → write → reload the built-in core → check it loaded and the internet works,
     /// offering to roll back if it does not.
     /// </summary>
     sealed partial class NodesForm : Form
@@ -497,7 +497,7 @@ namespace ExitLock
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     string why;
-                    int? ms = Verge.Delay(n, out why);
+                    int? ms = CoreApi.Delay(n, out why);
                     OnUi(() =>
                     {
                         _delays[n] = ms.HasValue
@@ -778,10 +778,10 @@ namespace ExitLock
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<string> all, jumps = null;
-                string now = Verge.GroupNow(group, out all);
-                string jumpNow = jumpGroup != null && all != null ? Verge.GroupNow(jumpGroup, out jumps) : null;
+                string now = CoreApi.GroupNow(group, out all);
+                string jumpNow = jumpGroup != null && all != null ? CoreApi.GroupNow(jumpGroup, out jumps) : null;
                 List<string> autoAll;
-                string autoNow = autoGroup != null && jumps != null && jumps.Contains(autoGroup) ? Verge.GroupNow(autoGroup, out autoAll) : null;
+                string autoNow = autoGroup != null && jumps != null && jumps.Contains(autoGroup) ? CoreApi.GroupNow(autoGroup, out autoAll) : null;
                 OnUi(() =>
                 {
                     if (gen != _liveGen) return;

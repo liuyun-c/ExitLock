@@ -20,25 +20,12 @@ namespace ExitLock
         /// <summary>When a pause (暂停保护, scripts\pause.ps1) ends, in UTC; the watchdog puts the filters back then.</summary>
         public static string PauseFile { get { return Path.Combine(GuardDir, "pause-until.txt"); } }
         public static string WatchdogLog { get { return Path.Combine(GuardDir, "watchdog.log"); } }
-        /// <summary>The watchdog took the filters off because Clash Verge is quit (UTC, since when); gone when they are back.</summary>
-        public static string VergeClosedFile { get { return Path.Combine(GuardDir, "verge-closed.txt"); } }
-        /// <summary>设置 → 退出 Clash Verge 后直接联网 turned off: the filters stay while Clash Verge is quit.</summary>
-        public static string StrictVergeFile { get { return Path.Combine(GuardDir, "strict-verge.txt"); } }
         /// <summary>The programs set to go direct (written by scripts\direct_apps.ps1, read by the watchdog).</summary>
         public static string DirectAppsFile { get { return Path.Combine(GuardDir, "direct-apps.txt"); } }
 
         public static string PowerShellExe
         {
             get { return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"); }
-        }
-
-        public static string VergeDataDir
-        {
-            get
-            {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "io.github.clash-verge-rev.clash-verge-rev");
-            }
         }
 
         static string _dataDir;
@@ -148,6 +135,7 @@ namespace ExitLock
             get { return ScriptsDir == null ? null : Path.GetDirectoryName(ScriptsDir); }
         }
 
+        /// <summary>Clash Verge's program, if installed: not used, but its core fights the built-in one for the TUN (core_install.ps1 quits it).</summary>
         public static string FindClashVergeExe()
         {
             try

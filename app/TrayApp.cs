@@ -26,7 +26,7 @@ namespace ExitLock
         readonly Control _ui; // marshals background results onto the UI thread
         readonly NotifyIcon _tray;
         readonly ContextMenuStrip _menu;
-        readonly ToolStripMenuItem _miHeadline, _miToggle, _miPause, _miRestore, _miAcceptance, _miAutostart, _miIpAlert, _miUpdate, _miOpenClient;
+        readonly ToolStripMenuItem _miHeadline, _miToggle, _miPause, _miRestore, _miAcceptance, _miAutostart, _miIpAlert, _miUpdate;
 
         /// <summary>How long 暂停保护 can pause, in minutes (the menu's choices).</summary>
         public static readonly int[] PauseChoices = { 5, 15, 30, 60, 120 };
@@ -45,11 +45,11 @@ namespace ExitLock
         readonly ExitPace _pace = new ExitPace(); // how often the overseas exit is checked
         int _localBusy, _exitBusy;
         Overall? _notified;
-        // Traffic may leave directly (protection off, paused, not set up, or Clash Verge quit) or
+        // Traffic may leave directly (protection off, paused, or not set up) or
         // not, as last read; null before the first read. When it flips, exit results from before
         // no longer hold: one from before 开启保护 still shows the real IP, which with protection
         // on reads as a leak until the next check (seen on 2026-12-07: "IP 泄漏" 10-14 s after
-        // each 开启保护 that followed 关闭保护并退出 Clash Verge). _exitEpoch counts the flips;
+        // each 开启保护 that followed 关闭保护并退出). _exitEpoch counts the flips;
         // a check started before one is not used.
         bool? _direct;
         int _exitEpoch;
@@ -98,8 +98,6 @@ namespace ExitLock
             sub.DropDown.BackColor = Theme.Surface;
             sub.DropDownItems.Add(Item(L.T("部署向导（首次使用 / 重新部署）…", "Setup wizard (first use / set up again)…"), Theme.GlyphSettings, ShowWizard));
             sub.DropDownItems.Add(Item(L.T("导出诊断包", "Export diagnostics"), Theme.GlyphPackage, () => ExportDiagnostics(null)));
-            _miOpenClient = Item(L.T("打开 Clash Verge", "Open Clash Verge"), Theme.GlyphOpen, OpenClashVerge);
-            sub.DropDownItems.Add(_miOpenClient);
             _miRestore = Item(L.T("恢复到部署前…", "Restore the pre-install state…"), Theme.GlyphUndo, () => ConfirmRestore(null));
             sub.DropDownItems.Add(_miRestore);
             sub.DropDownItems.Add(new ToolStripSeparator());
@@ -334,10 +332,10 @@ namespace ExitLock
             t.Start();
         }
 
-        /// <summary>Traffic may leave without the filters: protection off, paused, not set up, or Clash Verge quit.</summary>
+        /// <summary>Traffic may leave without the filters: protection off, paused, or not set up.</summary>
         static bool LetsDirect(LocalState l)
         {
-            return !l.Deployed || l.OffFlag || l.Paused || l.VergeQuit;
+            return !l.Deployed || l.OffFlag || l.Paused;
         }
 
         void OnLocal(LocalState l)
@@ -524,7 +522,7 @@ namespace ExitLock
             if (_gate.Pending == _watch.LastIp) return; // the AI services wait on it: the overview and that balloon say so already
             string from = Where(_watch.PrevIp, _watch.PrevCountry), to = Where(_watch.LastIp, _watch.LastCountry);
             _exitNotice = DateTime.Now.ToString("HH:mm") + L.T(" 海外出口 IP 发生变化：", " The overseas exit IP changed: ") + from + " → " + to + "\n" +
-                          CoreHost.For(L.T("如非本人切换，请暂时不要登录重要账号：可能是住宅服务商更换了 IP，或在 Clash Verge 中选择了其他节点。", "If you did not switch it yourself, hold off on signing in to important accounts: the residential provider may have changed the IP, or another node was picked in Clash Verge."));
+                          L.T("如非本人切换，请暂时不要登录重要账号：可能是住宅服务商更换了 IP。", "If you did not switch it yourself, hold off on signing in to important accounts: the residential provider may have changed the IP.");
             Balloon(10000, L.T("海外出口 IP 发生变化", "The overseas exit IP changed"), from + " → " + to + L.T("\n如非本人切换，请暂时不要登录重要账号，并打开主界面查看。", "\nIf you did not switch it yourself, hold off on signing in to important accounts, and open ExitLock to look."), ToolTipIcon.Warning);
         }
 
@@ -610,9 +608,9 @@ namespace ExitLock
             {
                 foreach (KeyValuePair<string, string> m in moves)
                 {
-                    string err = Verge.Select(m.Key, m.Value);
+                    string err = CoreApi.Select(m.Key, m.Value);
                     App.Log("ai gate: " + m.Key + " -> " + m.Value + (err != null ? " failed: " + err : ""));
-                    if (m.Value == "REJECT" && err == null) App.Log("ai gate: " + Verge.CloseConnectionsVia(m.Key) + " connections via " + m.Key + " closed");
+                    if (m.Value == "REJECT" && err == null) App.Log("ai gate: " + CoreApi.CloseConnectionsVia(m.Key) + " connections via " + m.Key + " closed");
                 }
             });
         }
@@ -745,13 +743,12 @@ namespace ExitLock
             }
             _verdict = Probe.Evaluate(_local, _exits, _overseasFailStreak, _gate.Pending, AiGate.Held(_gateRoute),
                                       _gateRoute != null && AiGate.Enabled ? _gateRoute.Ai.Where(a => a.Missing && AiGate.ServiceOn(a.Service)).Select(a => a.Service).ToList() : null);
-            History.State(_verdict.State, _local == null ? "" : _local.Paused ? "paused" : _local.VergeQuit ? "verge" : "");
+            History.State(_verdict.State, _local == null ? "" : _local.Paused ? "paused" : "");
             _tray.Icon = IconFor(_verdict, SystemInformation.SmallIconSize.Width);
             string tip = "ExitLock · " + _verdict.Headline;
             _tray.Text = tip.Length > 63 ? tip.Substring(0, 62) + "…" : tip;
             if (!Notify()) NotifyOnce();
             NotifyCoreCrash();
-            CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
             RemindSubscriptions();
@@ -772,14 +769,9 @@ namespace ExitLock
             Balloon(15000, L.T("内置内核反复退出", "The built-in core keeps quitting"), FirstLine(text), ToolTipIcon.Warning);
         }
 
-        // ------------------------------------------------------------ Clash Verge updates
+        // ------------------------------------------------------------ quiet runs
 
-        static string VergeSeenPath { get { return Path.Combine(Paths.DataDir, "verge-version.txt"); } }
-        static string VergeAcceptanceOffPath { get { return Path.Combine(Paths.DataDir, "verge-acceptance.off"); } }
-
-        string _vergeNew;          // a Clash Verge version not checked yet
-        DateTime _vergeNewSeen;
-        QuietRun _quiet;           // the acceptance that runs after a Clash Verge update
+        QuietRun _quiet;           // an acceptance run in the background (after 开启保护, weekly)
 
         /// <summary>A run window's task or a quiet acceptance is under way (read from any thread).</summary>
         bool OtherRunBusy
@@ -789,81 +781,6 @@ namespace ExitLock
                 RunnerForm r = _runner;
                 return _quiet != null || (r != null && !r.IsDisposed && r.Busy);
             }
-        }
-
-        /// <summary>设置 → Clash Verge 更新后自动验收 (on unless turned off).</summary>
-        public bool VergeAcceptanceOn { get { return !File.Exists(VergeAcceptanceOffPath); } }
-
-        public void ToggleVergeAcceptance()
-        {
-            try
-            {
-                if (VergeAcceptanceOn) File.WriteAllText(VergeAcceptanceOffPath, "");
-                else File.Delete(VergeAcceptanceOffPath);
-            }
-            catch (Exception e) { Dialog.Show(L.T("设置失败：", "Could not save the setting: ") + e.Message, "ExitLock"); }
-        }
-
-        static void SaveVergeSeen(string version)
-        {
-            try { File.WriteAllText(VergeSeenPath, version, new UTF8Encoding(false)); }
-            catch (Exception e) { App.Log("verge-version.txt: " + e.Message); }
-        }
-
-        /// <summary>
-        /// Clash Verge was updated (its exe has another version than last time, also when the update
-        /// happened while ExitLock was not running): once it has settled (2 minutes, and protected
-        /// again, or 10 minutes whatever the state), run 普通验收 in the background and tell the
-        /// result. An update can turn off TUN or service mode, or move the core.
-        /// </summary>
-        void CheckVergeUpdate()
-        {
-            LocalState l = _local;
-            if (l == null || string.IsNullOrEmpty(l.VergeVersion) || _quiet != null || !CoreHost.Current.IsVerge) return;
-            string seen;
-            try { seen = File.Exists(VergeSeenPath) ? File.ReadAllText(VergeSeenPath, Encoding.UTF8).Trim() : ""; }
-            catch { return; }
-            if (seen == l.VergeVersion) { _vergeNew = null; return; }
-            Overall s = _verdict.State;
-            // The first time, or nothing to check: protection is off or not deployed, the feature is off.
-            if (seen.Length == 0 || !VergeAcceptanceOn || s == Overall.Off || s == Overall.NotDeployed || Paths.ScriptsDir == null)
-            {
-                if (seen.Length > 0)
-                {
-                    App.Log("clash verge " + seen + " -> " + l.VergeVersion + ": no acceptance (state " + s + ", auto " + VergeAcceptanceOn + ")");
-                    History.Mark("verge", l.VergeVersion);
-                }
-                SaveVergeSeen(l.VergeVersion);
-                _vergeNew = null;
-                return;
-            }
-            if (_vergeNew != l.VergeVersion)
-            {
-                _vergeNew = l.VergeVersion;
-                _vergeNewSeen = DateTime.Now;
-                App.Log("clash verge " + seen + " -> " + l.VergeVersion + ": acceptance once it has settled");
-                History.Mark("verge", l.VergeVersion);
-                return;
-            }
-            double waited = (DateTime.Now - _vergeNewSeen).TotalMinutes;
-            if (waited < 2 || s == Overall.Checking || (s != Overall.Protected && waited < 10)) return;
-            if (_runner != null && !_runner.IsDisposed && _runner.Busy) return; // after the user's own run
-            SaveVergeSeen(l.VergeVersion); // once per version, whatever the result
-            _vergeNew = null;
-            string to = l.VergeVersion;
-            try
-            {
-                _quiet = QuietRun.Start(ScriptAction.Acceptance(), r => { _quiet = null; OnVergeAcceptance(to, r); });
-            }
-            catch (Exception e)
-            {
-                App.Log("verge acceptance: " + e.Message);
-                return;
-            }
-            Balloon(8000, L.T("Clash Verge 已更新到 " + to, "Clash Verge was updated to " + to),
-                L.T("正在自动运行普通验收（不断网，通常不到 1 分钟），检查断网保护和防泄漏设置是否仍然有效。",
-                    "Running the quiet acceptance tests now (no outage, usually under a minute) to check that protection and the leak settings still hold."),
-                ToolTipIcon.Info, OpenAcceptance);
         }
 
         // ------------------------------------------------------------ 更新后补齐
@@ -886,7 +803,7 @@ namespace ExitLock
             if (!_after.Busy)
             {
                 CoreHost h = CoreHost.Current;
-                AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.CanEditProfile, h.IsBuiltin);
+                AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.Installed, h.Installed);
                 if (n != null && n.Key == _afterHidden) n = null;
                 _after.Needs = n;
             }
@@ -942,15 +859,15 @@ namespace ExitLock
         /// <summary>
         /// 一键补齐: what is left now, in one go. 更新自愈任务 and 补全浏览器设置 in one administrator run
         /// (scripts\post_update.ps1, one UAC prompt, protection stays on), then the profile as 管理节点 →
-        /// 保存并生效 would write it (AfterUpdate.ApplyProfile, no administrator: Clash Verge restarts, or the
-        /// built-in core composes its config again and makes its TUN anew; the network drops for a few seconds).
+        /// 保存并生效 would write it (AfterUpdate.ApplyProfile, no administrator: the built-in core composes its
+        /// config again and makes its TUN anew; the network drops for a few seconds).
         /// Declining the prompt does nothing at all.
         /// </summary>
         public void RunAfterUpdate(IWin32Window owner)
         {
             if (_after.Busy) return;
             CoreHost h = CoreHost.Current;
-            AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.CanEditProfile, h.IsBuiltin);
+            AfterUpdateNeeds n = AfterUpdate.Decide(_local, Paths.ScriptsDir != null, h.Installed, h.Installed);
             _after.Result = null;
             _after.Needs = n;
             if (n == null) { if (_form != null && !_form.IsDisposed) Render(); return; }
@@ -1008,7 +925,7 @@ namespace ExitLock
             }
             _after.Busy = true;
             _after.Status = L.T("正在应用新配置…", "applying the new profile…");
-            ExpectExitChange(); // Clash Verge restarts: the exit may answer from another node for a moment
+            ExpectExitChange(); // the core makes its TUN anew: the exit may answer from another node for a moment
             if (_form != null && !_form.IsDisposed) Render();
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1077,11 +994,11 @@ namespace ExitLock
             if ((DateTime.Now - _subsCheck).TotalMinutes < 10) return;
             _subsCheck = DateTime.Now;
             if (_subsChecking || !SubscriptionSync.CheckOn || (DateTime.Now - _started).TotalMinutes < 5 || JustResumed) return;
-            if ((_verdict.State != Overall.Protected && _verdict.State != Overall.OverseasDown) || CoreHost.Current.IsClient) return;
+            if ((_verdict.State != Overall.Protected && _verdict.State != Overall.OverseasDown) || !CoreHost.Current.Installed) return;
             List<SubscriptionEntry> due = SubscriptionSync.Read().Where(s => s.Nodes.Count > 0 && Due(s.Checked) && !RetryLater(s.Url)).ToList();
             if (due.Count == 0) return;
             // 管理节点 open (its own pending changes) or 一键补齐 running: nothing is applied from here
-            bool mayApply = !(_form != null && !_form.IsDisposed && _form.NodesOpen) && !_after.Busy && CoreHost.Current.CanEditProfile && !OtherRunBusy;
+            bool mayApply = !(_form != null && !_form.IsDisposed && _form.NodesOpen) && !_after.Busy && CoreHost.Current.Installed && !OtherRunBusy;
             _subsChecking = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -1261,20 +1178,20 @@ namespace ExitLock
                 if (ed == null || ed.JumpGroup == null || ed.JumpProblem != null) return null;
                 if (JustResumed) return null; // (a check started before the sleep: the network may not be back)
                 List<string> members;
-                string now = Verge.GroupNow(ed.JumpGroup, out members);
+                string now = CoreApi.GroupNow(ed.JumpGroup, out members);
                 if (now == null || members == null) return null;
                 if (ed.Jumps.Any(j => j.Dead && j.Name == now)) return null;
                 string why;
-                if (Verge.Delay(now, out why).HasValue) return null;
+                if (CoreApi.Delay(now, out why).HasValue) return null;
                 var tries = new List<string>();
                 if (ed.AutoJumpGroup != null && ed.AutoJumpGroup != now) tries.Add(ed.AutoJumpGroup);
                 tries.AddRange(ed.JumpOrder.Where(j => j != now && j != ed.AutoJumpGroup && ed.Jumps.Any(x => x.Name == j && x.IsProxy && !x.Dead)));
                 foreach (string t in tries.Where(members.Contains))
                 {
-                    if (!Verge.Delay(t, out why).HasValue) continue;
+                    if (!CoreApi.Delay(t, out why).HasValue) continue;
                     // only the jump: with 只用跳板 it is the exit too, so the exit check expects a new IP
                     Post(ExpectExitChange);
-                    string err = Verge.Select(ed.JumpGroup, t);
+                    string err = CoreApi.Select(ed.JumpGroup, t);
                     if (err != null) { App.Log("subscription check: could not switch the jump: " + err); return null; }
                     App.Log("subscription check: the jump in use did not answer; switched the jump group to another that does");
                     return t;
@@ -1343,8 +1260,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// The quiet tests, once the last run of them (by hand, after 开启保护, after a Clash Verge update
-        /// or by this) is 7 days old: only while protected with Claude going through (test 4 opens
+        /// The quiet tests, once the last run of them (by hand, after 开启保护 or by this) is 7 days old: only while protected with Claude going through (test 4 opens
         /// claude.ai), not in the first 10 minutes after start, and never beside another run.
         /// A balloon only when something failed.
         /// </summary>
@@ -1377,28 +1293,6 @@ namespace ExitLock
                 TestResult first = r.Tests.First(t => t.State == "FAIL");
                 Balloon(15000, L.T("每周自动验收：" + fail + " 项未通过", "Weekly acceptance: " + fail + " test" + (fail == 1 ? "" : "s") + " failed"),
                     RunnerForm.TestLabel(first.Number) + ". " + RunnerForm.TestName(first.Number) + "\n" + L.T("点击查看详情。", "Click for details."),
-                    ToolTipIcon.Warning, OpenAcceptance);
-            }
-            RefreshNow();
-        }
-
-        void OnVergeAcceptance(string version, QuietRun r)
-        {
-            int pass = r.Tests.Count(t => t.State == "PASS"), fail = r.Tests.Count(t => t.State == "FAIL");
-            if (r.Tests.Count == 0)
-                Balloon(10000, L.T("Clash Verge 更新后的自动验收未完成", "The acceptance run after the Clash Verge update did not finish"),
-                    L.T("点击打开「验收」页查看日志，或手动运行普通验收。", "Click to open the Acceptance page and see the log, or run the quiet tests yourself."),
-                    ToolTipIcon.Warning, OpenAcceptance);
-            else if (fail == 0)
-                Balloon(8000, L.T("Clash Verge " + version + "：普通验收全部通过", "Clash Verge " + version + ": all quiet tests passed"),
-                    L.T("更新后断网保护和防泄漏设置均正常（通过 " + pass + " 项）。", "Protection and the leak settings work after the update (" + pass + " passed)."),
-                    ToolTipIcon.Info, OpenAcceptance);
-            else
-            {
-                TestResult first = r.Tests.First(t => t.State == "FAIL");
-                Balloon(15000, L.T("Clash Verge 更新后，普通验收有 " + fail + " 项未通过", "After the Clash Verge update, " + fail + " quiet test" + (fail == 1 ? "" : "s") + " failed"),
-                    RunnerForm.TestLabel(first.Number) + ". " + RunnerForm.TestName(first.Number) + "\n" +
-                    L.T("点击查看详情。更新可能关闭了虚拟网卡或服务模式，请在 Clash Verge 中检查。", "Click for details. The update may have turned off TUN or service mode: check them in Clash Verge."),
                     ToolTipIcon.Warning, OpenAcceptance);
             }
             RefreshNow();
@@ -1574,13 +1468,10 @@ namespace ExitLock
             // One item: off while protected, resume while paused, on otherwise (on a fresh machine it opens the wizard).
             _miToggle.Text = on ? L.T("关闭断网保护（临时）…", "Turn protection off (for now)…") : paused ? L.T("立即恢复断网保护", "Resume protection now") : deployed ? L.T("开启断网保护", "Turn protection on") : L.T("开始部署…", "Start setup…");
             _miToggle.Enabled = on ? deployed : Paths.ScriptsDir != null;
-            _miPause.Visible = on && !l.VergeQuit;
+            _miPause.Visible = on;
             _miPause.Enabled = Paths.ScriptsDir != null;
             _miRestore.Enabled = RestoreAvailable;
             _miAcceptance.Enabled = Paths.ScriptsDir != null;
-            CoreHost host = CoreHost.Current;
-            _miOpenClient.Visible = !host.IsBuiltin; // the built-in core has no window
-            _miOpenClient.Text = L.T("打开 ", "Open ") + host.Name;
             bool auto = false;
             try { auto = Shell.AutostartEnabled; } catch { }
             _miAutostart.Checked = auto;
@@ -1591,26 +1482,74 @@ namespace ExitLock
 
         public void RunAcceptance(IWin32Window owner)
         {
+            if (MoveFirst(owner)) return;
             RunAction(ScriptAction.Acceptance(), owner);
         }
 
-        /// <summary>破坏性验收 (the scripts' 9-11; briefly offline), after a confirmation.</summary>
-        public void RunDisruptive(IWin32Window owner)
+        /// <summary>
+        /// An older version's core still carries the traffic: the tests (this version's, for the built-in
+        /// core) would fail on it, so 改用内置内核 comes first. True when told so.
+        /// </summary>
+        bool MoveFirst(IWin32Window owner)
         {
-            CoreHost host = CoreHost.Current;
-            if (host.IsClient)
+            if (!NeedsBuiltin) return false;
+            Dialog.Show(owner ?? _form, L.T("从本版本起，ExitLock 只使用内置内核。请先在概览中点击「改用内置内核」，再运行验收。", "From this version on, ExitLock uses only the built-in core. Click Move to the built-in core on the overview first, then run the tests."), "ExitLock");
+            return true;
+        }
+
+        /// <summary>Set up by 0.15.0 or earlier with Clash Verge's core or another client's (LegacyCore): 改用内置内核 is pending.</summary>
+        public bool NeedsBuiltin { get { LocalState l = _local; return l != null && l.NeedsBuiltin; } }
+
+        /// <summary>
+        /// 改用内置内核: Clash Verge's profile (ExitLock's own) goes to the built-in core as it is, which is
+        /// installed and protection turned on again in one administrator run (scripts\setup_builtin.ps1
+        /// -Move); the filters let the new core out as soon as it is recorded, so the real IP never shows.
+        /// Another client's nodes (or a profile ExitLock did not write) are taken again by the setup wizard.
+        /// </summary>
+        public void MoveToBuiltin(IWin32Window owner)
+        {
+            owner = owner ?? _form;
+            if (Paths.ScriptsDir == null) { Dialog.Show(owner, L.T("未找到 scripts 文件夹，请从完整的发布包运行 ExitLock。", "The scripts folder was not found. Run ExitLock from the complete release folder."), "ExitLock"); return; }
+            string profileFile, configFile, error;
+            if (!LegacyCore.Prepare(out profileFile, out configFile, out error))
             {
-                Dialog.Show(owner, L.T("破坏性验收目前支持 Clash Verge 和内置内核。", "The disruptive acceptance works with Clash Verge and the built-in core only for now."), "ExitLock");
+                App.Log("move to the built-in core: the wizard instead (" + error + ")");
+                DialogResult w = Dialog.Show(owner,
+                    error + "\n\n" + L.T("请在部署向导中粘贴节点链接或订阅地址，向导会安装内置内核并重新开启断网保护。在此之前断网保护仍按原方式生效。",
+                                           "Paste the node links or subscription address in the setup wizard; it installs the built-in core and turns protection on again. Until then protection works as before."),
+                    L.T("ExitLock · 改用内置内核", "ExitLock · Move to the built-in core"), MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
+                    L.T("打开部署向导", "Open the setup wizard"), L.T("稍后", "Later"));
+                if (w == DialogResult.Yes) ShowWizard();
                 return;
             }
             DialogResult r = Dialog.Show(owner,
+                L.T("从本版本起，ExitLock 只使用自带的内置内核，不再使用 Clash Verge。\n\n", "From this version on, ExitLock uses only its own built-in core, not Clash Verge.\n\n") +
+                L.T("• 沿用 Clash Verge 中由 ExitLock 写入的节点和设置，代理端口保持 " + LegacyCore.VergePort() + "\n", "• The nodes and settings ExitLock wrote into Clash Verge carry over, and the proxy port stays " + LegacyCore.VergePort() + "\n") +
+                L.T("• 退出 Clash Verge 并关闭其开机自启（Clash Verge 本身保留，之后可自行卸载）\n", "• Clash Verge is quit and its start at login turned off (Clash Verge itself stays; uninstall it later if you like)\n") +
+                L.T("• 安装内置内核，并重新开启断网保护\n\n", "• The built-in core is installed, and protection is turned on again\n\n") +
+                L.T("将弹出一次管理员确认，约需 1 分钟。期间断网保护的过滤规则一直有效，可能短暂断网，但不会经真实 IP 联网。", "Windows asks for administrator approval once; it takes about a minute. The protection filters stay on throughout: the network may drop for a moment, but nothing goes out with the real IP."),
+                L.T("ExitLock · 改用内置内核？", "ExitLock · Move to the built-in core?"), MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
+                L.T("改用内置内核", "Move"), L.T("稍后", "Later"));
+            if (r != DialogResult.Yes) { LegacyCore.Clean(); App.Log("move to the built-in core: later"); return; }
+            App.Log("move to the built-in core: started");
+            if (!RunAction(ScriptAction.MoveToBuiltin(configFile, profileFile), owner, code =>
+            {
+                LegacyCore.Clean();
+                App.Log("move to the built-in core: exit " + code);
+                if (code == 0) AcceptAfterOn();
+            }))
+                LegacyCore.Clean();
+        }
+
+        /// <summary>破坏性验收 (the scripts' 9, 10 and 13; briefly offline), after a confirmation.</summary>
+        public void RunDisruptive(IWin32Window owner)
+        {
+            if (MoveFirst(owner)) return;
+            DialogResult r = Dialog.Show(owner,
                 L.T("破坏性验收将依次模拟三种故障，检查程序是否会绕过代理、使用真实 IP 联网：\n\n", "The disruptive acceptance causes three faults one after another and checks that no program goes around the proxy with the real IP:\n\n") +
                 L.T("• 1：将出口临时切换到不可用的节点（只用住宅时临时屏蔽住宅），结束后切换回原节点。\n", "• 1: switches the exit to a dead node for a while (with residential only, blocks the residential for a while), then switches back.\n") +
-                (host.IsBuiltin
-                    ? L.T("• 2：停止内置内核，结束后重新启动。\n", "• 2: stops the built-in core, then starts it again.\n") +
-                      L.T("• 3：强制结束内置内核（模拟意外退出），等待自愈任务自动将其恢复，最长约 2 分钟。\n\n", "• 3: ends the built-in core without warning (as in a crash) and waits for the watchdog to start it again, up to about 2 minutes.\n\n")
-                    : L.T("• 2：停止 Clash Verge 服务，结束后重新启动。\n", "• 2: stops the Clash Verge service, then starts it again.\n") +
-                      L.T("• 3：退出 Clash Verge 界面，结束后重新打开。\n\n", "• 3: closes the Clash Verge window, then opens it again.\n\n")) +
+                L.T("• 2：停止内置内核，结束后重新启动。\n", "• 2: stops the built-in core, then starts it again.\n") +
+                L.T("• 3：强制结束内置内核（模拟意外退出），等待自愈任务自动将其恢复，最长约 2 分钟。\n\n", "• 3: ends the built-in core without warning (as in a crash) and waits for the watchdog to start it again, up to about 2 minutes.\n\n") +
                 L.T("约需 2-5 分钟，期间短暂断网，每项结束后自动恢复。需要管理员确认（UAC），开始后无法中途停止。", "It takes about 2-5 minutes. The network drops for short spells and comes back after each step. It needs administrator approval (UAC) and cannot be stopped once started."),
                 L.T("ExitLock · 运行破坏性验收？", "ExitLock · Run the disruptive acceptance?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("开始验收", "Start"), L.T("暂不运行", "Not now"));
@@ -1687,15 +1626,6 @@ namespace ExitLock
             RunAction(ScriptAction.Resume(), owner);
         }
 
-        /// <summary>
-        /// 设置 → 退出 Clash Verge 后直接联网 (UAC). The script brings the helper scripts up to date
-        /// first, so the watchdog knows the setting; <paramref name="done"/> runs on the UI thread after.
-        /// </summary>
-        public void SetVergeQuit(IWin32Window owner, bool direct, Action done)
-        {
-            if (!RunAction(ScriptAction.VergeQuit(direct), owner, code => { if (done != null) Post(done); }) && done != null) done();
-        }
-
         /// <summary>更新自愈任务: this version's helper scripts into the guard dir (UAC), protection stays on.</summary>
         public void UpdateHelpers(IWin32Window owner)
         {
@@ -1712,8 +1642,7 @@ namespace ExitLock
                 L.T("关闭后，代理一旦断开，所有程序将直接使用真实 IP 联网，不再自动断网。\n\n", "Once it is off, every program uses your real IP as soon as the proxy drops, and the network is no longer cut.\n\n") +
                 L.T("• 接下来将弹出管理员确认（UAC），选择「是」后立即执行，中途无法停止。\n", "• Windows asks for administrator approval (UAC) next; after Yes it runs at once and cannot be stopped.\n") +
                 L.T("• 如为误操作，可在执行页面点击「重新开启保护」，约 30 秒即可恢复。\n\n", "• If this is a mistake, the run page has Turn protection back on, which takes about 30 seconds.\n\n") +
-                (CoreHost.Current.IsBuiltin ? L.T("如仅为无法上网，请先等待约 1 分钟，自愈任务会自动重新启动内置内核。", "If you only cannot get online, wait about a minute first: the watchdog starts the built-in core again.")
-                                            : CoreHost.For(L.T("如仅为无法上网，请先打开 Clash Verge 并等待约 1 分钟。", "If you only cannot get online, open Clash Verge first and wait about a minute."))),
+                L.T("如仅为无法上网，请先等待约 1 分钟，自愈任务会自动重新启动内置内核。", "If you only cannot get online, wait about a minute first: the watchdog starts the built-in core again."),
                 L.T("ExitLock · 确定要关闭断网保护吗？", "ExitLock · Turn protection off?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("关闭保护", "Turn off"), L.T("暂不关闭", "Keep it on"));
             return r == DialogResult.Yes;
@@ -1730,13 +1659,8 @@ namespace ExitLock
             LocalState l = _local;
             if (Legacy.Installed) { OfferTakeover(owner); return; }
             if (l == null || !l.Deployed) { ShowWizard(); return; }
-            // Clash Verge quit: its TUN (and maybe its service) is gone, which deploy.ps1 needs; opened
-            // here as the user, deploy.ps1 waits for them.
-            if (CoreHost.Current.IsVerge && !CoreCheck.Running("clash-verge"))
-            {
-                string exe = Paths.FindClashVergeExe();
-                if (exe != null) { App.Log("on: Clash Verge not running, opening it"); Shell.Open(exe); }
-            }
+            // an older version's core: protection comes back on with the move to the built-in core
+            if (l.NeedsBuiltin) { MoveToBuiltin(owner); return; }
             // Quick: the filters go in (about 10 s), and the acceptance follows in the background.
             RunAction(ScriptAction.On("auto", true), owner, code => { if (code == 0) AcceptAfterOn(); });
         }
@@ -1755,12 +1679,10 @@ namespace ExitLock
                 L.T("ExitLock · 接管旧版安装？", "ExitLock · Take over the old install?"), MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
                 L.T("接管", "Take over"), L.T("稍后", "Later"));
             if (r != DialogResult.Yes) { App.Log("takeover: later"); return; }
-            // The old install guarded Clash Verge when it named no other core (its core-host.txt).
-            if (!File.Exists(Path.Combine(Legacy.GuardDir, "core-host.txt")) && !CoreCheck.Running("clash-verge"))
-            {
-                string exe = Paths.FindClashVergeExe();
-                if (exe != null) { App.Log("takeover: Clash Verge not running, opening it"); Shell.Open(exe); }
-            }
+            // The old install guarded Clash Verge (or another client) unless its core-host.txt names the
+            // built-in core: then the move to the built-in core takes it over (core_install.ps1 runs
+            // migrate_legacy.ps1 first, as deploy.ps1 does).
+            if (!Legacy.HadBuiltin) { MoveToBuiltin(owner); return; }
             RunAction(ScriptAction.On("auto", true), owner ?? _form, code => { if (code == 0) { Shell.RepairShortcuts(); AcceptAfterOn(); } });
         }
 
@@ -1828,12 +1750,7 @@ namespace ExitLock
             DialogResult r = Dialog.Show(owner,
                 L.T("恢复到部署 ExitLock 之前的状态：\n\n", "Restores the state from before ExitLock was installed:\n\n") +
                 L.T("• 删除 ExitLock 的过滤规则、自愈任务和直连程序列表（旧版修改过的防火墙设置也一并还原）\n", "• Removes ExitLock's filters, watchdog tasks and direct program list (and undoes firewall settings changed by old versions)\n") +
-                (CoreHost.Current.IsBuiltin
-                    ? L.T("• 停止并移除内置内核（节点配置保留在 C:\\ProgramData\\ExitLock\\core）\n\n", "• Stops and removes the built-in core (the node profile stays in C:\\ProgramData\\ExitLock\\core)\n\n")
-                    : CoreHost.Current.IsClient
-                    ? CoreHost.Current.Name + L.T(" 及其设置保持不变\n\n", " and its settings stay as they are\n\n")
-                    : L.T("• Clash Verge 配置恢复为部署前的备份\n", "• Puts back the Clash Verge profile from the backup made before the install\n") +
-                      L.T("• 部署前使用 v2rayN 的，将切换回 v2rayN\n\n", "• Switches back to v2rayN if it was in use before the install\n\n")) +
+                L.T("• 停止并移除内置内核（节点配置保留在 C:\\ProgramData\\ExitLock\\core）\n\n", "• Stops and removes the built-in core (the node profile stays in C:\\ProgramData\\ExitLock\\core)\n\n") +
                 L.T("如只需临时关闭保护，请使用「关闭断网保护」。", "To turn protection off for a while, use Turn protection off instead."),
                 L.T("ExitLock · 恢复到部署前？", "ExitLock · Restore the pre-install state?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("恢复到部署前", "Restore"), L.T("取消", "Cancel"));
@@ -1963,25 +1880,6 @@ namespace ExitLock
             _form.OpenHelp();
         }
 
-        public void OpenClashVerge()
-        {
-            CoreHost h = CoreHost.Current;
-            if (h.IsClient)
-            {
-                // the other client's window
-                if (h.Gui.Length > 0 && File.Exists(h.Gui)) Shell.Open(h.Gui);
-                else Dialog.Show(L.T("未找到 ", "") + h.Name + L.T(" 的程序。", " was not found."), "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            string exe = Paths.FindClashVergeExe();
-            if (exe == null)
-            {
-                Dialog.Show(L.T("未找到 Clash Verge。", "Clash Verge was not found."), "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            Shell.Open(exe);
-        }
-
         public bool AutostartOn
         {
             get
@@ -2084,37 +1982,17 @@ namespace ExitLock
         public static string QuitCaption { get { return L.T("ExitLock · 退出 ExitLock？", "ExitLock · Quit ExitLock?"); } }
         public static string QuitOffLabel { get { return L.T("关闭保护并退出", "Turn off and quit"); } }
         public static string QuitKeepLabel { get { return L.T("保持保护并退出", "Keep it on and quit"); } }
-        /// <summary>What quitting leaves behind; <paramref name="direct"/>: 退出 Clash Verge 后直接联网 is on (and the watchdog knows it).</summary>
-        public static string QuitText(bool direct)
+        /// <summary>What quitting leaves behind.</summary>
+        public static string QuitText()
         {
-            if (CoreHost.Current.IsBuiltin)
-                return L.T("退出后断网保护仍然有效，重启电脑也不会解除。内置内核由系统任务运行，退出 ExitLock 不影响上网。\n\n", "Protection stays on after you quit, even across a restart. The built-in core runs as a system task, so quitting ExitLock does not affect getting online.\n\n") +
+            return L.T("退出后断网保护仍然有效，重启电脑也不会解除。内置内核由系统任务运行，退出 ExitLock 不影响上网。\n\n", "Protection stays on after you quit, even across a restart. The built-in core runs as a system task, so quitting ExitLock does not affect getting online.\n\n") +
                        L.T("选择「关闭保护并退出」：断网保护和内置内核将一并关闭，此后所有程序直接使用真实 IP 上网（将弹出管理员确认）。", "Turn off and quit switches protection off and stops the built-in core too; after that every program goes online directly with your real IP (Windows asks for administrator approval).");
-            return CoreHost.For(VergeQuitText(direct));
         }
-
-        static string VergeQuitText(bool direct)
-        {
-            string head = L.T("退出后断网保护仍然有效，重启电脑也不会解除：\n\n", "Protection stays on after you quit, even across a restart:\n\n") +
-                          L.T("• Clash Verge 运行时：正常上网，海外流量经过代理。\n", "• With Clash Verge open: you get online as usual, overseas traffic through the proxy.\n");
-            string off = L.T("选择「关闭保护并退出」：断网保护和 Clash Verge（代理）将一并关闭，此后所有程序直接使用真实 IP 上网（将弹出管理员确认）。",
-                             "Turn off and quit switches protection off and quits Clash Verge (the proxy) too; after that every program goes online directly with your real IP (Windows asks for administrator approval).");
-            if (direct)
-                return head +
-                       L.T("• Clash Verge 也退出时：1-2 分钟后自动放行，所有程序直接使用真实 IP 联网；重新打开 Clash Verge 后保护自动恢复。\n\n", "• With Clash Verge quit too: after 1-2 minutes traffic goes out directly with your real IP; open Clash Verge again and protection comes back by itself.\n\n") +
-                       off;
-            return head +
-                   L.T("• Clash Verge 也退出时：所有程序均无法联网，真实 IP 不会泄漏。\n\n", "• With Clash Verge closed too: no program can get online, so your real IP cannot leak.\n\n") +
-                   off;
-        }
-
-        /// <summary>Quitting Clash Verge gives direct access here: the setting is on and the watchdog is this version's.</summary>
-        public static bool DirectOnQuit(LocalState l) { return l != null && !l.StrictVerge && !l.HelpersOutdated; }
 
         /// <summary>
         /// 退出 ExitLock from the menu or 设置. While protection is on it says what quitting leaves
-        /// behind (the filters stay; with Clash Verge closed too nothing gets online) and offers to turn
-        /// it off first, for going online without the proxy. Updates and signing out quit through
+        /// behind (the filters and the built-in core stay) and offers to turn it off first, for going
+        /// online without the proxy. Updates and signing out quit through
         /// ExitThread and do not ask.
         /// </summary>
         public void Quit(IWin32Window owner)
@@ -2122,32 +2000,26 @@ namespace ExitLock
             LocalState l = _local;
             bool on = l != null && l.ProtectionOn;
             if (!on) { ExitThread(); return; }
-            DialogResult r = Dialog.Show(owner, QuitText(DirectOnQuit(l)), QuitCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
+            DialogResult r = Dialog.Show(owner, QuitText(), QuitCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2, QuitOffLabel, QuitKeepLabel);
             if (r == DialogResult.No) { ExitThread(); return; }
             if (r != DialogResult.Yes) return;
-            // Clash Verge goes too (quit_verge.ps1), so the proxy stops with it; a folder without
-            // the script turns protection off only, as before.
-            string script = Paths.ScriptsDir == null ? null : Path.Combine(Paths.ScriptsDir, "quit_verge.ps1");
-            bool withVerge = script != null && File.Exists(script);
-            RunAction(withVerge ? ScriptAction.OffAndQuitVerge() : ScriptAction.Off(), owner, code =>
+            // The built-in core stops too (stop_core.ps1), so the proxy stops with it; an older version's core
+            // (改用内置内核 pending) or a folder without the script: protection off only.
+            string script = Paths.ScriptsDir == null ? null : Path.Combine(Paths.ScriptsDir, "stop_core.ps1");
+            bool withCore = script != null && File.Exists(script) && !l.NeedsBuiltin;
+            RunAction(withCore ? ScriptAction.OffAndStopCore() : ScriptAction.Off(), owner, code =>
             {
-                // 4: protection is off, but Clash Verge's TUN is still up. Anything else that is not 0
+                // 4: protection is off, but the core's TUN is still up. Anything else that is not 0
                 // left protection as it was: the runner page says what went wrong; ExitLock stays.
-                bool stillProxied = withVerge && code == 4;
+                bool stillProxied = withCore && code == 4;
                 if (code != 0 && !stillProxied) return;
-                App.Log("quit: protection turned off first" + (withVerge ? (stillProxied ? "; Clash Verge's TUN is still up" : "; Clash Verge quit") : ""));
-                bool builtin = CoreHost.Current.IsBuiltin;
-                string text = builtin && withVerge
-                    ? (stillProxied
-                        ? L.T("断网保护已关闭，但未能停止内置内核（原因见执行页日志），网络可能仍经过代理。\n\n请重新打开 ExitLock，在「设置」→「代理内核」中查看。", "Protection is off, but the built-in core did not stop (the run log says why), so traffic may still go through the proxy.\n\nOpen ExitLock again and look under Settings → Proxy core.")
-                        : L.T("断网保护和内置内核均已关闭，本机现在直接上网（真实 IP）。\n\n需要时请打开 ExitLock 重新开启断网保护，内置内核会一并启动。", "Protection and the built-in core are both off; this PC now goes online directly (your real IP).\n\nWhen you need it, open ExitLock and turn protection back on; the built-in core starts with it."))
-                    : !withVerge
-                    ? L.T("断网保护已关闭，现在可以退出 Clash Verge 直接上网。\n\n需要时请打开 ExitLock 重新开启断网保护。", "Protection is off. You can quit Clash Verge now and go online directly.\n\nWhen you need it again, open ExitLock and turn protection back on.")
+                App.Log("quit: protection turned off first" + (withCore ? (stillProxied ? "; the core's TUN is still up" : "; the core stopped") : ""));
+                string text = !withCore
+                    ? L.T("断网保护已关闭。\n\n需要时请打开 ExitLock 重新开启断网保护。", "Protection is off.\n\nWhen you need it again, open ExitLock and turn protection back on.")
                     : stillProxied
-                    ? L.T("断网保护已关闭，但未能自动停止 Clash Verge 的代理（原因见执行页日志），网络可能仍经过代理。\n\n请打开 Clash Verge，在其托盘菜单中选择「退出」，之后即可直接上网。", "Protection is off, but Clash Verge's proxy did not stop by itself (the run log says why), so traffic may still go through it.\n\nOpen Clash Verge and choose Quit in its tray menu; after that you go online directly.")
-                    : L.T("断网保护和 Clash Verge 均已关闭，本机现在直接上网（真实 IP）。\n\n需要代理时请打开 Clash Verge；需要断网保护时请打开 ExitLock 重新开启。", "Protection and Clash Verge are both off; this PC now goes online directly (your real IP).\n\nTo use the proxy, open Clash Verge; for protection, open ExitLock and turn it back on.");
-                if (!builtin) text = CoreHost.For(text);
+                    ? L.T("断网保护已关闭，但未能停止内置内核（原因见执行页日志），网络可能仍经过代理。\n\n请重新打开 ExitLock，在「设置」→「代理内核」中查看。", "Protection is off, but the built-in core did not stop (the run log says why), so traffic may still go through the proxy.\n\nOpen ExitLock again and look under Settings → Proxy core.")
+                    : L.T("断网保护和内置内核均已关闭，本机现在直接上网（真实 IP）。\n\n需要时请打开 ExitLock 重新开启断网保护，内置内核会一并启动。", "Protection and the built-in core are both off; this PC now goes online directly (your real IP).\n\nWhen you need it, open ExitLock and turn protection back on; the built-in core starts with it.");
                 Post(() =>
                 {
                     Dialog.Show(_form, text, "ExitLock", MessageBoxButtons.OK, stillProxied ? MessageBoxIcon.Warning : MessageBoxIcon.Information);

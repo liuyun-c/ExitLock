@@ -82,13 +82,13 @@ namespace ExitLock
     }
 
     /// <summary>
-    /// Edits the Clash Verge profile in use, in place: the jump nodes, the
+    /// Edits the built-in core's profile, in place: the jump nodes, the
     /// residential exits (a select group of SOCKS5 nodes that all take the same
     /// way out; one is in use at a time), and the rules that send other residential servers (the
     /// ones anti-detect browsers such as AdsPower connect to directly) through the
     /// jump. Every other line (rules, DNS, TUN, comments) stays byte-for-byte as it
-    /// was. It reads the block-style YAML that ExitLock, AI deploys and Clash
-    /// Verge write, and refuses anything it does not recognise instead of guessing.
+    /// was. It reads the block-style YAML that ExitLock and AI deploys write (and older
+    /// versions' Clash Verge), and refuses anything it does not recognise instead of guessing.
     /// </summary>
     sealed partial class ProfileEditor
     {
@@ -340,7 +340,7 @@ namespace ExitLock
             string type = eg.Get("type");
             if (!string.Equals(type, "select", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(L.T("海外出口组「", "The overseas exit group \"") + ExitGroup + L.T("」是 ", "\" is of type ") + (type.Length > 0 ? type : L.T("未知", "unknown")) +
-                    L.T(" 类型，包含多项时会自动切换 IP。如需「只用跳板」，请先在 Clash Verge 中将该组改为 select（手动选择）", ", which changes IP by itself when it holds several. For Jump only, first change this group to select (manual) in Clash Verge"));
+                    L.T(" 类型，包含多项时会自动切换 IP。如需「只用跳板」，请在部署向导中重新生成配置", ", which changes IP by itself when it holds several. For Jump only, generate the profile again with the setup wizard"));
             var legacy = new List<string>(LegacyJumpExits);
             bool had = JumpOnlyOption;
             Mutate(() =>
@@ -398,10 +398,10 @@ namespace ExitLock
             if (e.Auto) { RemoveAutoJump(); return; }
             if (Jumps.Count(j => !j.Dead && !j.Auto) <= 1) throw new InvalidOperationException(L.T("至少需要保留一个跳板", "At least one jump must stay"));
             if (_rules.Any(r => RuleTarget(r) == name))
-                throw new InvalidOperationException(L.T("有规则直接指向「", "A rule points straight at \"") + name + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(L.T("有规则直接指向「", "A rule points straight at \"") + name + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
             YamlItem p = e.IsProxy ? Proxy(name) : null;
             if (p != null && _proxies.Any(x => x != p && x.Get("dialer-proxy") == name))
-                throw new InvalidOperationException(L.T("有节点将「", "A node uses \"") + name + L.T("」用作 dialer-proxy，此类配置请在 Clash Verge 中手动修改", "\" as its dialer-proxy; change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(L.T("有节点将「", "A node uses \"") + name + L.T("」用作 dialer-proxy，ExitLock 无法自动修改此类配置", "\" as its dialer-proxy; ExitLock cannot change a profile like this by itself"));
 
             var deletes = new List<int>();
             foreach (YamlItem g in _groups)
@@ -435,7 +435,7 @@ namespace ExitLock
                 throw new InvalidOperationException(L.T("跳板组「", "The jump group \"") + JumpGroup + L.T("」不是 select 类型，无法添加自动切换", "\" is not a select group, so automatic switching cannot be added"));
             List<string> real = Jumps.Where(j => !j.Dead && !j.Auto && j.IsProxy).Select(j => j.Name).ToList();
             if (real.Count < 2) throw new InvalidOperationException(L.T("至少需要两个跳板才能自动切换", "Automatic switching needs at least two jumps"));
-            if (jg.Flow) throw new InvalidOperationException(L.T("跳板组的写法无法识别，此类配置请在 Clash Verge 中手动修改", "The jump group is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+            if (jg.Flow) throw new InvalidOperationException(L.T("跳板组的写法无法识别，ExitLock 无法自动修改此类配置", "The jump group is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
             var used = new HashSet<string>(AllNames(), StringComparer.OrdinalIgnoreCase);
             foreach (string r in new[] { "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL" }) used.Add(r);
             bool cn = Regex.IsMatch(JumpGroup, @"[^\x00-\x7F]");
@@ -501,7 +501,7 @@ namespace ExitLock
                 {
                     if (gname == null) continue;
                     YamlItem g = Group(gname);
-                    if (g.Flow) throw new InvalidOperationException(L.T("「", "\"") + gname + L.T("」的写法无法识别，此类配置请在 Clash Verge 中手动修改", "\" is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+                    if (g.Flow) throw new InvalidOperationException(L.T("「", "\"") + gname + L.T("」的写法无法识别，ExitLock 无法自动修改此类配置", "\" is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
                     // the members that are jumps take the new order, in the places jumps had
                     Queue<string> next = new Queue<string>(order.Where(g.Members.Contains));
                     List<string> members = g.Members.Select(m => order.Contains(m) ? next.Dequeue() : m).ToList();
@@ -538,8 +538,8 @@ namespace ExitLock
             YamlItem auto = Group(name), jg = Group(JumpGroup);
             if (_rules.Any(r => RuleTarget(r) == name) || _proxies.Any(p => p.Get("dialer-proxy") == name) ||
                 _groups.Any(g => g != jg && g.Members.Contains(name)) || UsedOutsideSections(name))
-                throw new InvalidOperationException(L.T("配置中其他位置也引用了「", "Another part of the profile uses \"") + name + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
-            if (auto.Flow) throw new InvalidOperationException(L.T("「", "\"") + name + L.T("」的写法无法识别，此类配置请在 Clash Verge 中手动修改", "\" is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(L.T("配置中其他位置也引用了「", "Another part of the profile uses \"") + name + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
+            if (auto.Flow) throw new InvalidOperationException(L.T("「", "\"") + name + L.T("」的写法无法识别，ExitLock 无法自动修改此类配置", "\" is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
             Mutate(() =>
             {
                 var deletes = new List<int>();
@@ -637,9 +637,9 @@ namespace ExitLock
             RequireOk();
             List<AiService> missing = AiGroups.Where(a => a.Missing).Select(a => a.Service).ToList();
             if (missing.Count == 0)
-                throw new InvalidOperationException(ClaudeGroup != null ? L.T("已存在 AI 服务策略组", "The AI service groups are there already") : L.T("Claude 的规则不指向海外出口组，此类配置请在 Clash Verge 中手动修改", "The Claude rules do not point at the overseas exit group; change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(ClaudeGroup != null ? L.T("已存在 AI 服务策略组", "The AI service groups are there already") : L.T("Claude 的规则不指向海外出口组，ExitLock 无法自动修改此类配置", "The Claude rules do not point at the overseas exit group; ExitLock cannot change a profile like this by itself"));
             YamlItem eg = Group(ExitGroup);
-            if (eg == null || eg.Flow) throw new InvalidOperationException(L.T("海外出口组的写法无法识别，此类配置请在 Clash Verge 中手动修改", "The overseas exit group is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+            if (eg == null || eg.Flow) throw new InvalidOperationException(L.T("海外出口组的写法无法识别，ExitLock 无法自动修改此类配置", "The overseas exit group is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
             var names = new List<string>();
             Mutate(() =>
             {
@@ -754,7 +754,7 @@ namespace ExitLock
             string type = eg.Get("type");
             if (!string.Equals(type, "select", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(L.T("海外出口组「", "The overseas exit group \"") + ExitGroup + L.T("」是 ", "\" is of type ") + (type.Length > 0 ? type : L.T("未知", "unknown")) +
-                    L.T(" 类型，包含多个住宅时会自动切换 IP。如需添加住宅出口，请先在 Clash Verge 中将该组改为 select（手动选择）", ", which changes IP by itself when it holds several residentials. To add a residential exit, first change this group to select (manual) in Clash Verge"));
+                    L.T(" 类型，包含多个住宅时会自动切换 IP。如需添加住宅出口，请在部署向导中重新生成配置", ", which changes IP by itself when it holds several residentials. To add a residential exit, generate the profile again with the setup wizard"));
             YamlItem dup = _exits.FirstOrDefault(x => SameServer(x, r));
             if (dup != null) throw new InvalidOperationException(L.T("该住宅已是住宅出口「", "This residential is already the residential exit \"") + dup.Name + L.T("」", "\""));
 
@@ -816,7 +816,7 @@ namespace ExitLock
                 throw new InvalidOperationException(L.T("至少需要保留一个住宅出口（如需更换为其他住宅，请使用「更换选中的」）", "At least one residential exit must stay (to switch to another residential, use Replace selected)"));
             YamlItem eg = Group(ExitGroup);
             if (UsedElsewhere(name, eg))
-                throw new InvalidOperationException(L.T("「", "\"") + name + L.T("」在其他位置也被引用（其他组、规则或 DNS），此类配置请在 Clash Verge 中手动修改", "\" is used elsewhere too (other groups, rules or DNS); change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(L.T("「", "\"") + name + L.T("」在其他位置也被引用（其他组、规则或 DNS），ExitLock 无法自动修改此类配置", "\" is used elsewhere too (other groups, rules or DNS); ExitLock cannot change a profile like this by itself"));
             string hp = p.Get("server") + ":" + p.Port.ToString(CultureInfo.InvariantCulture);
             Mutate(() =>
             {
@@ -1053,21 +1053,21 @@ namespace ExitLock
             YamlItem auto = AutoJumpGroup != null ? Group(AutoJumpGroup) : null;
             if (auto != null && (_rules.Any(r => RuleTarget(r) == auto.Name) || _proxies.Any(p => p.Get("dialer-proxy") == auto.Name) ||
                                  _groups.Any(x => x != jg && x.Members.Contains(auto.Name)) || UsedOutsideSections(auto.Name)))
-                throw new InvalidOperationException(L.T("配置中其他位置也引用了「", "Another part of the profile uses \"") + auto.Name + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
+                throw new InvalidOperationException(L.T("配置中其他位置也引用了「", "Another part of the profile uses \"") + auto.Name + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
             var routeLines = new HashSet<int>(Routes.Select(r => r.Line));
             for (int i = 0; i < _rules.Count; i++)
                 if (RuleTarget(_rules[i]) == g && !routeLines.Contains(_ruleLines[i]))
-                    throw new InvalidOperationException(L.T("规则「", "The rule \"") + _rules[i] + L.T("」指向跳板组「", "\" points at the jump group \"") + g + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
+                    throw new InvalidOperationException(L.T("规则「", "The rule \"") + _rules[i] + L.T("」指向跳板组「", "\" points at the jump group \"") + g + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
             YamlItem other = _groups.FirstOrDefault(x => x != jg && x.Members.Contains(g));
-            if (other != null) throw new InvalidOperationException(L.T("组「", "The group \"") + other.Name + L.T("」中引用了跳板组「", "\" uses the jump group \"") + g + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
+            if (other != null) throw new InvalidOperationException(L.T("组「", "The group \"") + other.Name + L.T("」中引用了跳板组「", "\" uses the jump group \"") + g + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
             YamlItem dialing = _proxies.FirstOrDefault(p => !_exits.Contains(p) && p.Get("dialer-proxy") == g);
-            if (dialing != null) throw new InvalidOperationException(L.T("节点「", "The node \"") + dialing.Name + L.T("」同样经过跳板组「", "\" also goes through the jump group \"") + g + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
-            if (UsedOutsideSections(g)) throw new InvalidOperationException(L.T("DNS 或规则集中引用了跳板组「", "DNS or a rule set uses the jump group \"") + g + L.T("」，此类配置请在 Clash Verge 中手动修改", "\"; change a profile like this in Clash Verge by hand"));
+            if (dialing != null) throw new InvalidOperationException(L.T("节点「", "The node \"") + dialing.Name + L.T("」同样经过跳板组「", "\" also goes through the jump group \"") + g + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
+            if (UsedOutsideSections(g)) throw new InvalidOperationException(L.T("DNS 或规则集中引用了跳板组「", "DNS or a rule set uses the jump group \"") + g + L.T("」，ExitLock 无法自动修改此类配置", "\"; ExitLock cannot change a profile like this by itself"));
             var dialerLines = new List<int>();
             foreach (YamlItem x in _exits)
             {
                 int dl = KeyLineIndex(x, "dialer-proxy");
-                if (x.Flow || dl <= x.Start) throw new InvalidOperationException(L.T("住宅节点「", "The residential node \"") + x.Name + L.T("」的写法无法识别，此类配置请在 Clash Verge 中手动修改", "\" is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+                if (x.Flow || dl <= x.Start) throw new InvalidOperationException(L.T("住宅节点「", "The residential node \"") + x.Name + L.T("」的写法无法识别，ExitLock 无法自动修改此类配置", "\" is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
                 dialerLines.Add(dl);
             }
 
@@ -1105,7 +1105,7 @@ namespace ExitLock
             if (nodes == null || nodes.Count == 0) throw new InvalidOperationException(L.T("至少需要一个跳板节点", "At least one jump node is needed"));
             foreach (YamlItem x in _exits)
                 if (x.Flow || KeyLineIndex(x, "dialer-proxy") == x.Start)
-                    throw new InvalidOperationException(L.T("住宅节点「", "The residential node \"") + x.Name + L.T("」的写法无法识别，此类配置请在 Clash Verge 中手动修改", "\" is written in a way ExitLock does not know; change a profile like this in Clash Verge by hand"));
+                    throw new InvalidOperationException(L.T("住宅节点「", "The residential node \"") + x.Name + L.T("」的写法无法识别，ExitLock 无法自动修改此类配置", "\" is written in a way ExitLock does not know; ExitLock cannot change a profile like this by itself"));
             if (_groups.Count == 0) throw new InvalidOperationException(L.T("配置中没有 proxy-groups", "The profile has no proxy-groups"));
 
             // Chinese names when the deploy used them (跳板 / 死节点), template names otherwise.
@@ -1174,7 +1174,7 @@ namespace ExitLock
                         string.Join(L.T("；", "; "), nodes.Select(n => n.Summary)) + L.T("）", ")"));
         }
 
-        /// <summary>Strings the regenerated Clash Verge runtime config must contain once this profile is live.</summary>
+        /// <summary>Strings the built-in core's composed config must contain once this profile is live.</summary>
         public List<string> Needles()
         {
             var n = new List<string>();

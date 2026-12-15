@@ -31,10 +31,9 @@ namespace ExitLock
         public int OtherOutboundAllow = -1; // enabled outbound Allow outside ExitLock
         public ExitLockWfp.State Wfp;    // the WFP kill switch (scripts\wfp.cs), read without admin
         public bool TunUp;
-        public string TunName = "Meta"; // the adapter's name (Meta unless renamed in Clash Verge)
-        public bool ServiceInstalled;
-        public bool ServiceRunning;
-        public bool ClientRunning;
+        public string TunName = CoreHost.BuiltinTun; // the adapter's name
+        public bool ServiceInstalled;  // the built-in core is installed (core-host.txt names it)
+        public bool ServiceRunning;    // the built-in core runs
         public DateTime? WatchdogLast;
         public string WatchdogLastLine = "";
         public bool WatchdogFailed;
@@ -52,14 +51,10 @@ namespace ExitLock
         public List<string> DirectApps = new List<string>(); // programs set to go direct (direct-apps.txt)
         public FolderAcl.Result Folder;   // who else can change the program folder; null for a dev build
         public DateTime? PauseUntil;      // local time a pause (暂停保护) ends; null when there is none
-        public string VergeVersion = "";  // clash-verge.exe's file version; "" when not found
         public List<string> OtherClients = new List<string>(); // other proxy clients running (v2rayN, sing-box, xray...)
-        public string ForeignProxy;       // the system proxy when it points somewhere other than Clash Verge; else null
+        public string ForeignProxy;       // the system proxy when it points somewhere other than the built-in core; else null
         public bool HelpersOutdated;      // the watchdog (or another helper) in the guard dir is not this version's: 更新自愈任务
-        public DateTime? VergeQuitSince;  // local time the watchdog took the filters off because Clash Verge was quit; null otherwise
-        public bool StrictVerge;          // 退出 Clash Verge 后直接联网 is off (strict-verge.txt): the filters stay while it is quit
-        public bool CoreConflict;         // the watchdog found Clash Verge's core beside the chosen core lately (verge-core-conflict.txt)
-        public bool VergeUninstalled;     // the watchdog keeps the filters because Clash Verge is uninstalled (verge-uninstalled.txt)
+        public bool CoreConflict;         // the watchdog found Clash Verge's core beside the built-in core lately (verge-core-conflict.txt)
         public string CoreCrashing;       // ExitLock's own core keeps ending, the watchdog starts it again: what it said ("" for nothing); null when not lately (core-crashing.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
         public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
@@ -71,14 +66,11 @@ namespace ExitLock
         /// </summary>
         public bool Paused { get { return PauseUntil.HasValue && !OffFlag && !KillSwitchOn; } }
 
-        /// <summary>
-        /// Direct because Clash Verge is quit (退出 Clash Verge 后直接联网): the watchdog took the filters
-        /// off and puts them back within a minute of Clash Verge running again. Protection itself stays on.
-        /// </summary>
-        public bool VergeQuit { get { return VergeQuitSince.HasValue && !OffFlag && !Paused && !KillSwitchOn; } }
+        /// <summary>Protection is switched on: the filters are in place.</summary>
+        public bool ProtectionOn { get { return Deployed && !OffFlag && KillSwitchOn; } }
 
-        /// <summary>Protection is switched on: the filters are in place, or off only for a pause or a quit Clash Verge.</summary>
-        public bool ProtectionOn { get { return Deployed && !OffFlag && (KillSwitchOn || VergeQuit); } }
+        /// <summary>Set up by 0.15.0 or earlier with Clash Verge's core or another client's: to be moved to the built-in core (LegacyCore).</summary>
+        public bool NeedsBuiltin;
 
         /// <summary>Direct programs whose file is gone (an update moved them): they cannot go direct now.</summary>
         public List<string> MissingDirectApps { get { return DirectApps.Where(p => !ExitLock.DirectApps.Exists(p)).ToList(); } }
@@ -307,10 +299,8 @@ namespace ExitLock
         public Severity Severity;
         public string Headline = "";
         public string Advice = "";
-        /// <summary>TunDown because Clash Verge is not running (quit, or not started at login): the overview offers to open it.</summary>
-        public bool VergeClosed;
-        /// <summary>Off for now because Clash Verge is quit (LocalState.VergeQuit): direct, back when it runs again.</summary>
-        public bool VergeQuit;
+        /// <summary>Set up with an older version's core (LocalState.NeedsBuiltin): the overview offers 改用内置内核.</summary>
+        public bool NeedsBuiltin;
         /// <summary>Protected, but the helper scripts in the guard dir are older than this version: the overview offers 更新自愈任务.</summary>
         public bool UpdateHelpers;
         /// <summary>Protected, but these AI services wait on a new exit IP (AI 闸门): the overview offers 确认使用此 IP. Empty when not.</summary>
@@ -329,8 +319,8 @@ namespace ExitLock
         public const int WatchdogStaleMinutes = 5;
 
         /// <summary>
-        /// Which jump and which residential node overseas traffic uses now: the groups from Clash
-        /// Verge's current profile (as 管理节点 reads it), the members from the running core.
+        /// Which jump and which residential node overseas traffic uses now: the groups from the built-in
+        /// core's profile (as 管理节点 reads it), the members from the running core.
         /// Only reads; null when the profile or the core cannot tell.
         /// </summary>
         public static RouteInfo Route()
@@ -341,21 +331,21 @@ namespace ExitLock
             ProfileEditor ed = ProfileEditor.Load(path);
             if (ed.Problem != null || string.IsNullOrEmpty(ed.ExitGroup)) return null;
             List<string> all;
-            string now = Verge.GroupNow(ed.ExitGroup, out all);
+            string now = CoreApi.GroupNow(ed.ExitGroup, out all);
             if (string.IsNullOrEmpty(now)) return null;
             string jg = ed.JumpProblem == null ? ed.JumpGroup : null;
             var r = new RouteInfo();
-            if (jg != null && now == jg) r.Jump = Verge.GroupNow(jg, out all) ?? jg; // 只用跳板: the jump group itself
+            if (jg != null && now == jg) r.Jump = CoreApi.GroupNow(jg, out all) ?? jg; // 只用跳板: the jump group itself
             else if (ed.Jumps.Any(j => j.Name == now)) r.Jump = now;                   // an old-style jump node in the exit group
             else
             {
                 r.Residential = now;
-                if (ed.Chain && jg != null) r.Jump = Verge.GroupNow(jg, out all);
+                if (ed.Chain && jg != null) r.Jump = CoreApi.GroupNow(jg, out all);
             }
             // 跳板自动切换: the jump group uses its fallback group, which uses one of the jumps.
             if (r.Jump != null && r.Jump == ed.AutoJumpGroup)
             {
-                string inner = Verge.GroupNow(r.Jump, out all);
+                string inner = CoreApi.GroupNow(r.Jump, out all);
                 r.JumpAuto = true;
                 if (!string.IsNullOrEmpty(inner)) r.Jump = inner;
             }
@@ -366,7 +356,7 @@ namespace ExitLock
             foreach (ProfileEditor.AiGroupInfo g in ed.AiGroups)
             {
                 var a = new RouteInfo.AiRoute { Service = g.Service, Group = g.Group, Missing = g.Missing };
-                if (a.Group != null) a.Now = Verge.GroupNow(a.Group, out all);
+                if (a.Group != null) a.Now = CoreApi.GroupNow(a.Group, out all);
                 r.Ai.Add(a);
             }
             return r;
@@ -413,45 +403,16 @@ namespace ExitLock
 
             try
             {
-                NetworkInterface tun = Verge.FindTun();
+                NetworkInterface tun = CoreApi.FindTun();
                 s.TunUp = tun != null && tun.OperationalStatus == OperationalStatus.Up;
                 if (tun != null) s.TunName = tun.Name;
             }
             catch { s.TunUp = false; }
 
             CoreHost host = CoreHost.Current;
-            if (host.IsVerge || host.Service.Length > 0)
-            {
-                try
-                {
-                    using (var sc = new ServiceController(host.IsVerge ? "clash_verge_service" : host.Service))
-                    {
-                        ServiceControllerStatus st = sc.Status;
-                        s.ServiceInstalled = true;
-                        s.ServiceRunning = st == ServiceControllerStatus.Running;
-                    }
-                }
-                catch (InvalidOperationException) { s.ServiceInstalled = false; }
-                catch { }
-            }
-            else
-            {
-                // The built-in core (its task) or a client that runs its core itself: the core is the "service".
-                s.ServiceInstalled = true;
-                s.ServiceRunning = host.CoreRunning();
-            }
-
-            if (host.IsVerge)
-            {
-                try
-                {
-                    Process[] ps = Process.GetProcessesByName("clash-verge");
-                    s.ClientRunning = ps.Length > 0;
-                    foreach (Process p in ps) p.Dispose();
-                }
-                catch { }
-            }
-            else s.ClientRunning = host.GuiRunning();
+            s.ServiceInstalled = host.Installed;
+            s.ServiceRunning = host.CoreRunning();
+            s.NeedsBuiltin = LegacyCore.Needed(s);
             try { s.OtherClients = CoreCheck.OtherProxyClientsCached(); } catch { }
             try { s.ForeignProxy = CoreCheck.ForeignSystemProxy(); } catch { }
 
@@ -480,10 +441,7 @@ namespace ExitLock
             try { s.Folder = FolderAcl.Cached(); }
             catch (Exception e) { App.Log("folder acl: " + e.Message); }
             s.PauseUntil = ReadPause();
-            s.VergeQuitSince = ReadVergeQuit();
-            s.StrictVerge = File.Exists(Paths.StrictVergeFile);
             ReadWatchdogFlags(s);
-            s.VergeVersion = VergeVersion();
             s.HelpersOutdated = s.Deployed && HelpersOutdated();
             return s;
         }
@@ -547,9 +505,9 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// What the watchdog notes for the app: Clash Verge's core running beside the chosen core
+        /// What the watchdog notes for the app: Clash Verge's core running beside the built-in core
         /// (verge-core-conflict.txt, rewritten each minute it is found: recent means now), and the
-        /// filters kept because Clash Verge is uninstalled (verge-uninstalled.txt).
+        /// built-in core ending again and again (core-crashing.txt).
         /// </summary>
         static void ReadWatchdogFlags(LocalState s)
         {
@@ -557,7 +515,6 @@ namespace ExitLock
             {
                 var conflict = new FileInfo(Path.Combine(Paths.GuardDir, "verge-core-conflict.txt"));
                 s.CoreConflict = conflict.Exists && (DateTime.UtcNow - conflict.LastWriteTimeUtc).TotalMinutes < 20;
-                s.VergeUninstalled = File.Exists(Path.Combine(Paths.GuardDir, "verge-uninstalled.txt"));
             }
             catch { }
             try
@@ -568,41 +525,6 @@ namespace ExitLock
                     s.CoreCrashing = string.Join(" ", File.ReadAllLines(crash.FullName, Encoding.UTF8).Skip(1)).Trim();
             }
             catch { }
-        }
-
-        static DateTime? ReadVergeQuit()
-        {
-            try
-            {
-                if (!File.Exists(Paths.VergeClosedFile)) return null;
-                DateTime t;
-                if (DateTime.TryParse(File.ReadAllText(Paths.VergeClosedFile).Trim(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out t))
-                    return t.ToLocalTime();
-                return DateTime.Now;
-            }
-            catch { return null; }
-        }
-
-        static string _vergeExe, _vergeVersion = "";
-        static DateTime _vergeChecked;
-
-        /// <summary>Clash Verge's version (clash-verge.exe's file version), looked up at most once a minute.</summary>
-        static string VergeVersion()
-        {
-            if ((DateTime.Now - _vergeChecked).TotalSeconds < 60 && _vergeExe != null) return _vergeVersion;
-            _vergeChecked = DateTime.Now;
-            try
-            {
-                _vergeExe = Paths.FindClashVergeExe() ?? "";
-                _vergeVersion = _vergeExe.Length > 0 ? (FileVersionInfo.GetVersionInfo(_vergeExe).FileVersion ?? "").Trim() : "";
-            }
-            catch (Exception e)
-            {
-                App.Log("clash verge version: " + e.Message);
-                _vergeExe = "";
-                _vergeVersion = "";
-            }
-            return _vergeVersion;
         }
 
         static object GetProp(Type t, object o, string name, params object[] args)
@@ -948,9 +870,9 @@ namespace ExitLock
         /// <summary>
         /// The checks that reach overseas servers by name from this PC (STUN, the AI services' edges) may
         /// run: the WFP filters are on (<paramref name="guarded"/>) and protection is not switched off.
-        /// With the filters on there is no pause and no quit Clash Verge (those take them off), and a set-up
-        /// PC: what LetsDirect in the tray means, read without the local state. Without the filters (first
-        /// start before 开始部署, 暂停保护, Clash Verge quit with 退出后直接联网, protection off) the requests
+        /// With the filters on there is no pause (it takes them off), and a set-up PC: what LetsDirect in
+        /// the tray means, read without the local state. Without the filters (first start before 开始部署,
+        /// 暂停保护, protection off) the requests
         /// could leave from the real IP, so they are left out and the rows say why.
         /// </summary>
         internal static bool SafeForSlow(bool guarded)
@@ -1320,6 +1242,24 @@ namespace ExitLock
                 if (leak) v.Advice = L.T("海外网站目前看到的是国内 IP。\n", "Overseas sites see the domestic IP right now.\n") + v.Advice;
                 return v;
             }
+            if (l.NeedsBuiltin)
+            {
+                // Set up by 0.15.0 or earlier with Clash Verge's core or another client's: the filters and the
+                // older watchdog still guard that core, so the network works as before; this version reads only
+                // the built-in core, so its checks below would all read as down. Off or paused too: the move
+                // turns protection on again.
+                string now = l.OffFlag ? L.T("断网保护目前处于关闭状态，改用后将重新开启。", "Protection is off now; the move turns it on again.")
+                           : l.Paused ? L.T("断网保护目前处于暂停状态，改用后将重新开启。", "Protection is paused now; the move turns it on again.")
+                           : L.T("在此之前断网保护仍按原方式生效，真实 IP 不会泄漏。", "Until then protection works as before, and the real IP does not leak.");
+                v.State = Overall.Abnormal; v.Severity = Severity.Warn; v.NeedsBuiltin = true;
+                v.Headline = L.T("需要改用内置内核", "Move to the built-in core");
+                v.Advice = LegacyCore.Kind() == "client"
+                    ? L.T("从本版本起，ExitLock 只使用自带的内置内核。此前使用的其他客户端的节点保存在该客户端中，请点击「改用内置内核」，在部署向导中重新粘贴节点链接或订阅地址。\n" + now,
+                          "From this version on, ExitLock uses only its own built-in core. The nodes of the client used so far are in that client: click Move to the built-in core and paste the node links or subscription address in the setup wizard.\n" + now)
+                    : L.T("从本版本起，ExitLock 只使用自带的内置内核，不再使用 Clash Verge。点击「改用内置内核」，将沿用 Clash Verge 中的节点安装内置内核，并重新开启断网保护（弹出一次管理员确认，约 1 分钟，期间网络保持保护）。之后可卸载 Clash Verge。\n" + now,
+                          "From this version on, ExitLock uses only its own built-in core, not Clash Verge. Click Move to the built-in core: the built-in core is installed with the nodes from Clash Verge, and protection is turned on again (one administrator approval, about a minute; protection holds meanwhile). Clash Verge can be uninstalled afterwards.\n" + now);
+                return v;
+            }
             if (l.OffFlag)
             {
                 v.State = Overall.Off; v.Severity = Severity.Warn;
@@ -1338,15 +1278,6 @@ namespace ExitLock
                                : L.T("到时间后自愈任务将自动恢复保护（最多延迟 1 分钟），也可随时点击「立即恢复」。",
                                      "The watchdog turns it back on by then (at most a minute late). You can also click Resume now at any time."));
                 if (leak) v.Advice = L.T("海外网站目前看到的是国内 IP（真实 IP）。\n", "Overseas sites currently see your domestic (real) IP.\n") + v.Advice;
-                return v;
-            }
-            if (l.VergeQuit)
-            {
-                v.State = Overall.Off; v.Severity = Severity.Warn; v.VergeQuit = true;
-                v.Headline = CoreHost.For(L.T("Clash Verge 已退出，当前直连", "Clash Verge is quit: direct access"));
-                v.Advice = CoreHost.For(L.T("Clash Verge 退出期间，断网保护暂时放行，所有程序均使用真实 IP 联网。\n", "With Clash Verge quit, protection lets traffic through for now: every program uses your real IP.\n") +
-                           L.T("重新打开 Clash Verge 后，1 分钟内自动恢复保护。需要住宅 IP 的程序（例如 Claude）请在 Clash Verge 连接后再使用。",
-                               "Open Clash Verge again and protection is back within a minute. Wait until it connects before using anything that needs the residential IP, such as Claude."));
                 return v;
             }
             // Unreadable is not the same as open: judge by the other signals instead of alarming.
@@ -1393,52 +1324,16 @@ namespace ExitLock
                 v.State = Overall.Leak; v.Severity = Severity.Bad;
                 v.Headline = L.T("检测到泄漏：DNS 查询经过了国内服务器", "Leak: DNS queries go through domestic servers");
                 v.Advice = L.T("IP 未泄漏，但国内 DNS 服务器可以看到访问了哪些网站，网站也能判断出 DNS 位于国内。\n", "The IP does not leak, but domestic DNS servers see which sites you visit, and sites can tell your DNS is domestic.\n") +
-                           (CoreHost.Current.IsBuiltin
-                               ? L.T("请打开「管理节点」点击「保存并生效」；如仍未解决，请导出诊断包并提交到 GitHub Issues。", "Open Nodes and click Save and apply. If it stays like this, export diagnostics and send them to GitHub Issues.")
-                               : CoreHost.For(L.T("请在 Clash Verge 中确认「DNS 覆写」已关闭，再打开「管理节点」点击「保存并生效」；如仍未解决，请导出诊断包并提交到 GitHub Issues。", "Make sure DNS override is off in Clash Verge, then open Nodes and click Save and apply. If it stays like this, export diagnostics and send them to GitHub Issues.")));
-                return v;
-            }
-            if (!l.ClientRunning && !l.TunUp)
-            {
-                // Quit on purpose (to go online without the proxy) or not started at login: the
-                // filters let nothing out without its TUN. Say so, rather than send people to its
-                // settings. Unless strict, the watchdog takes them off once it has seen it quit.
-                v.State = Overall.TunDown; v.Severity = Severity.Warn; v.VergeClosed = true;
-                v.Headline = L.T("Clash Verge 未运行，网络已断开", "Clash Verge is not running: offline");
-                if (l.VergeUninstalled)
-                {
-                    v.Headline = L.T("Clash Verge 已卸载，网络已断开", "Clash Verge is uninstalled: offline");
-                    v.Advice = L.T("断网保护只放行经过 Clash Verge 的流量，Clash Verge 卸载后网络保持断开，真实 IP 不会泄漏。\n", "Protection only lets traffic out through Clash Verge, so with Clash Verge uninstalled the network stays cut and your real IP cannot leak.\n") +
-                               L.T("请重新安装 Clash Verge；如不再使用，请关闭断网保护，或在「设置」中「恢复到部署前」。", "Install Clash Verge again. If you no longer use it, turn protection off, or use Restore the pre-install state in Settings.");
-                }
-                else if (l.StrictVerge)
-                    v.Advice = L.T("断网保护只放行经过 Clash Verge 的流量，且设置中已关闭「退出 Clash Verge 后直接联网」，因此 Clash Verge 退出后网络保持断开，真实 IP 不会泄漏。\n", "Protection only lets traffic out through Clash Verge, and \"Go online directly when Clash Verge is quit\" is off in Settings, so the network stays cut while Clash Verge is closed and your real IP cannot leak.\n") +
-                               L.T("点击「打开 Clash Verge」，连接后网络自动恢复。如需不经代理直接上网，请先关闭断网保护，或在设置中开启该选项。", "Click Open Clash Verge; the network comes back once it connects. To go online without the proxy, turn protection off, or turn that setting on.");
-                else if (l.HelpersOutdated)
-                {
-                    v.UpdateHelpers = true;
-                    v.Advice = L.T("系统中的自愈任务为旧版本，Clash Verge 退出后会持续断网。点击「更新自愈任务」（将弹出管理员确认）后，退出 Clash Verge 约 1 分钟即自动放行直连。\n", "The watchdog on this PC is an older version, which keeps the network cut while Clash Verge is closed. Click Update the watchdog (Windows asks for administrator approval); after that, quitting Clash Verge lets traffic through directly in about a minute.\n") +
-                               L.T("如需使用代理，请点击「打开 Clash Verge」，连接后网络自动恢复。", "To use the proxy, click Open Clash Verge; the network comes back once it connects.");
-                }
-                else
-                    v.Advice = L.T("如已主动退出 Clash Verge，断网保护将在 1-2 分钟后自动放行，直接使用真实 IP 上网（仅当本次登录 Windows 后 Clash Verge 运行过；尚未启动过时网络保持断开，等待它启动）。\n", "If you quit Clash Verge, protection lets traffic through directly (your real IP) in 1-2 minutes. That needs Clash Verge to have run since you signed in to Windows; until it has, the network stays cut while it starts.\n") +
-                               L.T("如需使用代理，请点击「打开 Clash Verge」，连接后网络自动恢复。", "To use the proxy, click Open Clash Verge; the network comes back once it connects.");
-                v.Headline = CoreHost.For(v.Headline);
-                v.Advice = CoreHost.For(v.Advice) + OthersAdvice(l, "\n");
+                           L.T("请打开「管理节点」点击「保存并生效」；如仍未解决，请导出诊断包并提交到 GitHub Issues。", "Open Nodes and click Save and apply. If it stays like this, export diagnostics and send them to GitHub Issues.");
                 return v;
             }
             if (!l.ServiceRunning || !l.TunUp)
             {
                 v.State = Overall.TunDown; v.Severity = Severity.Warn;
-                CoreHost host = CoreHost.Current;
                 v.Headline = l.ServiceRunning ? L.T("虚拟网卡（TUN）未连接", "The virtual adapter (TUN) is not connected")
-                           : host.IsBuiltin ? L.T("内置内核未运行", "The built-in core is not running")
-                           : host.IsClient && host.Service.Length == 0 ? host.Name + L.T(" 的内核未运行", "'s core is not running")
-                           : CoreHost.For(L.T("Clash Verge 服务未运行", "The Clash Verge service is not running"));
+                           : L.T("内置内核未运行", "The built-in core is not running");
                 v.Advice = L.T("目前所有程序均无法联网，这是断网保护在生效，IP 不会泄漏。\n", "No program can get online right now. That is protection at work, and the IP does not leak.\n") +
-                           (host.IsBuiltin
-                               ? L.T("自愈任务每分钟检查一次，会自动重新启动内置内核；如数分钟后仍未恢复，请在「遇到问题」页点击「重启内核」。", "The watchdog checks every minute and starts the built-in core again; if it is not back within a few minutes, click Restart the core on the Help page.")
-                               : CoreHost.For(L.T("请打开 Clash Verge → 设置 → 虚拟网卡模式，确认已开启；如提示安装服务，点击「安装服务」。", "Open Clash Verge → Settings → TUN mode and make sure it is on; if it asks to install the service, click Install service."))) +
+                           L.T("自愈任务每分钟检查一次，会自动重新启动内置内核；如数分钟后仍未恢复，请在「遇到问题」页点击「重启内核」。", "The watchdog checks every minute and starts the built-in core again; if it is not back within a few minutes, click Restart the core on the Help page.") +
                            OthersAdvice(l, "\n");
                 return v;
             }
@@ -1447,9 +1342,8 @@ namespace ExitLock
                 v.State = Overall.AllDown; v.Severity = Severity.Warn;
                 v.Headline = L.T("国内外网站均无法连接", "Neither domestic nor overseas sites can be reached");
                 v.Advice = OthersAdvice(l, "") ?? "";
-                v.Advice += (v.Advice.Length > 0 ? "\n" : "") + (CoreHost.Current.IsBuiltin
-                    ? L.T("内置内核可能已停止响应，请在「遇到问题」页点击「重启内核」。\n断网保护仍在生效，IP 不会泄漏。", "The built-in core may have stopped responding: click Restart the core on the Help page.\nProtection is still on, and the IP does not leak.")
-                    : CoreHost.For(L.T("Clash Verge 内核可能已停止响应，请在 Clash Verge 中重启内核，或退出后重新打开。\n断网保护仍在生效，IP 不会泄漏。", "The Clash Verge core may have stopped responding: restart the core in Clash Verge, or quit and open it again.\nProtection is still on, and the IP does not leak."))) +
+                v.Advice += (v.Advice.Length > 0 ? "\n" : "") +
+                    L.T("内置内核可能已停止响应，请在「遇到问题」页点击「重启内核」。\n断网保护仍在生效，IP 不会泄漏。", "The built-in core may have stopped responding: click Restart the core on the Help page.\nProtection is still on, and the IP does not leak.") +
                     "\n" + CaptivePortalHint();
                 return v;
             }
@@ -1557,9 +1451,9 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// Another proxy client runs, or the system proxy points away from Clash Verge: with protection on,
+        /// Another proxy client runs, or the system proxy points away from the built-in core: with protection on,
         /// that client's own traffic is blocked, and its TUN or system proxy takes other programs' traffic
-        /// with it, so they lose the network (or, before protection, it fights Clash Verge's TUN). Null when
+        /// with it, so they lose the network (or, before protection, it fights the built-in core's TUN). Null when
         /// neither; else the advice, after <paramref name="lead"/>.
         /// </summary>
         public static string OthersAdvice(LocalState l, string lead)
@@ -1582,7 +1476,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// Clash Verge's core keeps running beside the chosen core (its service or its start at login
+        /// Clash Verge's core keeps running beside the built-in core (its service or its start at login
         /// starts it), and the two take the virtual adapter from each other: the watchdog stops it, at
         /// most twice in 10 minutes (scripts\killswitch_watchdog.ps1, step 2a). Null when not seen lately.
         /// </summary>
@@ -1590,11 +1484,8 @@ namespace ExitLock
         {
             string crash = CoreCrashText(l);
             if (!l.CoreConflict) return crash;
-            CoreHost host = CoreHost.Current;
-            if (host.IsVerge) return crash;
-            string mine = host.IsBuiltin ? L.T("内置内核", "the built-in core") : L.T(host.Name + " 的内核", host.Name + "'s core");
-            return (crash != null ? crash + "\n" : "") + L.T("Clash Verge 的内核在和" + mine + "抢虚拟网卡：请退出 Clash Verge，或关闭它的开机自启。",
-                       "Clash Verge's core is fighting " + mine + " for the virtual adapter: quit Clash Verge, or turn off its start at login.");
+            return (crash != null ? crash + "\n" : "") + L.T("Clash Verge 的内核在和内置内核抢虚拟网卡：请退出 Clash Verge 并关闭它的开机自启，或直接卸载 Clash Verge。",
+                       "Clash Verge's core is fighting the built-in core for the virtual adapter: quit Clash Verge and turn off its start at login, or uninstall Clash Verge.");
         }
 
         /// <summary>
@@ -1603,7 +1494,7 @@ namespace ExitLock
         /// </summary>
         public static string CoreCrashText(LocalState l)
         {
-            if (l == null || l.CoreCrashing == null || !CoreHost.Current.IsBuiltin) return null;
+            if (l == null || l.CoreCrashing == null) return null;
             return L.T("内置内核反复退出，自愈任务每 5 分钟重新启动一次。", "The built-in core keeps quitting; the watchdog starts it again every 5 minutes.") +
                    (l.CoreCrashing.Length > 0 ? L.T("内核输出：", " The core says: ") + l.CoreCrashing : "") +
                    L.T("\n请在「遇到问题」页点击「重启内核」；如仍反复退出，请导出诊断包反馈。", "\nClick Restart the core on the Help page; if it keeps quitting, export the diagnostics and report it.");
@@ -1613,7 +1504,7 @@ namespace ExitLock
         {
             string what = l.OtherClients.Count > 0
                 ? string.Join(L.T("、", ", "), l.OtherClients) + L.T(" 正在运行", (l.OtherClients.Count > 1 ? " are" : " is") + " running")
-                : l.ForeignProxy != null ? L.T("系统代理指向 ", "The system proxy points to ") + l.ForeignProxy + L.T("（不是代理内核的端口 " + Verge.MixedPort + "）", " (not the proxy core's port " + Verge.MixedPort + ")") : null;
+                : l.ForeignProxy != null ? L.T("系统代理指向 ", "The system proxy points to ") + l.ForeignProxy + L.T("（不是代理内核的端口 " + CoreApi.MixedPort + "）", " (not the proxy core's port " + CoreApi.MixedPort + ")") : null;
             if (what == null) return null;
             return lead + what + L.T("：此类代理软件的虚拟网卡和系统代理会接管其他程序的流量，而断网保护开启时其自身流量又会被拦截，因此会出现间歇性断网。",
                                      ": such proxy software takes other programs' traffic with its virtual adapter and system proxy, and with protection on its own traffic is blocked, so the network comes and goes.") +

@@ -157,7 +157,8 @@ namespace ExitLock
                     string why = (path != null ? DirectApps.Never(path) : null) ?? "";
                     string file = Path.GetFileName(path ?? a.App).ToLowerInvariant();
                     text = file == "msedgewebview2.exe" ? L.T("共用组件，不能直连", "Shared; cannot go direct") :
-                           file == "exitlock.exe" || file.StartsWith("verge-mihomo") || file.StartsWith("clash-verge") || file.StartsWith("exitlock-mihomo") ? L.T("无需设置", "Not needed") :
+                           file == "exitlock.exe" || file.StartsWith("exitlock-mihomo") ? L.T("无需设置", "Not needed") :
+                           file.StartsWith("verge-mihomo") || file.StartsWith("clash-verge") ? L.T("与内置内核冲突，不能直连", "Conflicts with the built-in core") :
                            DirectApps.IsBrowser(file) ? L.T("浏览器，不能直连", "A browser; cannot go direct") :
                            DirectApps.IsHost(file) && (path == null || !DirectApps.InWindows(path)) ? L.T("运行脚本，不能直连", "Runs scripts; cannot go direct") :
                            L.T("Windows 组件，不能直连", "Part of Windows; cannot go direct");

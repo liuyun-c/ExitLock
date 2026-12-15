@@ -1,28 +1,23 @@
 #Requires -RunAsAdministrator
 <#
-  ExitLock's own core: mihomo, run as SYSTEM by the scheduled task ExitLockCore at
-  startup, so its TUN works without Clash Verge or any other client.
+  ExitLock's built-in core: mihomo, run as SYSTEM by the scheduled task ExitLockCore at
+  startup, so its TUN works without any other client.
 
     core_install.ps1 -ConfigFile <config.yaml> -ProfileFile <profile.yaml> -UserSid <sid>
         puts the core in C:\Program Files\ExitLock\core (admin-only), its home with the
         config in C:\ProgramData\ExitLock\core (the signed-in user may change it: ExitLock
         writes the profile there and reloads the core through its API), registers and starts the
-        task, waits for the TUN, then records the choice in core-host.txt (corehost.ps1).
-        Clash Verge is quit first (window, service, core) and kept from starting at login.
+        task, waits for the TUN, then records it in core-host.txt (corehost.ps1). Clash Verge,
+        if installed, is quit first (window, service, core) and kept from starting at login: its
+        TUN would take the traffic from the built-in core's. With protection on, the filters let
+        the built-in core out instead of the core before (Update-Filters), so an install of 0.15.0
+        or earlier that guarded Clash Verge's core moves over without going direct.
     core_install.ps1 -Update -CoreSource <exe or zip> [-Sha256 <hash>]
         a newer core: checked with -t against the config, swapped in, the task restarted. A zip
         (as downloaded) is copied into the admin-only folder, checked against -Sha256 there and
         unpacked there.
     core_install.ps1 -Restart
         the task stopped and started again; exit 0 once the TUN is up and the proxy port listens.
-    core_install.ps1 -Client
-        another client's core as it runs now (Mihomo Party, FlClash ...): found (corehost.ps1
-        Find-ClientCore) and recorded in core-host.txt; the built-in core, if any, and Clash Verge
-        are stopped first.
-    core_install.ps1 -Remove
-        stops and unregisters the task and forgets the choice (Clash Verge is guarded again, its
-        start at login and its service back as they were);
-        the files stay unless -Purge. Run it with protection off, or deploy afterwards.
 
   mihomo is GPL-3.0 (https://github.com/MetaCubeX/mihomo); its license is copied next to it.
 #>
@@ -38,10 +33,7 @@ param(
     [switch]$Update,
     # -Update: the SHA-256 the new core (or its zip) must have: one of the builds ExitLock was tested with.
     [string]$Sha256 = '',
-    [switch]$Client,
-    [switch]$Restart,
-    [switch]$Remove,
-    [switch]$Purge
+    [switch]$Restart
 )
 $ErrorActionPreference = 'Stop'
 # An install from when this program was called ClashGuard: taken over before the folders below
@@ -139,11 +131,11 @@ function Get-ConfigPort([string]$File) {
     return 7897
 }
 
-# Clash Verge, when another core is chosen: its window, service and core stopped (quitting its
-# window leaves the core running, and its TUN would take this PC's traffic from the chosen
-# core's), and its start at login turned off (verge.yaml, and the Run entry, kept in
-# verge-autostart.txt for -Remove). Its service starts on demand only (Stop-VergeService): it
-# starts its last core at boot by itself, window or not.
+# Clash Verge, if installed: its window, service and core stopped (quitting its window leaves the
+# core running, and its TUN would take this PC's traffic from the built-in core's), and its start
+# at login turned off (verge.yaml, and the Run entry, kept in verge-autostart.txt for restore.ps1).
+# Its service starts on demand only (Stop-VergeService): it starts its last core at boot by
+# itself, window or not.
 $vergeData = Join-Path $UserAppData 'io.github.clash-verge-rev.clash-verge-rev'
 $runKey = if ($UserSid) { 'Registry::HKEY_USERS\' + $UserSid + '\Software\Microsoft\Windows\CurrentVersion\Run' } else { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
 $autostartFile = Join-Path $guard 'verge-autostart.txt'
@@ -170,30 +162,13 @@ function Stop-Verge {
     }
 }
 
-# Back to Clash Verge: its start at login and its service as they were.
-function Restore-Verge {
-    # The service first: it runs Clash Verge's core and TUN, without which this PC is offline
-    # under the kill switch. What fails after it is only logged, so it cannot keep the service off.
-    try { $m = Restore-VergeServiceStart; if ($m) { Log $m } }
-    catch { Log ('WARN: Clash Verge service start type not restored: ' + $_.Exception.Message) }
-    $svc = Get-Service -Name 'clash_verge_service' -ErrorAction SilentlyContinue
-    if ($svc -and [string]$svc.Status -eq 'Stopped' -and [string]$svc.StartType -ne 'Disabled') {
-        try { Start-Service -Name 'clash_verge_service' -ErrorAction Stop; Log 'Clash Verge service started' }
-        catch { Log ('WARN: Clash Verge service not started: ' + $_.Exception.Message) }
-    }
-    # Its start at login (corehost.ps1), in the signed-in user's Run key when no user was given.
-    $sid = $UserSid; $ad = $UserAppData
-    if (-not $sid) { $u = Get-SignedInUser; if ($u) { $sid = $u.Sid; if ($u.AppData) { $ad = $u.AppData } } }
-    foreach ($l in (Restore-VergeAutostart $sid $ad)) { Log $l }
-}
-
 # The WFP filters (when protection is on) let this core out instead of the one before.
 function Update-Filters($H) {
     $src = Join-Path $guard 'wfp.cs'
     if (-not (Test-Path -LiteralPath $src)) { return }
     if (-not ('ExitLockWfp.Guard' -as [type])) { Add-Type -Path $src }
     $s = [ExitLockWfp.Guard]::Read()
-    # (Opened: paused or Clash Verge quit, the boot-time copies only; the watchdog puts the filters back later.
+    # (Opened: paused (or, before 0.16.0, Clash Verge quit), the boot-time copies only; the watchdog puts the filters back later.
     #  An older wfp.cs in the guard dir has no Opened: $null.)
     if ((-not $s.SubLayer -and $s.Filters -eq 0) -or $s.Opened) { return }
     $direct = @()
@@ -204,44 +179,6 @@ function Update-Filters($H) {
     $plan = [ExitLockWfp.Guard]::MakePlan([string[]]@($H.allow), $H.tun, [string[]]$direct)
     [ExitLockWfp.Guard]::Apply($plan)
     Log ('WFP filters now permit ' + (@($H.allow) -join ', '))
-}
-
-if ($Remove) {
-    Log 'core remove start'
-    Stop-Core
-    Unregister-ScheduledTask -TaskName $BuiltinTask -Confirm:$false -ErrorAction SilentlyContinue
-    $h = Read-CoreHost
-    if ($h) { Remove-Item -LiteralPath $CoreHostFile -Force; Log ('core-host.txt removed (was ' + $h.name + '): Clash Verge is guarded again') }
-    Restore-Verge
-    if ($Purge) {
-        Remove-Item -LiteralPath $BuiltinCoreDir -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $homeDir -Recurse -Force -ErrorAction SilentlyContinue
-        Log 'core files removed'
-    }
-    Log 'core remove OK'
-    exit 0
-}
-
-if ($Client) {
-    Log 'core client start'
-    $old = Read-CoreHost
-    if ($old -and $old.kind -eq 'builtin') {
-        # Its TUN would stay up and take the traffic from the client's.
-        Stop-Core
-        Unregister-ScheduledTask -TaskName $BuiltinTask -Confirm:$false -ErrorAction SilentlyContinue
-        Log 'built-in core stopped and its task removed'
-        Start-Sleep -Seconds 2
-    }
-    Stop-Verge
-    $found = Find-ClientCore
-    if ($found -is [string]) { Fail $found }
-    Write-CoreHost $found
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'corehost.ps1') -Destination $guard -Force
-    Log ('core: ' + $found.name + ' port=' + $found.port + ' tun=' + $found.tun + ' controller=' + $found.controller + ' config=' + $found.config + ' service=' + $found.service)
-    foreach ($p in $found.allow) { Log ('  core program ' + $p) }
-    Update-Filters $found
-    Log 'core client OK'
-    exit 0
 }
 
 if ($Restart) {

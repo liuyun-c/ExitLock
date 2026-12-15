@@ -78,7 +78,7 @@ proxy-groups:
       - REJECT
 
 # China domain / China IP lists from Loyalsoldier/clash-rules, refreshed daily.
-# Downloaded through the Overseas exit into the ruleset folder of the Clash Verge data dir:
+# Downloaded through the Overseas exit into the core's ruleset folder (C:\ProgramData\ExitLock\core):
 # from mainland China a DIRECT connection to cdn.jsdelivr.net often times out
 # (TLS handshake timeout), and the lists then stay empty for a whole day.
 rule-providers:

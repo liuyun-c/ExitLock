@@ -113,7 +113,7 @@ namespace ExitLock
         static bool CheckOnce()
         {
             CoreHost h = CoreHost.Current;
-            if (!h.IsBuiltin || !File.Exists(CoreHost.BuiltinProfilePath) || !File.Exists(CoreHost.BuiltinConfigPath)) return true;
+            if (!h.Installed || !File.Exists(CoreHost.BuiltinProfilePath) || !File.Exists(CoreHost.BuiltinConfigPath)) return true;
             ProfileEditor prof = ProfileEditor.Load(CoreHost.BuiltinProfilePath);
             if (prof.Problem != null || prof.ExitItems.Count == 0) return true;
             Dictionary<string, Rec> rec = Read();
@@ -159,7 +159,7 @@ namespace ExitLock
                 File.WriteAllText(tmp, upd, new UTF8Encoding(false));
                 File.Replace(tmp, CoreHost.BuiltinConfigPath, null);
             }
-            string err = ExitLock.Verge.ReloadConfig(CoreHost.BuiltinConfigPath);
+            string err = CoreApi.ReloadConfig(CoreHost.BuiltinConfigPath);
             App.Log("residential handshake: the built-in core's config now has " +
                     string.Join(", ", prof.ExitItems.Select(x => x.Name + " " + (!IsSocks(x) ? "as written" : ok.Contains(Key(x)) ? "HTTP" : "SOCKS5"))) +
                     (err == null ? "; reloaded" : "; reload: " + err));

@@ -125,14 +125,14 @@ namespace ExitLock
             // Several exits: only a select group, so the IP never changes by itself.
             if (eg.Members.Count > 1 && !string.Equals(eg.Get("type"), "select", StringComparison.OrdinalIgnoreCase))
             {
-                Problem = L.T("海外出口组「", "The overseas exit group \"") + ExitGroup + L.T("」是 ", "\" is of type ") + eg.Get("type") + L.T(" 类型，会在多个住宅之间自动切换 IP，请在 Clash Verge 中改为 select（手动选择）", ", which switches IP among its residentials by itself; change it to select (manual) in Clash Verge");
+                Problem = L.T("海外出口组「", "The overseas exit group \"") + ExitGroup + L.T("」是 ", "\" is of type ") + eg.Get("type") + L.T(" 类型，会在多个住宅之间自动切换 IP，请在部署向导中重新生成配置", ", which switches IP among its residentials by itself; generate the profile again with the setup wizard");
                 return;
             }
             List<string> dialers = exits.Count > 0 ? exits.Select(DialerOf).Distinct().ToList() : new List<string> { jumpGroupName };
             if (dialers.Count > 1)
             {
                 Problem = L.T("各住宅出口的连接方式不一致（", "The residential exits connect in different ways (") + string.Join(L.T("、", ", "), dialers.Select(d => d.Length == 0 ? L.T("不经过跳板", "not through a jump") : L.T("经过「", "through \"") + d + L.T("」", "\""))) +
-                          L.T("），此类配置请在 Clash Verge 中手动修改", "); change a profile like this in Clash Verge by hand");
+                          L.T("），ExitLock 无法自动修改此类配置", "); ExitLock cannot change a profile like this by itself");
                 return;
             }
             _exits = exits;
@@ -565,61 +565,13 @@ namespace ExitLock
 
         // ------------------------------------------------------------ locating the profile
 
-        /// <summary>The profile Clash Verge is using (profiles.yaml "current"), or null with a reason.</summary>
+        /// <summary>The built-in core's profile (the one ExitLock keeps next to its config), or null with a reason.</summary>
         public static string CurrentProfilePath(out string error)
         {
             error = null;
-            CoreHost host = CoreHost.Current;
-            if (host.IsBuiltin)
-            {
-                // The built-in core: the profile ExitLock keeps next to its config.
-                if (File.Exists(CoreHost.BuiltinProfilePath)) return CoreHost.BuiltinProfilePath;
-                error = L.T("未找到内置内核的配置，请通过部署向导安装。", "The built-in core's profile was not found. Install it with the setup wizard.");
-                return null;
-            }
-            if (host.IsClient)
-            {
-                // Another client: the config its core runs, read only (its nodes are edited in that client).
-                if (host.Config.Length > 0 && File.Exists(host.Config)) return host.Config;
-                error = L.T("未找到 ", "The config of ") + host.Name + L.T(" 正在使用的配置文件。", " was not found.");
-                return null;
-            }
-            string py = Path.Combine(Paths.VergeDataDir, "profiles.yaml");
-            if (!File.Exists(py)) { error = L.T("未找到 Clash Verge 的配置列表（profiles.yaml），请先通过部署向导安装配置。", "Clash Verge's profile list (profiles.yaml) was not found. Install the profile with the setup wizard first."); return null; }
-            string current = null, uid = null, file = null, type = null, foundFile = null, foundType = null;
-            bool found = false;
-            var keys = new HashSet<string>();
-            foreach (string raw in File.ReadAllLines(py, Encoding.UTF8).Concat(new[] { "- uid: " }))
-            {
-                Match m;
-                // Clash Verge cannot read a file with a top-level key twice (ExitLock up to 0.8.0 wrote a
-                // second "items:" into a fresh install's file) and then runs with no profile at all.
-                if ((m = Regex.Match(raw, @"^([^\s#-][^:]*):")).Success && !keys.Add(m.Groups[1].Value))
-                {
-                    error = L.T("Clash Verge 的配置列表（profiles.yaml）已损坏：「", "Clash Verge's profile list (profiles.yaml) is broken: \"") + m.Groups[1].Value +
-                            L.T("」出现了两次，Clash Verge 无法读取，因此未加载任何配置。请在部署向导中重新写入配置。", "\" appears twice, so Clash Verge cannot read it and runs with no profile. Write the profile again in the setup wizard.");
-                    return null;
-                }
-                if ((m = Regex.Match(raw, @"^current:\s*(.*)$")).Success) { current = Scalar(m.Groups[1].Value); continue; }
-                if ((m = Regex.Match(raw, @"^\s*-\s*uid:\s*(.*)$")).Success)
-                {
-                    if (!found && uid != null && uid == current) { found = true; foundFile = file; foundType = type; }
-                    uid = Scalar(m.Groups[1].Value); file = null; type = null;
-                    continue;
-                }
-                if ((m = Regex.Match(raw, @"^\s+file:\s*(.*)$")).Success) file = Scalar(m.Groups[1].Value);
-                else if ((m = Regex.Match(raw, @"^\s+type:\s*(.*)$")).Success) type = Scalar(m.Groups[1].Value);
-            }
-            if (string.IsNullOrEmpty(current)) { error = L.T("Clash Verge 中没有选中的配置，请先通过部署向导安装配置。", "No profile is selected in Clash Verge. Install the profile with the setup wizard first."); return null; }
-            if (!found || string.IsNullOrEmpty(foundFile)) { error = L.T("在 profiles.yaml 中找不到当前配置「", "The current profile \"") + current + L.T("」。", "\" is not in profiles.yaml."); return null; }
-            if (foundType != "local")
-            {
-                error = L.T("Clash Verge 当前使用的是订阅配置「", "Clash Verge uses the subscription profile \"") + current + L.T("」，更新订阅时改动会被覆盖。此处仅修改本地配置（即部署向导安装的配置）。", "\" now, and a subscription update would overwrite changes. Only the local profile (the one the setup wizard installed) can be changed here.");
-                return null;
-            }
-            string path = Path.Combine(Paths.VergeDataDir, "profiles", foundFile);
-            if (!File.Exists(path)) { error = L.T("配置文件不存在：", "The profile file is gone: ") + foundFile; return null; }
-            return path;
+            if (File.Exists(CoreHost.BuiltinProfilePath)) return CoreHost.BuiltinProfilePath;
+            error = L.T("未找到内置内核的配置，请通过部署向导安装。", "The built-in core's profile was not found. Install it with the setup wizard.");
+            return null;
         }
     }
 }

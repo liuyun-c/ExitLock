@@ -389,10 +389,9 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// 保存并生效 with only a jump or exit picked: selects them in the running core (like
-        /// clicking them in Clash Verge's 代理 page; the profile file does not change), closes
-        /// the connections still on the old path, makes sure Clash Verge will not put the old
-        /// ones back when it starts, and reports the new exit IP.
+        /// 保存并生效 with only a jump or exit picked: selects them in the running core (the
+        /// profile file does not change; the core keeps the choice across restarts), closes the
+        /// connections still on the old path, and reports the new exit IP.
         /// </summary>
         void ApplySwitches()
         {
@@ -427,8 +426,8 @@ namespace ExitLock
                 int switched = 0;
                 foreach (var p in picks)
                 {
-                    string old = Verge.GroupNow(p.Key, out all);
-                    string err = Verge.Select(p.Key, p.Value);
+                    string old = CoreApi.GroupNow(p.Key, out all);
+                    string err = CoreApi.Select(p.Key, p.Value);
                     if (err != null)
                     {
                         string head = switched > 0 ? L.T("切换未完成：", "The switch did not finish: ") : L.T("未切换：", "Not switched: ");
@@ -441,40 +440,9 @@ namespace ExitLock
                     if (p.Key == jumpGroup) { closeVia.AddRange(residentials); closeVia.Add(jumpGroup); }
                     else closeVia.Add(old);
                 }
-                int closed = closeVia.Count > 0 ? Math.Max(0, Verge.CloseConnectionsVia(closeVia.Distinct().ToList())) : 0;
+                int closed = closeVia.Count > 0 ? Math.Max(0, CoreApi.CloseConnectionsVia(closeVia.Distinct().ToList())) : 0;
 
-                // Clash Verge selects the node it recorded for each group again whenever it
-                // starts; when that record disagrees, drop it (Clash Verge stopped meanwhile).
-                string note = "";
-                var stale = new List<KeyValuePair<string, string>>();
-                foreach (var p in CoreHost.Current.IsVerge ? picks : new List<KeyValuePair<string, string>>()) // (the built-in core keeps the choice itself)
-                {
-                    bool unknown;
-                    string rec = Verge.RecordedSelection(p.Key, out unknown);
-                    if (unknown) note = L.T("\n注意：无法识别 Clash Verge 的 profiles.yaml 格式，", "\nNote: Clash Verge's profiles.yaml has an unknown format, so ") + Redo(picks);
-                    else if (rec != null && rec != p.Value) stale.Add(p);
-                }
-                if (stale.Count > 0 && CoreHost.Current.IsVerge)
-                {
-                    OnUi(() => Status(L.T("已切换。Clash Verge 仍记录着原来的选择，正在清除（将重启 Clash Verge，断网保护不受影响）…", "Switched. Clash Verge still remembers the old choice; clearing it (Clash Verge restarts; protection is not affected)…")));
-                    int forgot = 0;
-                    string rerr = Verge.Restart(() => { foreach (var p in stale) if (Verge.ForgetRecordedSelection(p.Key)) forgot++; }, m => OnUi(() => Status(m)));
-                    if (rerr != null) note = "\n" + rerr;
-                    else if (forgot < stale.Count) note = L.T("\n注意：未能修改 Clash Verge 的记录，", "\nNote: Clash Verge's record could not be changed, so ") + Redo(stale);
-                    // The core may have restarted with Clash Verge: wait for it and make sure the choices held.
-                    var sw = Stopwatch.StartNew();
-                    string now2 = null;
-                    while (now2 == null && sw.Elapsed.TotalSeconds < 45)
-                    {
-                        Thread.Sleep(3000);
-                        now2 = Verge.GroupNow(picks[0].Key, out all);
-                    }
-                    foreach (var p in picks)
-                    {
-                        string n = Verge.GroupNow(p.Key, out all);
-                        if (n != null && n != p.Value) Verge.Select(p.Key, p.Value);
-                    }
-                }
+                string note = ""; // (the built-in core keeps the choice itself, across restarts)
 
                 ExitState xs = null;
                 try { xs = Probe.Exits(); } catch { }
@@ -494,12 +462,6 @@ namespace ExitLock
                     if (_app != null) { _app.ExpectExitChange(); _app.RefreshNow(); }
                 });
             });
-        }
-
-        static string Redo(IEnumerable<KeyValuePair<string, string>> picks)
-        {
-            return L.T("Clash Verge 重启后可能恢复原来的选择，届时请在其「代理」页将", "Clash Verge may switch back after a restart; then, on its Proxies page, set ") +
-                string.Join(L.T("、", ", "), picks.Select(p => L.T("「", "\"") + p.Key + L.T("」选为「", "\" to \"") + p.Value + L.T("」", "\""))) + L.T("。", ".");
         }
 
         void PreviewRoute()

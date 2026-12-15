@@ -9,7 +9,7 @@ namespace ExitLock
     /// The UI language, Chinese or English. 设置 → 语言 chooses 跟随系统 (the default: Chinese when
     /// Windows is set to Chinese, English otherwise), 中文 or English; the choice takes effect when
     /// ExitLock starts again. Each text stays where it is used: L.T("中文", "English").
-    /// Logs, the scripts and the profile written to Clash Verge are not translated.
+    /// Logs, the scripts and the profile written for the built-in core are not translated.
     /// </summary>
     static class L
     {

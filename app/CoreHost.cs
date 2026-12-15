@@ -9,27 +9,21 @@ using System.Text.RegularExpressions;
 namespace ExitLock
 {
     /// <summary>
-    /// The Clash core ExitLock guards: Clash Verge's (the default, no core-host.txt), ExitLock's own
-    /// (内置内核, scripts\core_install.ps1) or another client's such as Mihomo Party or FlClash. The
-    /// scripts read the same core-host.txt in the guard dir (scripts\corehost.ps1, which documents
-    /// the keys); only an elevated script writes it.
+    /// ExitLock's own core (内置内核, scripts\core_install.ps1): mihomo, run as SYSTEM by the task
+    /// ExitLockCore. core_install.ps1 records it in core-host.txt in the guard dir (scripts\corehost.ps1
+    /// documents the keys); only an elevated script writes it. No file (or one naming another core,
+    /// as versions before 0.16.0 wrote for Clash Verge or another client) means the core is not
+    /// installed: the wizard installs it, and an older install is moved to it (LegacyCore).
     /// </summary>
     sealed class CoreHost
     {
-        public enum HostKind { Verge, Builtin, Client }
-
-        public HostKind Kind = HostKind.Verge;
-        public string Name = "Clash Verge";
-        public string Gui = "", Service = "", Task = "", Tun = "", Config = "", Controller = "", Setup = "";
+        public string Name = "ExitLock";
+        public string Task = "", Tun = "", Config = "", Controller = "";
         public int Port;
-        public List<string> Allow = new List<string>(), CoreProcs = new List<string>(), GuiProcs = new List<string>();
+        public List<string> Allow = new List<string>(), CoreProcs = new List<string>();
 
-        public bool IsVerge { get { return Kind == HostKind.Verge; } }
-        public bool IsBuiltin { get { return Kind == HostKind.Builtin; } }
-        public bool IsClient { get { return Kind == HostKind.Client; } }
-
-        /// <summary>管理节点 can write and apply the profile: Clash Verge's local one, or the built-in core's.</summary>
-        public bool CanEditProfile { get { return !IsClient; } }
+        /// <summary>core-host.txt names the built-in core (false: not installed yet, or an older version's other core).</summary>
+        public bool Installed;
 
         public const string BuiltinDir = @"C:\Program Files\ExitLock\core";
         public const string BuiltinHome = @"C:\ProgramData\ExitLock\core";
@@ -40,14 +34,15 @@ namespace ExitLock
 
         public static string FilePath { get { return Path.Combine(Paths.GuardDir, "core-host.txt"); } }
 
-        /// <summary>The core's name as the user sees it: 内置内核 for ExitLock's own.</summary>
-        public string Display { get { return IsBuiltin ? L.T("内置内核", "the built-in core") : Name; } }
+        /// <summary>The core's name as the user sees it.</summary>
+        public string Display { get { return L.T("内置内核", "the built-in core"); } }
         /// <summary>The same at the start of a sentence.</summary>
-        public string DisplayStart { get { return IsBuiltin ? L.T("内置内核", "The built-in core") : Name; } }
+        public string DisplayStart { get { return L.T("内置内核", "The built-in core"); } }
 
         // ------------------------------------------------------------ reading
 
-        public static CoreHost Verge() { return new CoreHost(); }
+        /// <summary>The built-in core before it is installed: its usual names, nothing to call.</summary>
+        public static CoreHost NotInstalled() { return new CoreHost { Task = BuiltinTask, Tun = BuiltinTun, CoreProcs = { Path.GetFileNameWithoutExtension(BuiltinExe) } }; }
 
         /// <summary>For previews and tests: the host to use instead of the file.</summary>
         public static CoreHost Override;
@@ -56,7 +51,7 @@ namespace ExitLock
         static CoreHost _cached;
         static DateTime _stamp = DateTime.MinValue, _checked = DateTime.MinValue;
 
-        /// <summary>The host core-host.txt names (read again when the file changes), or Clash Verge.</summary>
+        /// <summary>The built-in core as core-host.txt records it (read again when the file changes); <see cref="NotInstalled"/> without one.</summary>
         public static CoreHost Current
         {
             get
@@ -76,7 +71,7 @@ namespace ExitLock
                         try { h = Parse(File.ReadAllLines(FilePath, Encoding.UTF8)); }
                         catch (Exception e) { App.Log("core-host.txt: " + e.Message); }
                     }
-                    _cached = h ?? Verge();
+                    _cached = h ?? NotInstalled();
                     return _cached;
                 }
             }
@@ -99,21 +94,10 @@ namespace ExitLock
             });
         }
 
-        /// <summary>Previews: Mihomo Party as Find-ClientCore records it.</summary>
-        public static CoreHost SampleClient()
-        {
-            return Parse(new[]
-            {
-                "kind=client", "name=Mihomo Party", @"gui=C:\Program Files\Mihomo Party\Mihomo Party.exe", "tun=Mihomo", "port=7890",
-                @"controller=pipe:MihomoParty\mihomo", @"allow=C:\Program Files\Mihomo Party\resources\sidecar\mihomo.exe",
-                "coreproc=mihomo", "guiproc=Mihomo Party",
-            });
-        }
-
-        /// <summary>core-host.txt's lines as corehost.ps1 reads them; null when they name no other core.</summary>
+        /// <summary>core-host.txt's lines as corehost.ps1 reads them; null when they do not name the built-in core.</summary>
         public static CoreHost Parse(IEnumerable<string> lines)
         {
-            var h = new CoreHost { Name = "" };
+            var h = new CoreHost { Installed = true };
             string kind = "";
             foreach (string raw in lines)
             {
@@ -127,27 +111,19 @@ namespace ExitLock
                 {
                     case "kind": kind = v; break;
                     case "name": h.Name = v; break;
-                    case "gui": h.Gui = v; break;
-                    case "service": h.Service = v; break;
                     case "task": h.Task = v; break;
                     case "tun": h.Tun = v; break;
                     case "config": h.Config = v; break;
                     case "controller": h.Controller = v; break;
-                    case "setup": h.Setup = v; break;
                     case "port": int p; if (int.TryParse(v, out p) && p > 0 && p < 65536) h.Port = p; break;
                     case "allow": h.Allow.Add(v); break;
                     case "coreproc": h.CoreProcs.Add(v); break;
-                    case "guiproc": h.GuiProcs.Add(v); break;
                 }
             }
-            if (kind == "builtin") h.Kind = HostKind.Builtin;
-            else if (kind == "client") h.Kind = HostKind.Client;
-            else return null;
-            if (h.Name.Length == 0) h.Name = h.IsBuiltin ? "ExitLock" : "Clash";
-            return h;
+            return kind == "builtin" ? h : null;
         }
 
-        /// <summary>The core's config (the client's runtime config, the built-in core's config.yaml); "" when unreadable.</summary>
+        /// <summary>The core's config.yaml; "" when unreadable.</summary>
         public string ConfigText()
         {
             try { return Config.Length > 0 && File.Exists(Config) ? File.ReadAllText(Config, Encoding.UTF8) : ""; }
@@ -162,7 +138,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// Where this core's API listens: "pipe:&lt;name&gt;" or "http:&lt;host:port&gt;" (false when unknown),
+        /// Where the core's API listens ("http:&lt;host:port&gt;"; false when unknown or not installed),
         /// with its secret from the config.
         /// </summary>
         public bool Endpoint(out string endpoint, out string secret)
@@ -172,11 +148,10 @@ namespace ExitLock
             endpoint = Controller;
             if (endpoint.Length == 0)
             {
-                string pipe = YamlTop(t, "external-controller-pipe"), http = YamlTop(t, "external-controller");
-                if (pipe.Length > 0) endpoint = "pipe:" + Regex.Replace(pipe, @"^\\\\\.\\pipe\\", "");
-                else if (http.Length > 0) endpoint = "http:" + Regex.Replace(Regex.Replace(http, @"^0\.0\.0\.0:", "127.0.0.1:"), "^:", "127.0.0.1:");
+                string http = YamlTop(t, "external-controller");
+                if (http.Length > 0) endpoint = "http:" + Regex.Replace(Regex.Replace(http, @"^0\.0\.0\.0:", "127.0.0.1:"), "^:", "127.0.0.1:");
             }
-            return endpoint.Length > 0;
+            return endpoint.StartsWith("http:", StringComparison.Ordinal);
         }
 
         /// <summary>The proxy port: core-host.txt's, else the config's mixed-port, else 7897.</summary>
@@ -201,83 +176,8 @@ namespace ExitLock
             return false;
         }
 
-        /// <summary>The client's window runs (always for the built-in core, which has none).</summary>
-        public bool GuiRunning()
-        {
-            if (GuiProcs.Count == 0) return true;
-            foreach (string n in GuiProcs)
-            {
-                try { if (System.Diagnostics.Process.GetProcessesByName(n).Length > 0) return true; } catch { }
-            }
-            return false;
-        }
-
-        /// <summary>The label of the thing that runs the core: Clash Verge 服务, 内置内核, Mihomo Party 内核 …</summary>
-        public string ServiceLabel
-        {
-            get
-            {
-                if (IsVerge) return L.T("Clash Verge 服务", "Clash Verge service");
-                if (IsBuiltin) return L.T("内置内核", "Built-in core");
-                return Name + (Service.Length > 0 ? L.T(" 服务", " service") : L.T(" 内核", " core"));
-            }
-        }
-
-        /// <summary>A text written for Clash Verge, as it reads for another client: that client's name in place of Clash Verge.</summary>
-        public static string For(string text)
-        {
-            CoreHost h = Current;
-            return h.IsClient && text != null ? text.Replace("Clash Verge", h.Name) : text;
-        }
-
         /// <summary>The argument deploy.ps1 -Core gets to keep what is chosen.</summary>
         public const string KeepArg = "keep";
-
-        // ------------------------------------------------------------ other clients on this PC
-
-        /// <summary>A client other than Clash Verge, as far as a non-elevated look can tell.</summary>
-        public sealed class Found
-        {
-            public string Name = "", Core = "";
-            public bool Running;
-        }
-
-        static readonly string[] CoreNames = { "mihomo", "mihomo-alpha", "mihomo-meta", "clash", "clash-meta", "clash-rs", "FlClashCore" };
-        static readonly string[][] Guis =
-        {
-            new[] { "Mihomo Party", "Mihomo Party", "mihomo-party" },
-            new[] { "Clash Party", "Clash Party", "clash-party" },
-            new[] { "FlClash", "FlClash" },
-            new[] { "Clash Nyanpasu", "Clash Nyanpasu", "clash-nyanpasu" },
-        };
-
-        /// <summary>A process of a Clash client other than Clash Verge (Mihomo Party, FlClash, Clash Nyanpasu, their cores and helpers).</summary>
-        public static bool IsClientProcess(string name)
-        {
-            string n = (name ?? "").ToLowerInvariant();
-            if (n.StartsWith("clash-verge", StringComparison.Ordinal) || n.StartsWith("verge-mihomo", StringComparison.Ordinal)) return false;
-            return n.Contains("mihomo") || n.Contains("clash") || n.Contains("nyanpasu") || n.Contains("party");
-        }
-
-        /// <summary>
-        /// The other client running now (its window or a core of the names corehost.ps1 knows), or
-        /// null. The elevated deploy finds the exact programs (Find-ClientCore).
-        /// </summary>
-        public static Found FindClient()
-        {
-            try
-            {
-                foreach (string[] g in Guis)
-                    for (int i = 1; i < g.Length; i++)
-                        if (System.Diagnostics.Process.GetProcessesByName(g[i]).Length > 0)
-                            return new Found { Name = g[0], Running = true, Core = CoreNames.FirstOrDefault(c => System.Diagnostics.Process.GetProcessesByName(c).Length > 0) ?? "" };
-                foreach (string c in CoreNames)
-                    if (System.Diagnostics.Process.GetProcessesByName(c).Length > 0)
-                        return new Found { Name = "Clash (" + c + ".exe)", Core = c, Running = true };
-            }
-            catch { }
-            return null;
-        }
 
         // ------------------------------------------------------------ the built-in core
 
@@ -352,7 +252,7 @@ namespace ExitLock
         /// own over it: the proxy port, its API on 127.0.0.1 with a secret, the chosen nodes kept across
         /// restarts, geo databases from a mirror reachable in China (updated weekly), and its own TUN adapter's name.
         /// Two speed defaults unless the profile sets them itself: tcp-concurrent (see <see cref="WithTcpConcurrent"/>)
-        /// and the TUN's mtu 1500 (mihomo's own default is 9000; Clash Verge uses 1500 too: packets the
+        /// and the TUN's mtu 1500 (mihomo's own default is 9000; 1500 is what other clients use too: packets the
         /// adapter takes in fit the real network's, instead of being split or dropped on the way).
         /// </summary>
         const string ComposedHeader = "# ExitLock built-in core:";
@@ -422,7 +322,7 @@ namespace ExitLock
         /// A composed config without profile.store-fake-ip (0.13.0 and earlier wrote it). With it, mihomo
         /// writes each new name's fake-ip to cache.db and waits for the disk while it holds the fake-ip
         /// pool's lock, so every DNS answer queues behind those writes: 30 new names at once took up to
-        /// 0.7 s here, against 22 ms without it. Clash Verge does not set it either. Other text is unchanged.
+        /// 0.7 s here, against 22 ms without it. Other text is unchanged.
         /// </summary>
         public static string WithoutStoredFakeIp(string config)
         {
@@ -482,7 +382,7 @@ namespace ExitLock
         {
             try
             {
-                if (!Current.IsBuiltin || !File.Exists(BuiltinConfigPath)) return;
+                if (!Current.Installed || !File.Exists(BuiltinConfigPath)) return;
                 bool fakeIp, tcp;
                 lock (ConfigGate)
                 {
@@ -496,26 +396,17 @@ namespace ExitLock
                     File.WriteAllText(tmp, fixedText, new UTF8Encoding(false));
                     File.Replace(tmp, BuiltinConfigPath, null);
                 }
-                string err = ExitLock.Verge.ReloadConfig(BuiltinConfigPath);
+                string err = CoreApi.ReloadConfig(BuiltinConfigPath);
                 App.Log("built-in core: " + (fakeIp ? "store-fake-ip taken out of its config" : "") + (fakeIp && tcp ? ", " : "") +
                         (tcp ? "tcp-concurrent added to its config" : "") + (err == null ? ", reloaded" : "; reload: " + err));
             }
             catch (Exception e) { App.Log("built-in core: config not updated at start: " + e.Message); }
         }
 
-        /// <summary>
-        /// After 管理节点 wrote the profile: Clash Verge restarts to load it (<paramref name="whileStopped"/>
-        /// runs while it is down), the built-in core reloads its config. Another client's profile is
-        /// not ExitLock's to change. <paramref name="mayPrompt"/>: false where nobody started it (Clash Verge's
-        /// stuck core is then not ended with administrator rights, see <see cref="ExitLock.Verge.Restart"/>).
-        /// Returns an error, or null.
-        /// </summary>
-        public static string ApplyProfile(string profilePath, Action whileStopped, Action<string> progress, bool mayPrompt = true)
+        /// <summary>After 管理节点 wrote the profile: the built-in core's config composed from it and loaded. Returns an error, or null.</summary>
+        public static string ApplyProfile(string profilePath, Action<string> progress)
         {
-            CoreHost h = Current;
-            if (h.IsVerge) return ExitLock.Verge.Restart(whileStopped, progress, mayPrompt);
-            if (h.IsBuiltin) return ApplyBuiltin(profilePath, progress);
-            return L.T("节点请在 ", "Change the nodes in ") + h.Name + L.T(" 中修改。", " itself.");
+            return ApplyBuiltin(profilePath, progress);
         }
 
         /// <summary>A new API secret (32 hex digits).</summary>
@@ -556,7 +447,7 @@ namespace ExitLock
             }
             catch (Exception e) { return L.T("无法写入内置内核的配置：", "Could not write the built-in core's config: ") + e.Message; }
             if (progress != null) progress(L.T("正在让内置内核加载新配置…", "Having the built-in core load the new config…"));
-            string err = ExitLock.Verge.ReloadConfig(BuiltinConfigPath);
+            string err = CoreApi.ReloadConfig(BuiltinConfigPath);
             // a residential added or changed here is tried at once, not at the next start
             if (err == null) System.Threading.ThreadPool.QueueUserWorkItem(_ => ResidentialHttp.Check(1));
             return err;

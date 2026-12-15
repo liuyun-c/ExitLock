@@ -125,11 +125,9 @@ namespace ExitLock
             _hide = new FlatButton(_hideIps ? L.T("显示 IP", "Show IP") : L.T("隐藏 IP", "Hide IP"), ButtonKind.Ghost, _hideIps ? Theme.GlyphView : Theme.GlyphHide) { Margin = Padding.Empty };
             _hide.Click += (s, e) => ToggleHideIps();
             _pageTips.SetToolTip(_hide, L.T("隐藏界面上的 IP 地址，便于截图分享", "Hides IP addresses on screen, for sharing screenshots"));
-            _heroVerge = new FlatButton(L.T("打开 Clash Verge", "Open Clash Verge"), ButtonKind.Primary, Theme.GlyphOpen) { Margin = Padding.Empty, Visible = false };
-            _heroVerge.Click += (s, e) => { if (_app != null) _app.OpenClashVerge(); };
-            _heroOff = new FlatButton(L.T("关闭断网保护…", "Turn protection off…"), ButtonKind.Ghost, Theme.GlyphPower) { Margin = Padding.Empty, Visible = false };
-            _heroOff.Click += (s, e) => { if (_app != null) _app.TurnOff(this); };
-            _pageTips.SetToolTip(_heroOff, L.T("需要不经代理直接上网时使用，使用完毕后请重新开启", "For going online without the proxy; turn it back on when you are done"));
+            _heroMove = new FlatButton(L.T("改用内置内核", "Move to the built-in core"), ButtonKind.Primary, Theme.GlyphCheck) { Margin = Padding.Empty, Visible = false };
+            _heroMove.Click += (s, e) => { if (_app != null) _app.MoveToBuiltin(this); };
+            _pageTips.SetToolTip(_heroMove, L.T("沿用原有节点安装内置内核并重新开启断网保护，需要一次管理员确认", "Installs the built-in core with the nodes in use and turns protection on again; one administrator approval"));
             _heroHelpers = new FlatButton(L.T("更新自愈任务", "Update the watchdog"), ButtonKind.Secondary, Theme.GlyphRefresh) { Margin = Padding.Empty, Visible = false };
             _heroHelpers.Click += (s, e) => { if (_app != null) _app.UpdateHelpers(this); };
             _pageTips.SetToolTip(_heroHelpers, L.T("将系统中的自愈任务和应急脚本更新为当前版本，约需 10 秒，断网保护不中断", "Replaces the system's watchdog and emergency scripts with this version's; about 10 seconds, protection stays on"));
@@ -142,8 +140,7 @@ namespace ExitLock
             _hero.Controls.Add(_checked);
             _hero.Controls.Add(_hide);
             _hero.Controls.Add(_refresh);
-            _hero.Controls.Add(_heroVerge);
-            _hero.Controls.Add(_heroOff);
+            _hero.Controls.Add(_heroMove);
             _hero.Controls.Add(_heroHelpers);
             _hero.Controls.Add(_heroGate);
             _hero.Controls.Add(_route);
@@ -211,8 +208,7 @@ namespace ExitLock
             _protCard.Add(_protRow);
             _protCard.Add(Divider(pw));
             _states = new StatusLine[StateRows.Length];
-            // room also for Clash Verge's label: the core may change while the window is open
-            int slw = LabelWidth(StateRows.Concat(new[] { CoreHost.Verge().ServiceLabel }).ToArray(), Theme.Body, new string[0], Theme.Small);
+            int slw = LabelWidth(StateRows, Theme.Body, new string[0], Theme.Small);
             // the leak rows under their own heading: a label column of their own (short labels), so the
             // findings get the room and wrap less
             int llw = LabelWidth(new[] { "DNS", "WebRTC", L.T("时区", "Time zone"), L.T("定位", "Location") }, Theme.Body, new string[0], Theme.Small);
@@ -254,7 +250,7 @@ namespace ExitLock
             _pageTips.SetToolTip(_locLine, L.T("网站获得定位权限后，可通过浏览器读取 Windows 定位得到的真实位置（依据附近的 Wi-Fi，不依据 IP），代理无法隐藏。检查 Windows 定位服务，以及 Chrome、Edge、Firefox 是否禁止网站获取位置。",
                                            "A site given the location permission can read, through the browser, the real position Windows finds (from the Wi-Fi networks nearby, not the IP), which the proxy does not hide. Checks Windows' location service, and whether Chrome, Edge and Firefox keep the location from sites."));
             _pageTips.SetToolTip(_dnsLine, L.T("DNS 泄漏测试（bash.ws，每 30 分钟一次）：经代理访问几个一次性域名，查看是哪些 DNS 服务器解析了它们；出现国内 DNS 服务器即为泄漏。", "DNS leak test (bash.ws, every 30 minutes): looks up a few one-off domains through the proxy and sees which DNS servers resolved them; a domestic DNS server means a leak. ") +
-                                           L.T("另外通过一个随机域名确认本机 DNS 由 Clash 接管（fake-ip），查询不会直接发给运营商。", "A random domain also confirms that Clash handles this PC's DNS (fake-ip), so queries do not go straight to the ISP."));
+                                           L.T("另外通过一个随机域名确认本机 DNS 由内核接管（fake-ip），查询不会直接发给运营商。", "A random domain also confirms that the core handles this PC's DNS (fake-ip), so queries do not go straight to the ISP."));
             _rtcTipShown = RtcTip(null);
             _pageTips.SetToolTip(_rtcLine, _rtcTipShown);
 
@@ -598,9 +594,7 @@ namespace ExitLock
                 ? L.T("点击「一键补齐」，确认一次管理员权限（UAC）即可全部完成，断网保护不中断。", "Click Finish it all and approve one administrator prompt (UAC); protection stays on throughout.")
                 : L.T("点击「一键补齐」即可完成，无需管理员权限。", "Click Finish it all; no administrator approval is needed.");
             if (n.ProfileStep)
-                s += CoreHost.Current.IsBuiltin
-                    ? L.T("应用新配置时内置内核会重建虚拟网卡，网络会中断几秒。", " Applying the new profile rebuilds the built-in core's virtual adapter: the network drops for a few seconds.")
-                    : CoreHost.For(L.T("应用新配置时 Clash Verge 会重启，网络会中断几秒。", " Applying the new profile restarts Clash Verge: the network drops for a few seconds."));
+                s += L.T("应用新配置时内置内核会重建虚拟网卡，网络会中断几秒。", " Applying the new profile rebuilds the built-in core's virtual adapter: the network drops for a few seconds.");
             return s;
         }
 
@@ -642,13 +636,18 @@ namespace ExitLock
             // runtime
             if (l != null)
             {
-                // the core's row is named after the core in use now (it may have changed since the window was made)
-                var coreLabel = _states[1].Parent != null && _states[1].Parent.Controls.Count > 0 ? _states[1].Parent.Controls[0] as Label : null;
-                string coreName = CoreHost.Current.ServiceLabel;
-                if (coreLabel != null && coreLabel.Text != coreName) coreLabel.Text = coreName;
-                _states[0].Set(l.TunUp ? Mark.Ok : Mark.Fail, l.TunUp ? L.T("已连接（" + l.TunName + "）", "Connected (" + l.TunName + ")") : L.T("未连接", "Not connected"));
-                _states[1].Set(!l.ServiceInstalled ? Mark.Fail : l.ServiceRunning ? Mark.Ok : Mark.Fail,
-                    !l.ServiceInstalled ? L.T("未安装", "Not installed") : l.ServiceRunning ? L.T("运行中", "Running") : L.T("已停止", "Stopped"));
+                if (l.NeedsBuiltin)
+                {
+                    // an older version's core still carries the traffic: not a fault, the move is pending
+                    _states[0].Set(Mark.Info, L.T("由旧版本的内核提供", "From an older version's core"));
+                    _states[1].Set(Mark.Wait, L.T("未安装，等待改用", "Not installed: the move is pending"));
+                }
+                else
+                {
+                    _states[0].Set(l.TunUp ? Mark.Ok : Mark.Fail, l.TunUp ? L.T("已连接（" + l.TunName + "）", "Connected (" + l.TunName + ")") : L.T("未连接", "Not connected"));
+                    _states[1].Set(!l.ServiceInstalled ? Mark.Fail : l.ServiceRunning ? Mark.Ok : Mark.Fail,
+                        !l.ServiceInstalled ? L.T("未安装", "Not installed") : l.ServiceRunning ? L.T("运行中", "Running") : L.T("已停止", "Stopped"));
+                }
                 Mark wm;
                 string wt = Watchdog(l, out wm);
                 _states[2].Set(wm, wt);
@@ -689,12 +688,10 @@ namespace ExitLock
             if (bannerHelpers && v.UpdateHelpers) advice = advice.Replace(Probe.HelpersAdvice, "").Trim('\n');
             _advice.Text = M(advice);
             _heroShown.Clear();
-            if (v.VergeClosed) { _heroShown.Add(_heroVerge); if (!v.UpdateHelpers) _heroShown.Add(_heroOff); } // (updating the watchdog is the way to go direct then)
-            if (v.VergeQuit) _heroShown.Add(_heroVerge);
+            if (v.NeedsBuiltin) _heroShown.Add(_heroMove);
             if (v.IsGated) _heroShown.Add(_heroGate);
             if (v.UpdateHelpers && !bannerHelpers) _heroShown.Add(_heroHelpers);
-            _heroVerge.Text = L.T("打开 ", "Open ") + CoreHost.Current.Name;
-            foreach (FlatButton b in new[] { _heroVerge, _heroOff, _heroHelpers, _heroGate }) b.Visible = _heroShown.Contains(b);
+            foreach (FlatButton b in new[] { _heroMove, _heroHelpers, _heroGate }) b.Visible = _heroShown.Contains(b);
             DrawRoute(_l, _x);
             LayoutHero();
             _hero.Invalidate(true);
@@ -717,7 +714,7 @@ namespace ExitLock
             _icon.Top = _headline.Top + Math.Max(0, (_headline.Height - _icon.Height) / 2);
             _advice.Location = new Point(tx, _headline.Bottom + Ui.Px(4));
             int bottom = Math.Max(_icon.Bottom, _advice.Bottom);
-            // 打开 Clash Verge / 关闭断网保护 / 更新自愈任务 in a row under the advice, lined up with its text
+            // 改用内置内核 / 更新自愈任务 / 确认使用此 IP in a row under the advice, lined up with its text
             int hx = tx;
             foreach (FlatButton b in _heroShown)
             {
@@ -754,12 +751,12 @@ namespace ExitLock
         void DrawRoute(LocalState l, ExitState x)
         {
             bool deployed = l != null && l.Deployed;
-            bool tun = l != null && l.TunUp;
+            bool legacy = l != null && l.NeedsBuiltin; // an older version's core carries the traffic (its TUN is not looked for)
+            bool tun = l != null && (l.TunUp || legacy);
             bool guard = deployed && !l.OffFlag && l.KillSwitchOn;
             ExitInfo dom = x == null ? null : x.Domestic, ovs = x == null ? null : x.Overseas;
             bool leak = x != null && Probe.IsLeak(x);
             bool exitOk = ovs != null && ovs.Ok && !leak;
-            bool quit = l != null && l.VergeQuit; // direct on purpose: the real IP is expected
 
             var pc = new RouteMap.Stop { Glyph = Theme.GlyphPc, Title = L.T("本机", "This PC") };
             if (dom != null && dom.Ok) { pc.Mark = Mark.Ok; pc.Line1 = M(dom.Ip); pc.Line2 = dom.Where; }
@@ -767,17 +764,14 @@ namespace ExitLock
 
             var nic = new RouteMap.Stop { Glyph = Theme.GlyphLock, Title = L.T("虚拟网卡 TUN", "Virtual adapter TUN") };
             if (l == null) nic.Line1 = L.T("检查中…", "Checking…");
-            else if (quit && !tun) { nic.Mark = Mark.Wait; nic.Line1 = L.T("未使用", "Not in use"); nic.Line2 = CoreHost.For(L.T("Clash Verge 已退出", "Clash Verge is quit")); }
+            else if (legacy) { nic.Mark = Mark.Info; nic.Line1 = L.T("旧版本的内核", "An older version's core"); nic.Line2 = L.T("等待改用内置内核", "Move to the built-in core pending"); }
             else if (tun)
             {
                 nic.Mark = Mark.Ok; nic.Line1 = L.T("已连接", "Connected");
-                // The service keeps a core whose window was closed (or starts one again): still the proxy.
-                nic.Line2 = !l.ClientRunning ? L.T("界面已关闭，内核仍在运行", "Window closed, core running")
-                          : CoreHost.Current.ServiceLabel + (l.ServiceRunning ? L.T("运行中", " running") : L.T("未运行", " not running"));
+                nic.Line2 = L.T("内置内核", "Built-in core") + (l.ServiceRunning ? L.T("运行中", " running") : L.T("未运行", " not running"));
             }
-            else { nic.Mark = deployed ? Mark.Fail : Mark.Wait; nic.Line1 = L.T("未连接", "Not connected"); nic.Line2 = !deployed ? L.T("尚未部署", "Not installed") : !l.ClientRunning ? CoreHost.For(L.T("Clash Verge 未运行", "Clash Verge is not running"))
-                : CoreHost.Current.IsBuiltin ? (l.ServiceRunning ? L.T("内置内核未开启虚拟网卡", "The built-in core has no TUN") : L.T("内置内核未运行", "The built-in core is not running"))
-                : CoreHost.For(L.T("请在 Clash Verge 中开启虚拟网卡模式", "Turn on TUN mode in Clash Verge")); }
+            else { nic.Mark = deployed ? Mark.Fail : Mark.Wait; nic.Line1 = L.T("未连接", "Not connected"); nic.Line2 = !deployed ? L.T("尚未部署", "Not installed")
+                : l.ServiceRunning ? L.T("内置内核未开启虚拟网卡", "The built-in core has no TUN") : L.T("内置内核未运行", "The built-in core is not running"); }
 
             var exit = new RouteMap.Stop { Glyph = Theme.GlyphPin2, Title = L.T("代理出口", "Proxy exit") };
             string kind = ExitKind(x);
@@ -787,12 +781,12 @@ namespace ExitLock
                 exit.Line1 = M(ovs.Ip);
                 exit.Line2 = ovs.Country + (ovs.Country.Length > 0 && kind.Length > 0 ? " · " : "") + kind;
             }
-            else if (leak) { exit.Mark = quit ? Mark.Wait : Mark.Fail; exit.Line1 = quit ? L.T("未使用", "Not in use") : L.T("已被绕过", "Bypassed"); }
+            else if (leak) { exit.Mark = Mark.Fail; exit.Line1 = L.T("已被绕过", "Bypassed"); }
             else if (ovs != null) { exit.Mark = tun ? Mark.Fail : Mark.Wait; exit.Line1 = L.T("无法连接", "Cannot connect"); exit.Line2 = ovs.Error; }
             else exit.Line1 = L.T("检查中…", "Checking…");
 
             var site = new RouteMap.Stop { Glyph = Theme.GlyphGlobe, Title = L.T("海外网站", "Overseas sites") };
-            if (leak) { site.Mark = quit ? Mark.Warn : Mark.Fail; site.Line1 = quit ? L.T("看到的是真实 IP", "Sees the real IP") : L.T("看到的是国内 IP", "Sees the domestic IP"); }
+            if (leak) { site.Mark = Mark.Fail; site.Line1 = L.T("看到的是国内 IP", "Sees the domestic IP"); }
             else if (exitOk)
             {
                 StunReply udp = x.Udp == null ? null : Probe.UdpLeak(x);
@@ -806,16 +800,13 @@ namespace ExitLock
             var marks = new Mark[3];
             var notes = new string[3];
             if (tun) links[0] = RouteMap.Link.Flow;
-            else if (quit) { links[0] = RouteMap.Link.Cut; marks[0] = Mark.Warn; notes[0] = L.T("不经代理", "Not through the proxy"); }
             else if (guard) { links[0] = RouteMap.Link.Cut; marks[0] = Mark.Warn; notes[0] = L.T("已断网，未泄漏 IP", "Cut off, the IP did not leak"); }
             else if (deployed) { links[0] = RouteMap.Link.Cut; marks[0] = Mark.Fail; notes[0] = L.T("未连接", "Not connected"); }
             if (tun && exitOk) links[1] = RouteMap.Link.Flow;
             else if (tun && ovs != null && !ovs.Ok) { links[1] = RouteMap.Link.Cut; marks[1] = guard ? Mark.Warn : Mark.Fail; notes[1] = L.T("出口无法连接", "The exit cannot connect"); }
             if (exitOk) links[2] = RouteMap.Link.Flow;
-            _route.LeakExpected = quit;
             _route.Set(new[] { pc, nic, exit, site }, links, marks, notes,
-                !leak ? null : quit ? CoreHost.For(L.T("直连：Clash Verge 已退出，海外网站看到的是真实 IP", "Direct: Clash Verge is quit, overseas sites see the real IP"))
-                                    : L.T("流量绕过了代理：海外网站看到的是国内 IP", "Traffic went around the proxy: overseas sites see the domestic IP"));
+                !leak ? null : L.T("流量绕过了代理：海外网站看到的是国内 IP", "Traffic went around the proxy: overseas sites see the domestic IP"));
             RouteInfo nodes = x == null ? null : x.Route;
             _route.SetHops(nodes == null || nodes.Jump == null ? null : nodes.Jump + (nodes.JumpAuto ? L.T("（自动）", " (auto)") : ""),
                            nodes == null ? null : nodes.JumpType, nodes == null ? null : nodes.Residential);
@@ -871,7 +862,6 @@ namespace ExitLock
             bool deployed = l != null && l.Deployed;
             bool on = l != null && l.ProtectionOn;
             bool paused = deployed && l.Paused;
-            bool quit = deployed && l.VergeQuit;
             _protText.Text = l == null ? L.T("正在检查…", "Checking…") :
                 !l.Deployed ? L.T("尚未部署。部署后，代理一旦断开即自动断网，真实 IP 不会泄漏。", "Not installed yet. Once installed, the network is cut as soon as the proxy drops, so the real IP does not leak.") :
                 l.OffFlag ? L.T("已关闭：代理断开时，程序会直接使用真实 IP 联网。\n打开开关即可重新开启保护。", "Off: when the proxy drops, programs use your real IP.\nTurn the switch on to protect again.") :
@@ -879,11 +869,10 @@ namespace ExitLock
                              ? L.T("已暂停，" + l.PauseUntil.Value.ToString("HH:mm") + " 自动恢复（" + Probe.PauseLeft(l.PauseUntil.Value) + "）。\n暂停期间代理断开时，程序会直接使用真实 IP 联网。",
                                    "Paused until " + l.PauseUntil.Value.ToString("HH:mm") + " (" + Probe.PauseLeft(l.PauseUntil.Value) + ").\nWhile paused, programs use your real IP if the proxy drops.")
                              : L.T("暂停已结束，自愈任务正在恢复保护…", "The pause is over; the watchdog is turning protection back on…")) :
-                quit ? CoreHost.For(L.T("已开启，Clash Verge 退出期间暂时放行直连（真实 IP）。\n重新打开 Clash Verge 后 1 分钟内自动恢复。", "On; direct access (real IP) while Clash Verge is quit.\nOpen Clash Verge again and it is back within a minute.")) :
                 l.KillSwitchOn ? L.T("已开启：代理断开时自动断网。\n", "On: the network is cut when the proxy drops.\n") + l.KillSwitchDetail :
                 l.KillSwitchReadError != null ? L.T("无法读取断网保护规则的状态（", "The protection filters cannot be read (") + l.KillSwitchReadError + L.T("）。", ").") :
                 L.T("异常：", "Fault: ") + l.KillSwitchDetail + L.T("。\n打开开关即可重新开启保护。", ".\nTurn the switch on to protect again.");
-            _protText.ForeColor = l != null && l.Deployed && !l.OffFlag && !paused && !quit && l.KillSwitchMissing ? Theme.BadText : Theme.Muted;
+            _protText.ForeColor = l != null && l.Deployed && !l.OffFlag && !paused && l.KillSwitchMissing ? Theme.BadText : Theme.Muted;
             // (Visible reads false until the window is shown, so decide from the state.)
             bool showDeploy = l != null && !deployed;
             _toggle.Visible = !showDeploy;
@@ -894,8 +883,8 @@ namespace ExitLock
             Control right = showDeploy ? (Control)_deploy : _toggle;
             _protText.MaximumSize = new Size(Math.Max(Ui.Px(120), _protRow.Width - right.Width - Ui.Px(20)), 0);
             _protText.Location = new Point(0, _protTitle.Bottom + Ui.Px(4));
-            // 暂停… while on, 立即恢复 while paused: under the text. (Nothing to pause while Clash Verge is quit.)
-            bool showPause = (on && !quit) || paused;
+            // 暂停… while on, 立即恢复 while paused: under the text.
+            bool showPause = on || paused;
             _pause.Visible = showPause;
             if (showPause)
             {

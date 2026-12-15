@@ -10,43 +10,18 @@
   list is only saved and used when it is turned on again.
 #>
 param(
-    [Parameter(Mandatory = $true)][string]$ListFile,
-    [string]$ClashVergeDir = 'C:\Program Files\Clash Verge'
+    [Parameter(Mandatory = $true)][string]$ListFile
 )
 $ErrorActionPreference = 'Stop'
 $guard = 'C:\Program Files\ExitLock'
 $log = Join-Path $guard 'direct-apps.log'
 New-Item -ItemType Directory -Path $guard -Force | Out-Null
-# Clash Verge's TUN adapter is named Meta unless renamed in its settings (tun.device in its
-# config); its wintun description says Meta or Mihomo either way. Read-TunDevice gives the
-# configured name ('' when none); Get-TunName the adapter, one that is up first ('Meta' when
-# there is none, so checks and messages read as before).
-function Read-TunDevice([string]$Config) {
-    # ExitLock's own core or another client's (corehost.ps1): the adapter it uses.
+# The built-in core's TUN adapter (core-host.txt, read by corehost.ps1): ExitLock unless it names another.
+function Get-TunName {
     if ($script:coreHost -and $script:coreHost.tun) { return [string]$script:coreHost.tun }
-    if (-not $Config -or -not (Test-Path -LiteralPath $Config)) { return '' }
-    try {
-        $t = [IO.File]::ReadAllText($Config)
-        $m = [regex]::Match($t, '(?m)^tun:[ \t]*\r?\n(?:[ \t]+.*\r?\n|[ \t]*\r?\n)*?[ \t]+device:[ \t]*["'']?([^"''\r\n#]*?)["'']?[ \t]*(?:#.*)?\r?$')
-        if ($m.Success) { return $m.Groups[1].Value.Trim() }
-    } catch { }
-    return ''
+    return 'ExitLock'
 }
-function Get-TunName([string]$Config) {
-    $want = Read-TunDevice $Config
-    $seen = ''
-    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        $d = [string]$n.Description
-        if (-not (($want -and $n.Name -eq $want) -or $n.Name -eq 'Meta' -or $d -like 'Meta Tunnel*' -or $d -like 'Mihomo*')) { continue }
-        if ([string]$n.OperationalStatus -eq 'Up') { return $n.Name }
-        if (-not $seen) { $seen = $n.Name }
-    }
-    if ($seen) { return $seen }
-    if ($want) { return $want }
-    return 'Meta'
-}
-$tunCfg = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml'
-# ExitLock's own core or another client's (core-host.txt); $null: Clash Verge.
+# The built-in core (core-host.txt, written by core_install.ps1).
 . (Join-Path $PSScriptRoot 'corehost.ps1')
 $coreHost = Read-CoreHost
 function Log($m) {
@@ -57,13 +32,6 @@ function Log($m) {
 function Fail($m) {
     Log "FAIL: $m"
     exit 1
-}
-function Find-ExeDir([string]$exe, [string[]]$candidates) {
-    $n = [IO.Path]::GetFileNameWithoutExtension($exe)
-    $p = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
-    if ($p) { return (Split-Path -Parent $p.Path) }
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath (Join-Path $c $exe)) { return $c } }
-    return ''
 }
 
 Log 'direct programs: start'
@@ -137,6 +105,13 @@ if (-not $before.On) {
     exit 0
 }
 
+# This version's watchdog guards the built-in core only: an install of 0.15.0 or earlier that
+# still guards Clash Verge's or another client's core keeps its own until it moves.
+if (-not $coreHost -or $coreHost.kind -ne 'builtin') {
+    Log 'FAIL: this install still guards the core of 0.15.0 or earlier: move to the built-in core in ExitLock first'
+    exit 1
+}
+
 try {
     # The watchdog must know the list before the filters change, or it would take them back
     # out: this version of wfp.cs and the watchdog go into the guard dir first.
@@ -144,27 +119,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'killswitch_watchdog.ps1') -Destination (Join-Path $guard 'watchdog.ps1') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'corehost.ps1') -Destination (Join-Path $guard 'corehost.ps1') -Force
 
-    if (-not (Test-Path -LiteralPath (Join-Path $ClashVergeDir 'clash-verge.exe'))) {
-        $d = Find-ExeDir 'clash-verge.exe' @(
-            (Join-Path $env:ProgramFiles 'Clash Verge'),
-            (Join-Path $env:LOCALAPPDATA 'Programs\Clash Verge'),
-            'D:\Clash Verge'
-        )
-        if ($d) { $ClashVergeDir = $d }
-    }
-    # The same core programs as killswitch_install.ps1 and the watchdog.
-    $paths = @(
-        'C:\ProgramData\clash-verge-service\cores\verge-mihomo.exe',
-        'C:\ProgramData\clash-verge-service\cores\verge-mihomo-alpha.exe',
-        'C:\ProgramData\clash-verge-service\bin\clash-verge-service.exe',
-        (Join-Path $ClashVergeDir 'verge-mihomo.exe'),
-        (Join-Path $ClashVergeDir 'verge-mihomo-alpha.exe'),
-        (Join-Path $ClashVergeDir 'resources\clash-verge-service.exe'),
-        (Join-Path $ClashVergeDir 'clash-verge.exe')
-    )
-    if ($coreHost) { $paths = @($coreHost.allow) }
-    $plan = [ExitLockWfp.Guard]::MakePlan([string[]]$paths, (Get-TunName $tunCfg), [string[]]$list.ToArray())
-    if ($plan.CorePaths.Count -eq 0) { throw 'no Clash core program found to permit' }
+    # The built-in core, as killswitch_install.ps1 and the watchdog permit it.
+    $paths = @($coreHost.allow)
+    $plan = [ExitLockWfp.Guard]::MakePlan([string[]]$paths, (Get-TunName), [string[]]$list.ToArray())
+    if ($plan.CorePaths.Count -eq 0) { throw 'the built-in core program is missing' }
     Log ('plan: ' + $plan)
 
     # One transaction: the old filters stay until the new ones are all in.

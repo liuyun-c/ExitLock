@@ -6,17 +6,15 @@
 
 断网保护的作用就是：代理不通时，整台电脑断网，任何程序都不能绕过代理、用真实 IP 上网。所以「开着 ExitLock 上不了网」，多数情况是代理本身出了问题（代理内核、跳板节点或住宅代理），保护在正常工作。
 
-代理内核默认是 ExitLock 的**内置内核**；部署时选了 Clash Verge 或其他客户端的，按下面对应的说明处理。在「设置 → 代理内核」中可以看到当前用的是哪一个。
+代理内核是 ExitLock 的**内置内核**，由计划任务 ExitLockCore 运行，退出 ExitLock 不影响它。
 
 请按下面的顺序处理，前一步能解决就不必做后一步。重启电脑**不会**解除断网保护：过滤规则在开机时就生效，这是有意的设计。
 
-**（使用 Clash Verge 时）刚退出 Clash Verge 会断网 1-2 分钟。** 断网保护只放行经过 Clash Verge 的流量。退出 ExitLock 不影响上网；从托盘退出 Clash Verge 后，自愈任务确认它确实退出了（两次检查相隔约 1 分钟）才放行直连，刚登录 Windows 的 2 分钟内也先不放行，留给 Clash Verge 启动。如果在「设置 → 部署」中关闭了「退出 Clash Verge 后直接联网」，或者自愈任务还是旧版本（概览会提示「更新自愈任务」），退出 Clash Verge 后会一直断网：先关闭断网保护（见第 2 步）即可上网。
-
 ## 1. 让代理内核恢复，等 1 分钟
 
-- **内置内核（默认）**：等待约 1 分钟。自愈任务每分钟检查一次，内核停止或无响应时会自动重新启动它。也可以立即在 ExitLock 左栏「遇到问题」页点击「重启内核」（或「设置 → 代理内核」中的「重启内核」），在管理员确认（UAC）中点「是」。
-- **Clash Verge**：打开 Clash Verge，等 1 分钟。
-- **其他客户端**（Mihomo Party、FlClash 等）：打开该客户端，确认已开启虚拟网卡（TUN）模式。
+等待约 1 分钟。自愈任务每分钟检查一次，内核停止或无响应时会自动重新启动它。也可以立即在 ExitLock 左栏「遇到问题」页点击「重启内核」（或「设置 → 代理内核」中的「重启内核」），在管理员确认（UAC）中点「是」。
+
+0.15.0 及以前用 Clash Verge 或其他客户端部署、还没有「改用内置内核」的电脑：打开原来的客户端（Clash Verge 等），确认已开启虚拟网卡（TUN）模式，等 1 分钟。
 
 内核和虚拟网卡（TUN）恢复后，网络会自动恢复。也可以在 ExitLock 的「管理节点」里测速并换一个跳板或住宅出口。
 
@@ -71,7 +69,7 @@ Add-Type -Path 'C:\Program Files\ExitLock\wfp.cs'
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\restore.ps1"
 ```
 
-它会删除过滤规则和自愈任务，把 Clash Verge 的配置换回部署前的备份（原来用 v2rayN 的会切回 v2rayN）。默认使用 `C:\Program Files\ExitLock\backup-path.txt` 记录的首次部署备份；如果提示找不到备份，指定备份目录：
+它会删除过滤规则、自愈任务和内置内核的计划任务，还原浏览器的 QUIC 和定位设置；装有 Clash Verge 的，恢复它的开机自启和服务。浏览器设置按 `C:\Program Files\ExitLock\backup-path.txt` 记录的首次备份还原；也可以指定备份目录：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\restore.ps1" -BackupRoot "$env:USERPROFILE\exitlock-backup\deploy-<时间>"

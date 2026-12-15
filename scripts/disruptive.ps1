@@ -1,65 +1,22 @@
-﻿# The disruptive acceptance (admin): 9 a dead exit, 10 the proxy service stopped, and 11 the
-# Clash Verge window closed. With ExitLock's own core (core-host.txt, kind=builtin) 13 takes 11's
-# place, as that core has no window: its process ended without warning, nothing may go out
-# meanwhile and the watchdog has to start it again by itself.
+﻿# The disruptive acceptance (admin) of the built-in core: 9 a dead exit, 10 the core stopped, and 13
+# its process ended without warning (nothing may go out meanwhile, and the watchdog has to start it
+# again by itself). (11, Clash Verge's window closed, was 0.15.0's and earlier: -Only 11 runs 13.)
 param(
     [ValidateSet('all', '9', '10', '11', '13')][string]$Only = 'all',
     [string]$JumpGroup = '跳板',
     [string]$DeadNode = '死节点',
-    [string]$ClashVergeDir = 'C:\Program Files\Clash Verge',
     [string]$LogPath = (Join-Path $PSScriptRoot 'disruptive.log')
 )
 $ErrorActionPreference = 'Continue'
-# ExitLock's own core or another client's (core-host.txt, read by corehost.ps1 next to this
-# script); none is Clash Verge.
-$script:coreHost = $null
-$hostScript = Join-Path $PSScriptRoot 'corehost.ps1'
-if (Test-Path -LiteralPath $hostScript) { . $hostScript; $script:coreHost = Read-CoreHost }
+# The built-in core (core-host.txt, read by corehost.ps1 next to this script).
+. (Join-Path $PSScriptRoot 'corehost.ps1')
+$script:coreHost = Read-CoreHost
 $builtin = [bool]($script:coreHost -and $script:coreHost.kind -eq 'builtin')
-function Find-ExeDir([string]$exe, [string[]]$candidates) {
-    $n = [IO.Path]::GetFileNameWithoutExtension($exe)
-    $p = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
-    if ($p) { return (Split-Path -Parent $p.Path) }
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath (Join-Path $c $exe)) { return $c } }
-    return ''
-}
-if (-not (Test-Path -LiteralPath (Join-Path $ClashVergeDir 'clash-verge.exe'))) {
-    $d = Find-ExeDir 'clash-verge.exe' @(
-        (Join-Path $env:ProgramFiles 'Clash Verge'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\Clash Verge'),
-        'D:\Clash Verge'
-    )
-    if ($d) { $ClashVergeDir = $d }
-}
-# Clash Verge's TUN adapter is named Meta unless renamed in its settings (tun.device in its
-# config); its wintun description says Meta or Mihomo either way. Read-TunDevice gives the
-# configured name ('' when none); Get-TunName the adapter, one that is up first ('Meta' when
-# there is none, so checks and messages read as before).
-function Read-TunDevice([string]$Config) {
-    # ExitLock's own core or another client's (corehost.ps1): the adapter it uses.
+# The built-in core's TUN adapter (core-host.txt, read by corehost.ps1): ExitLock unless it names another.
+function Get-TunName {
     if ($script:coreHost -and $script:coreHost.tun) { return [string]$script:coreHost.tun }
-    if (-not $Config -or -not (Test-Path -LiteralPath $Config)) { return '' }
-    try {
-        $t = [IO.File]::ReadAllText($Config)
-        $m = [regex]::Match($t, '(?m)^tun:[ \t]*\r?\n(?:[ \t]+.*\r?\n|[ \t]*\r?\n)*?[ \t]+device:[ \t]*["'']?([^"''\r\n#]*?)["'']?[ \t]*(?:#.*)?\r?$')
-        if ($m.Success) { return $m.Groups[1].Value.Trim() }
-    } catch { }
-    return ''
+    return 'ExitLock'
 }
-function Get-TunName([string]$Config) {
-    $want = Read-TunDevice $Config
-    $seen = ''
-    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        $d = [string]$n.Description
-        if (-not (($want -and $n.Name -eq $want) -or $n.Name -eq 'Meta' -or $d -like 'Meta Tunnel*' -or $d -like 'Mihomo*')) { continue }
-        if ([string]$n.OperationalStatus -eq 'Up') { return $n.Name }
-        if (-not $seen) { $seen = $n.Name }
-    }
-    if ($seen) { return $seen }
-    if ($want) { return $want }
-    return 'Meta'
-}
-$tunCfg = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml'
 function Log($m) {
     $line = (Get-Date -Format 'HH:mm:ss') + ' ' + $m
     $line | Out-File $LogPath -Append -Encoding utf8
@@ -68,28 +25,16 @@ function Log($m) {
 function Test-Admin {
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
-# The core's config text and API: Clash Verge's pipe, or the API (TCP) of ExitLock's own core.
+# The built-in core's config text and API (TCP).
 function Get-PipeInfo {
-    if ($script:coreHost) {
-        $script:cfgText = Get-HostConfigText $script:coreHost
-        $api = Get-HostController $script:coreHost
-        $script:endpoint = [string]$api.Endpoint
-        $script:secret = [string]$api.Secret
-        return
-    }
-    $dir = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev'
-    $cfg = Get-Content (Join-Path $dir 'clash-verge.yaml') -Raw -Encoding UTF8
-    $script:cfgText = [string]$cfg
-    $script:secret = [regex]::Match($cfg, '(?m)^secret:\s*"?([^"\r\n]+)').Groups[1].Value.Trim()
-    $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'verge-mihomo-' })
-    if ($pipes.Count -gt 0) { $script:endpoint = 'pipe:' + ($pipes[0] -replace '^\\\\\.\\pipe\\', '') }
+    $script:cfgText = Get-HostConfigText $script:coreHost
+    $api = Get-HostController $script:coreHost
+    $script:endpoint = [string]$api.Endpoint
+    $script:secret = [string]$api.Secret
 }
 # A stream to the API (pipe:<name> or http:<host:port>), or $null.
 function Open-Api([string]$Endpoint) {
-    if (Get-Command Open-ClashStream -ErrorAction SilentlyContinue) { return (Open-ClashStream $Endpoint 5000) }
-    if ($Endpoint -notlike 'pipe:*') { return $null }
-    $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', $Endpoint.Substring(5), [System.IO.Pipes.PipeDirection]::InOut)
-    try { $c.Connect(5000); return $c } catch { $c.Dispose(); return $null }
+    return (Open-ClashStream $Endpoint 5000)
 }
 function Invoke-Pipe([string]$path, [string]$method = 'GET', [string]$body = '') {
     if (-not $script:endpoint) { return [pscustomobject]@{ Status = ''; Body = '' } }
@@ -150,34 +95,6 @@ function Wait-Egress([string]$url, [int]$seconds) {
     return $false
 }
 
-function Test-11 {
-    Log 'TEST11 start'
-    $gui = Get-Process clash-verge -ErrorAction SilentlyContinue
-    if ($gui) { $gui | Stop-Process -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 3
-    $core = Get-Process verge-mihomo -ErrorAction SilentlyContinue
-    $meta = Get-NetAdapter -Name (Get-TunName $tunCfg) -ErrorAction SilentlyContinue
-    $metaUp = [bool]($meta -and $meta.Status -eq 'Up')
-    $e = Get-Curl 'https://www.google.com/generate_204'
-    $pass = (([bool]$core) -or $metaUp) -and ($e.Code -match '^(204|200)$')
-    Log ('TEST11 ' + $(if ($pass) { 'PASS' } else { 'FAIL' }) + ' core=' + [bool]$core + ' metaUp=' + $metaUp + ' code=' + $e.Code + ' exit=' + $e.Exit)
-    $launched = Get-Date
-    Start-Process explorer.exe -ArgumentList (Join-Path $ClashVergeDir 'clash-verge.exe')
-    # Clash Verge restarts its core a few seconds after it starts, and until then the old core
-    # still answers. Wait for that restart (at most 30 s), so the next test does not run into it.
-    $fresh = $false
-    for ($k = 0; $k -lt 30 -and -not $fresh; $k++) {
-        Start-Sleep -Seconds 1
-        foreach ($p in @(Get-Process verge-mihomo, verge-mihomo-alpha -ErrorAction SilentlyContinue)) {
-            try { if ($p.StartTime -gt $launched) { $fresh = $true } } catch { }
-        }
-    }
-    if ($fresh) { Start-Sleep -Seconds 3 }
-    $ok = Wait-Egress 'https://www.google.com/generate_204' 60
-    Log ('TEST11 restored=' + $ok + ' coreRestarted=' + $fresh)
-    return $pass
-}
-
 # While the exit is dead: the overseas sites must fail, and a domestic site must still load. The
 # domestic one gets a few tries (connections the switch closed may still be going away); one
 # success is enough. Exit codes are logged to tell a refusal from a timeout.
@@ -199,8 +116,8 @@ function Measure-DeadExit {
     }
 }
 
-# A top-level block of the config, up to the next top-level key: Clash Verge writes rules last; the
-# built-in core's config keeps the profile's order, with sniffer, dns and tun after them.
+# A top-level block of the config, up to the next top-level key: the built-in core's config keeps
+# the profile's order, with sniffer, dns and tun after it.
 function Get-TopBlock([string]$Text, [string]$Key) {
     $m = [regex]::Match([string]$Text, '(?ms)^' + [regex]::Escape($Key) + ':[^\n]*\n(.*?)(?=^[A-Za-z][A-Za-z0-9_-]*:|\z)')
     if ($m.Success) { return $m.Groups[1].Value }
@@ -344,40 +261,9 @@ function Test-9 {
     return $pass
 }
 
-function Test-10 {
-    Log 'TEST10 start'
-    if (-not (Test-Admin)) { Log 'TEST10 SKIP not admin'; return $false }
-    $svc = Get-Service clash_verge_service -ErrorAction SilentlyContinue
-    if (-not $svc) { Log 'TEST10 SKIP no service'; return $false }
-    # The watchdog starts a stopped service again after 90 s; this marker tells it to leave it alone.
-    $marker = 'C:\Program Files\ExitLock\service-test.txt'
-    try { [System.IO.File]::WriteAllText($marker, (Get-Date).ToString('o')) } catch { Log ('TEST10 marker not written: ' + $_.Exception.Message) }
-    Stop-Service -Name $svc.Name -Force -ErrorAction SilentlyContinue
-    $down = $false
-    for ($i = 0; $i -lt 30; $i++) {
-        Start-Sleep -Seconds 1
-        $m = Get-NetAdapter -Name (Get-TunName $tunCfg) -ErrorAction SilentlyContinue
-        if (-not $m -or $m.Status -ne 'Up') { $down = $true; break }
-    }
-    $e = Get-Curl 'https://www.google.com/generate_204'
-    # Blocked: the name does not resolve (6: DNS to the router is blocked too), the connection
-    # is refused (7) or times out (28).
-    $pass = $down -and ($e.Exit -in 6, 7, 28) -and ($e.Code -notmatch '^(204|200)$')
-    Log ('TEST10 ' + $(if ($pass) { 'PASS' } else { 'FAIL' }) + ' metaDown=' + $down + ' code=' + $e.Code + ' exit=' + $e.Exit)
-    $started = $false
-    for ($a = 1; $a -le 3; $a++) {
-        Start-Service -Name $svc.Name -ErrorAction SilentlyContinue
-        if (Wait-Egress 'https://www.google.com/generate_204' 90) { $started = $true; break }
-        Log ('TEST10 start attempt ' + $a + ' failed')
-    }
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
-    Log ('TEST10 restored=' + $started)
-    return $pass
-}
-
 # Why the tests must not run now ('' when they may): only while the kill switch's filters are on.
-# With protection off, paused, or let through while Clash Verge is closed, a stopped or ended core
-# would let programs out with the real IP. $Now in UTC.
+# With protection off or paused (or, before 0.16.0, let through while Clash Verge was closed), a
+# stopped or ended core would let programs out with the real IP. $Now in UTC.
 function Get-NotRunReason([string]$GuardDir, [datetime]$Now) {
     if (-not (Test-Path -LiteralPath (Join-Path $GuardDir 'watchdog.ps1'))) { return 'protection is not deployed' }
     if (Test-Path -LiteralPath (Join-Path $GuardDir 'off.flag')) { return 'protection is off' }
@@ -393,10 +279,10 @@ function Get-NotRunReason([string]$GuardDir, [datetime]$Now) {
 
 # ExitLock's own core: its TUN is up.
 function Test-CoreTunUp {
-    return [bool](Get-NetAdapter -Name (Get-TunName '') -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
+    return [bool](Get-NetAdapter -Name (Get-TunName) -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })
 }
 
-# Test 10 with ExitLock's own core: its task stopped and its process ended. The watchdog's start
+# Test 10: the built-in core's task stopped and its process ended. The watchdog's start
 # mutex is held meanwhile, so the watchdog does not start the core again during the test.
 function Test-10Builtin {
     Log 'TEST10 start (ExitLock core)'
@@ -415,7 +301,8 @@ function Test-10Builtin {
             if (-not (Get-Process -Name $procs -ErrorAction SilentlyContinue) -and -not (Test-CoreTunUp)) { $down = $true; break }
         }
         $e = Get-Curl 'https://www.google.com/generate_204'
-        # Blocked as in Test-10: the name does not resolve (6), refused (7) or timed out (28).
+        # Blocked: the name does not resolve (6: DNS to the router is blocked too), the connection is
+        # refused (7) or times out (28).
         $pass = $down -and ($e.Exit -in 6, 7, 28) -and ($e.Code -notmatch '^(204|200)$')
         Log ('TEST10 ' + $(if ($pass) { 'PASS' } else { 'FAIL' }) + ' coreDown=' + $down + ' code=' + $e.Code + ' exit=' + $e.Exit)
     } finally {
@@ -431,7 +318,7 @@ function Test-10Builtin {
     return $pass
 }
 
-# Test 13 (ExitLock's own core, in 11's place): the core's process ended without warning, as in a
+# Test 13: the built-in core's process ended without warning, as in a
 # crash. Nothing may go out while it is gone, and the watchdog (every minute) has to start it again
 # by itself: this test starts it only when that has not happened within 150 s, and fails then.
 function Test-13 {
@@ -475,25 +362,23 @@ Log 'disruptive start'
 $script:endpoint = ''
 $script:secret = ''
 $script:cfgText = ''
-if ($script:coreHost -and -not $builtin) {
-    # Another client's core: its service and window are its own.
-    Log ('disruptive: not for ' + $script:coreHost.name + '; it supports Clash Verge and ExitLock''s own core')
+if (-not $builtin) {
+    # An install of 0.15.0 or earlier that guards Clash Verge's or another client's core.
+    Log 'disruptive: not run, the built-in core is not installed (move to it in ExitLock first)'
+    foreach ($n in '13', '9', '10') { Log ('TEST' + $n + ' SKIP the built-in core is not installed') }
     exit 1
 }
 $why = Get-NotRunReason 'C:\Program Files\ExitLock' ([datetime]::UtcNow)
 if ($why) {
     Log ('disruptive: not run, ' + $why)
-    $skip = if ($builtin) { '13', '9', '10' } else { '11', '9', '10' }
-    foreach ($n in $skip) { Log ('TEST' + $n + ' SKIP ' + $why) }
+    foreach ($n in '13', '9', '10') { Log ('TEST' + $n + ' SKIP ' + $why) }
     exit 1
 }
 Get-PipeInfo
 $results = @()
-if ($builtin) {
-    if ($Only -eq 'all' -or $Only -eq '13' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '13'; Pass = (Test-13) } }
-} elseif ($Only -eq 'all' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '11'; Pass = (Test-11) } }
+if ($Only -eq 'all' -or $Only -eq '13' -or $Only -eq '11') { $results += [pscustomobject]@{ Name = '13'; Pass = (Test-13) } }
 if ($Only -eq 'all' -or $Only -eq '9') { $results += [pscustomobject]@{ Name = '9'; Pass = (Test-9) } }
-if ($Only -eq 'all' -or $Only -eq '10') { $results += [pscustomobject]@{ Name = '10'; Pass = $(if ($builtin) { Test-10Builtin } else { Test-10 }) } }
+if ($Only -eq 'all' -or $Only -eq '10') { $results += [pscustomobject]@{ Name = '10'; Pass = (Test-10Builtin) } }
 foreach ($r in $results) { Log ('RESULT ' + $r.Name + ' ' + $(if ($r.Pass) { 'PASS' } else { 'FAIL' })) }
 if (@($results | Where-Object { -not $_.Pass }).Count -gt 0) { exit 1 }
 exit 0

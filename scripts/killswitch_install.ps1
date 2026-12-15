@@ -1,53 +1,28 @@
 ﻿#Requires -RunAsAdministrator
 <#
   ExitLock kill switch: WFP filters in ExitLock's own sublayer (see wfp.cs).
-  Only traffic from the TUN, the Clash core and its service, loopback, DHCP and the local
-  network gets out; everything else is refused, including DNS to the router. Windows
+  Only traffic from the TUN, the built-in core, loopback, DHCP and the local network (and the
+  programs set to go direct) gets out; everything else is refused, including DNS to the router. Windows
   Firewall is not touched: its rules and its on/off switch cannot get around these filters.
 
   An upgrade from the Windows Firewall kill switch (ExitLock 0.4 and earlier) first puts
   the WFP filters in place, then puts Windows Firewall back the way it was before ExitLock.
 #>
 param(
-    [string]$ClashVergeDir = 'C:\Program Files\Clash Verge',
     # deploy.ps1 has just had a 204 through the TUN: the same check is left out here.
     [switch]$EgressChecked,
-    # Clash Verge's proxy port (deploy.ps1 reads it from Clash Verge's settings).
+    # The built-in core's proxy port (deploy.ps1 reads it from core-host.txt).
     [int]$MixedPort = 7897
 )
 $ErrorActionPreference = 'Stop'
 $log = 'C:\Program Files\ExitLock\killswitch-install.log'
 New-Item -ItemType Directory -Path (Split-Path $log) -Force | Out-Null
-# Clash Verge's TUN adapter is named Meta unless renamed in its settings (tun.device in its
-# config); its wintun description says Meta or Mihomo either way. Read-TunDevice gives the
-# configured name ('' when none); Get-TunName the adapter, one that is up first ('Meta' when
-# there is none, so checks and messages read as before).
-function Read-TunDevice([string]$Config) {
-    # ExitLock's own core or another client's (corehost.ps1): the adapter it uses.
+# The built-in core's TUN adapter (core-host.txt, read by corehost.ps1): ExitLock unless it names another.
+function Get-TunName {
     if ($script:coreHost -and $script:coreHost.tun) { return [string]$script:coreHost.tun }
-    if (-not $Config -or -not (Test-Path -LiteralPath $Config)) { return '' }
-    try {
-        $t = [IO.File]::ReadAllText($Config)
-        $m = [regex]::Match($t, '(?m)^tun:[ \t]*\r?\n(?:[ \t]+.*\r?\n|[ \t]*\r?\n)*?[ \t]+device:[ \t]*["'']?([^"''\r\n#]*?)["'']?[ \t]*(?:#.*)?\r?$')
-        if ($m.Success) { return $m.Groups[1].Value.Trim() }
-    } catch { }
-    return ''
+    return 'ExitLock'
 }
-function Get-TunName([string]$Config) {
-    $want = Read-TunDevice $Config
-    $seen = ''
-    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        $d = [string]$n.Description
-        if (-not (($want -and $n.Name -eq $want) -or $n.Name -eq 'Meta' -or $d -like 'Meta Tunnel*' -or $d -like 'Mihomo*')) { continue }
-        if ([string]$n.OperationalStatus -eq 'Up') { return $n.Name }
-        if (-not $seen) { $seen = $n.Name }
-    }
-    if ($seen) { return $seen }
-    if ($want) { return $want }
-    return 'Meta'
-}
-$tunCfg = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml'
-# ExitLock's own core or another client's (core-host.txt); $null: Clash Verge.
+# The built-in core (core-host.txt, written by core_install.ps1).
 . (Join-Path $PSScriptRoot 'corehost.ps1')
 $coreHost = Read-CoreHost
 function Log($m) {
@@ -86,29 +61,19 @@ function Wait-Curl($P) {
 
 Log 'killswitch install start'
 $guard = 'C:\Program Files\ExitLock'
-$core = 'C:\ProgramData\clash-verge-service\cores\verge-mihomo.exe'
-if ((Get-NicStatus (Get-TunName $tunCfg)) -ne 'Up') { Fail 'Meta TUN not Up' }
+if (-not $coreHost -or $coreHost.kind -ne 'builtin') { Fail 'the built-in core is not installed (core_install.ps1)' }
+if ((Get-NicStatus (Get-TunName)) -ne 'Up') { Fail ((Get-TunName) + ' TUN not Up') }
 # The 204 through the TUN runs while the checks below and the compile go on.
 $egress = $null
 if (-not $EgressChecked) { $egress = Start-Curl '--noproxy "*"' 20 }
 # -InterfaceAlias filters in the query: Where-Object over every default route is far slower.
-$route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceAlias (Get-TunName $tunCfg) -ErrorAction SilentlyContinue
-if (-not $route) { Fail 'default route not via Meta' }
-if ($coreHost) {
-    Log ('core: ' + $coreHost.name + ' (' + $coreHost.kind + ')')
-    if ($coreHost.service) {
-        $svc = Get-Service $coreHost.service -ErrorAction SilentlyContinue
-        if (-not $svc -or $svc.Status -ne 'Running') { Fail ($coreHost.service + ' not Running') }
-    }
-    if (@($coreHost.allow).Count -eq 0) { Fail 'core-host.txt names no core program' }
-    $core = @($coreHost.allow)[0]
-    if (-not (Test-Path -LiteralPath $core)) { Fail ('core missing: ' + $core) }
-    if (-not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) { Fail ($coreHost.name + ' core not running') }
-} else {
-    $svc = Get-Service clash_verge_service -ErrorAction SilentlyContinue
-    if (-not $svc -or $svc.Status -ne 'Running') { Fail 'clash_verge_service not Running' }
-    if (-not (Test-Path -LiteralPath $core)) { Fail 'service core missing' }
-}
+$route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceAlias (Get-TunName) -ErrorAction SilentlyContinue
+if (-not $route) { Fail ('default route not via ' + (Get-TunName)) }
+Log ('core: ' + $coreHost.name + ' (' + $coreHost.kind + ')')
+if (@($coreHost.allow).Count -eq 0) { Fail 'core-host.txt names no core program' }
+$core = @($coreHost.allow)[0]
+if (-not (Test-Path -LiteralPath $core)) { Fail ('core missing: ' + $core) }
+if (-not (Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue)) { Fail ($coreHost.name + ' core not running') }
 $listen = Get-NetTCPConnection -LocalPort $MixedPort -State Listen -ErrorAction SilentlyContinue
 if (-not $listen) { Fail ('proxy port ' + $MixedPort + ' not listening') }
 $src = Join-Path $PSScriptRoot 'wfp.cs'
@@ -125,18 +90,9 @@ if ($egress) {
 }
 Log 'preflight OK'
 
-# The programs that may go out directly: the Clash core and its service (same list as the
-# old firewall rules). Only the files that exist are used.
-$paths = @(
-    $core,
-    'C:\ProgramData\clash-verge-service\cores\verge-mihomo-alpha.exe',
-    'C:\ProgramData\clash-verge-service\bin\clash-verge-service.exe',
-    (Join-Path $ClashVergeDir 'verge-mihomo.exe'),
-    (Join-Path $ClashVergeDir 'verge-mihomo-alpha.exe'),
-    (Join-Path $ClashVergeDir 'resources\clash-verge-service.exe'),
-    (Join-Path $ClashVergeDir 'clash-verge.exe')
-)
-if ($coreHost) { $paths = @($coreHost.allow) }
+# The programs that may go out directly: the built-in core (core-host.txt). Only the files that
+# exist are used.
+$paths = @($coreHost.allow)
 # Programs the user lets go out directly with the real IP (the tray's 直连程序), one full
 # path per line. Kept in the admin-only guard dir: other programs cannot add themselves.
 $directFile = Join-Path $guard 'direct-apps.txt'
@@ -169,7 +125,7 @@ $applied = $false
 # off or paused) or they match no known plan.
 $prevPlan = $null
 try {
-    $plan = [ExitLockWfp.Guard]::MakePlan([string[]]$paths, (Get-TunName $tunCfg), [string[]]$direct)
+    $plan = [ExitLockWfp.Guard]::MakePlan([string[]]$paths, (Get-TunName), [string[]]$direct)
     if ($plan.CorePaths.Count -eq 0) { throw 'no Clash core program found to permit' }
     Log ('plan: ' + $plan)
     foreach ($p in $plan.CorePaths) { Log ('  permit ' + $p) }

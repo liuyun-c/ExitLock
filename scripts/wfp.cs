@@ -517,7 +517,7 @@ namespace ExitLockWfp
         public bool On { get { return Known && SubLayer && BlockAll; } }
 
         /// <summary>
-        /// Open for a pause or a quit Clash Verge (Guard.Open): the sublayer is there (with the boot-time copies,
+        /// Open for a pause (or, before 0.16.0, a quit Clash Verge) (Guard.Open): the sublayer is there (with the boot-time copies,
         /// unless the plan has none), no persistent filter is. The network is open while Windows runs.
         /// </summary>
         public bool Opened { get { return Known && SubLayer && Filters == 0 && DirectFilters == 0; } }
@@ -1006,7 +1006,7 @@ namespace ExitLockWfp
         }
 
         /// <summary>
-        /// Opens the network for a pause or a quit Clash Verge. Unlike <see cref="Remove"/> (protection
+        /// Opens the network for a pause (or, before 0.16.0, a quit Clash Verge). Unlike <see cref="Remove"/> (protection
         /// off, restore, uninstall), it deletes only the persistent filters, the block filters first, and keeps
         /// the sublayer and the boot-time copies. Boot-time filters are enforced from the moment TCP/IP starts
         /// until BFE starts, and no longer once BFE runs (WFP takes them out of the stack then; see the top of

@@ -258,8 +258,10 @@ namespace ExitLock
             string name = Path.GetFileName(path).ToLowerInvariant();
             if (name == "msedgewebview2.exe")
                 return L.T("msedgewebview2.exe 是 Windows 的网页组件，许多程序通过它联网，放行它等同于放行所有这些程序。", "msedgewebview2.exe is Windows' web view: many programs go online through it, so letting it through would let all of them through.");
-            if (name == "exitlock.exe" || name.StartsWith("verge-mihomo") || name.StartsWith("clash-verge"))
-                return L.T("无需设置 Clash Verge 和 ExitLock 自身的程序，断网保护本身已放行代理内核。", "Clash Verge and ExitLock's own programs need no setting: protection always lets the proxy core through.");
+            if (name == "exitlock.exe" || name.StartsWith("exitlock-mihomo"))
+                return L.T("无需设置 ExitLock 自身的程序，断网保护本身已放行内置内核。", "ExitLock's own programs need no setting: protection always lets the built-in core through.");
+            if (name.StartsWith("verge-mihomo") || name.StartsWith("clash-verge"))
+                return L.T("Clash Verge 的程序会与内置内核争抢虚拟网卡，不能设为直连。请退出或卸载 Clash Verge。", "Clash Verge's programs fight the built-in core for the virtual adapter and cannot go direct. Quit or uninstall Clash Verge.");
             if (IsBrowser(path))
                 return L.T("浏览器不能设为直连：直连的浏览器会让打开的每个网站（包括网页中的 WebRTC）看到真实 IP。需要直连的网站可以用另一个不登录重要账号的程序打开。",
                            "A browser cannot go direct: every site it opens (WebRTC in a page too) would see your real IP. Open sites that must go direct in another program that is not signed in to anything important.");

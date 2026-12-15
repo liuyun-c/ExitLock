@@ -11,25 +11,23 @@
   pause.ps1 -Resume      Ends the pause now: removes pause-until.txt and runs the watchdog once.
   pause.ps1 -Helpers     更新自愈任务: brings the helper scripts in the guard dir up to this version
                          (an app update does not touch them) and runs the watchdog once.
-  pause.ps1 -VergeQuit Direct|Block
-                         设置 → 退出 Clash Verge 后直接联网: Direct (the default) lets the watchdog take the
-                         filters off while Clash Verge is quit; Block (strict-verge.txt) keeps them, so
-                         nothing gets online without Clash Verge. Runs the watchdog once.
+
+  The helpers of this version guard the built-in core only. An install of 0.15.0 or earlier that
+  still guards Clash Verge's or another client's core keeps its own (they know pauses too) until it
+  moves to the built-in core: -Helpers refuses there, and a pause leaves them as they are.
 
   Only an administrator can write the guard dir, so no other program can start or stretch a pause.
 #>
 param(
     [int]$Minutes = 0,
     [switch]$Resume,
-    [switch]$Helpers,
-    [ValidateSet('Direct', 'Block')]
-    [string]$VergeQuit
+    [switch]$Helpers
 )
 $ErrorActionPreference = 'Stop'
 $guard = 'C:\Program Files\ExitLock'
 $pauseFile = Join-Path $guard 'pause-until.txt'
-$quitFile = Join-Path $guard 'verge-closed.txt'     # the watchdog took the filters off: Clash Verge is quit
-$strictFile = Join-Path $guard 'strict-verge.txt'
+# (0.15.0 and earlier: the old watchdog took the filters off because Clash Verge was quit)
+$quitFile = Join-Path $guard 'verge-closed.txt'
 $log = Join-Path $guard 'pause.log'
 function Log($m) {
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
@@ -43,13 +41,20 @@ function Fail($m) {
 
 if (-not (Test-Path -LiteralPath (Join-Path $guard 'off.ps1'))) { Fail 'ExitLock is not deployed on this machine' }
 if (Test-Path -LiteralPath (Join-Path $guard 'off.flag')) { Fail 'protection is turned off (off.flag): there is nothing to pause or resume' }
-if (-not $Resume -and -not $Helpers -and -not $VergeQuit -and ($Minutes -lt 1 -or $Minutes -gt 1440)) { Fail ('minutes must be 1-1440, not ' + $Minutes) }
+if (-not $Resume -and -not $Helpers -and ($Minutes -lt 1 -or $Minutes -gt 1440)) { Fail ('minutes must be 1-1440, not ' + $Minutes) }
+
+# The built-in core recorded in the guard dir (core_install.ps1): only then are the helpers of this
+# version right for this install (see above).
+$builtin = $false
+try { $builtin = [bool](([IO.File]::ReadAllLines((Join-Path $guard 'core-host.txt'))) -match '^\s*kind\s*=\s*builtin\s*$') } catch { }
+if ($Helpers -and -not $builtin) { Fail 'this install still guards the core of 0.15.0 or earlier: move to the built-in core in ExitLock first' }
 
 # The watchdog in the guard dir must know about pauses (an install before 0.7 has one that does
 # not, and it would put the filters straight back): bring it and its wfp.cs up to this version, and
 # the other helpers deploy copies there (the app's 更新自愈任务 compares the same six files).
-$pairs = @(@('killswitch_watchdog.ps1', 'watchdog.ps1'), @('wfp.cs', 'wfp.cs'), @('killswitch_off.ps1', 'off.ps1'),
-           @('acceptance.ps1', 'acceptance.ps1'), @('restore.ps1', 'restore.ps1'), @('corehost.ps1', 'corehost.ps1'))
+$pairs = @()
+if ($builtin) { $pairs = @(@('killswitch_watchdog.ps1', 'watchdog.ps1'), @('wfp.cs', 'wfp.cs'), @('killswitch_off.ps1', 'off.ps1'),
+           @('acceptance.ps1', 'acceptance.ps1'), @('restore.ps1', 'restore.ps1'), @('corehost.ps1', 'corehost.ps1')) }
 foreach ($pair in $pairs) {
     $from = Join-Path $PSScriptRoot $pair[0]
     $to = Join-Path $guard $pair[1]
@@ -84,20 +89,6 @@ if ($Helpers) {
     exit 0
 }
 
-if ($VergeQuit) {
-    Log ('verge-quit start: ' + $VergeQuit)
-    if ($VergeQuit -eq 'Block') { [System.IO.File]::WriteAllText($strictFile, 'Clash Verge quit: keep the network cut', (New-Object System.Text.UTF8Encoding($false))) }
-    else { Remove-Item -LiteralPath $strictFile -Force -ErrorAction SilentlyContinue }
-    if ((Test-Path -LiteralPath $strictFile) -ne ($VergeQuit -eq 'Block')) { Fail 'could not change strict-verge.txt' }
-    # One watchdog run: with Block and Clash Verge quit, it puts the filters back now.
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $guard 'watchdog.ps1')
-    $s = [ExitLockWfp.Guard]::Read()
-    Log ('WFP filters: ' + $s)
-    if ($VergeQuit -eq 'Block' -and -not $s.On -and -not (Test-Path -LiteralPath $pauseFile)) { Fail 'the filters are not back; the watchdog tries again every minute (see watchdog.log)' }
-    Log ('verge-quit OK: ' + $(if ($VergeQuit -eq 'Block') { 'the network stays cut while Clash Verge is quit' } else { 'direct access while Clash Verge is quit' }))
-    exit 0
-}
-
 if ($Resume) {
     Log 'resume start'
     Remove-Item -LiteralPath $pauseFile -Force -ErrorAction SilentlyContinue
@@ -107,7 +98,7 @@ if ($Resume) {
     $s = [ExitLockWfp.Guard]::Read()
     Log ('WFP filters: ' + $s)
     if (-not $s.On -and (Test-Path -LiteralPath $quitFile)) {
-        Log 'resume OK: Clash Verge is quit, so the network stays direct; protection comes back when it runs again'
+        Log 'resume OK: Clash Verge is quit (0.15.0 or earlier), so the network stays direct; protection comes back when it runs again'
         exit 0
     }
     if (-not $s.On) { Fail 'the filters are not back; the watchdog tries again every minute (see watchdog.log)' }

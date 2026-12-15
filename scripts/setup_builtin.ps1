@@ -27,6 +27,12 @@
   wizard deletes both files, before the run and after it, as the user. A go file from before
   the install ended is not taken, so an old one does no harm.
 
+  -Move (the tray's move to the built-in core: an install of 0.15.0 or earlier that guarded Clash Verge's core or
+  another client's, moved to the built-in core with protection staying on): no wizard and none of
+  its files; step 2 is core_install.ps1's own wait for the TUN and the proxy port, and step 3 runs
+  deploy.ps1 with -SkipAcceptance (the tray runs the acceptance quietly afterwards). The filters let
+  the new core out as soon as it is recorded (core_install.ps1), so the network never goes direct.
+
   Exit codes: core_install.ps1's when the install fails; 20 when the core is installed but
   protection was not turned on (wizard closed, or the core not ready in time); 2 when the
   files are missing from the arguments; otherwise deploy.ps1's (0 protection on and the
@@ -46,7 +52,8 @@ param(
     [string]$StageFile = '',
     [string]$GoFile = '',
     [int]$WaitSeconds = 180,
-    [int]$DownloadSeconds = 600
+    [int]$DownloadSeconds = 600,
+    [switch]$Move
 )
 # Continue, not Stop: in Windows PowerShell 5.1 a native program's stderr line under 2>&1 would
 # otherwise end this script. The two scripts set their own.
@@ -102,14 +109,14 @@ function Finish([int]$Code) {
     exit $Code
 }
 
-if (-not $StageFile -or -not $GoFile) {
+if (-not $Move -and (-not $StageFile -or -not $GoFile)) {
     Write-Host 'FAIL: setup: -StageFile and -GoFile are needed'
     exit 2
 }
 
 # 1. the core
 $startedAt = [DateTime]::UtcNow
-Write-Word $StageFile ('installing ' + $startedAt.Ticks)
+if (-not $Move) { Write-Word $StageFile ('installing ' + $startedAt.Ticks) }
 $coreArgs = @('-ConfigFile', $ConfigFile, '-ProfileFile', $ProfileFile)
 if ($CoreSource) { $coreArgs += @('-CoreSource', $CoreSource) }
 # (Windows PowerShell 5.1 drops an empty argument: a pair goes in only with its value)
@@ -122,8 +129,17 @@ if ($code -ne 0) {
     Finish $code
 }
 
-# 2. the wizard's word
+# 2. the wizard's word (moved: core_install.ps1 waited for the TUN and the port already)
 $installedAt = [DateTime]::UtcNow
+if ($Move) {
+    Write-Host 'setup: the built-in core is installed and its filters are in place; turning protection on again (deploy.ps1)'
+    $deployArgs = @('-Mode', $Mode, '-Core', $Core, '-SkipAcceptance')
+    if ($UserAppData) { $deployArgs += @('-UserAppData', $UserAppData) }
+    if ($UserSid) { $deployArgs += @('-UserSid', $UserSid) }
+    $code = Invoke-Child 'deploy.ps1' $deployArgs
+    Write-Host ('setup: deploy.ps1 exit code ' + $code)
+    Finish $code
+}
 Write-Word $StageFile ('installed ' + $installedAt.Ticks)
 Write-Host ('setup: the built-in core is installed; waiting for the wizard to find it ready (at most ' + $WaitSeconds + ' s, ' + $DownloadSeconds + ' s while the rule sets download)')
 $limit = $WaitSeconds

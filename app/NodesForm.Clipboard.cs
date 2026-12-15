@@ -156,8 +156,8 @@ namespace ExitLock
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 List<string> tmp;
-                string prevNow = Verge.GroupNow(exitGroup, out tmp);
-                string prevJump = jumpGroup != null ? Verge.GroupNow(jumpGroup, out tmp) : null;
+                string prevNow = CoreApi.GroupNow(exitGroup, out tmp);
+                string prevJump = jumpGroup != null ? CoreApi.GroupNow(jumpGroup, out tmp) : null;
 
                 // 1. Validate a copy with the core; nothing on disk changes if it fails.
                 string pending = AfterUpdate.PendingPath();
@@ -176,7 +176,7 @@ namespace ExitLock
                     return;
                 }
 
-                // 2. Back up, write, load it into the core (Clash Verge restarts; the built-in core reloads).
+                // 2. Back up, write, load it into the built-in core (it reloads).
                 string backup = _path + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 DateTime t0 = DateTime.Now;
                 try
@@ -202,25 +202,7 @@ namespace ExitLock
                 }
                 catch (Exception e) { App.Log("subscriptions: " + e.Message); }
                 OnUi(() => Status((skipped != null ? L.T("（未进行内核校验：", "(no core check: ") + skipped + L.T("）\n", ")\n") : "") + L.T("正在加载新配置…", "Loading the new profile…")));
-                // A queued switch: drop Clash Verge's record of that group while it is stopped,
-                // when it names another member (it would put that one back on every start).
-                Action whileStopped = null;
-                if (switchJump != null || switchExit != null)
-                    whileStopped = () =>
-                    {
-                        foreach (var g in new[] { new[] { jumpGroup, switchJump }, new[] { exitGroup, switchExit } })
-                        {
-                            if (g[1] == null) continue;
-                            try
-                            {
-                                bool unknown;
-                                string rec = Verge.RecordedSelection(g[0], out unknown);
-                                if (rec != null && rec != g[1]) Verge.ForgetRecordedSelection(g[0]);
-                            }
-                            catch (Exception e) { App.Log("forget selection: " + e.Message); }
-                        }
-                    };
-                string restartErr = CoreHost.ApplyProfile(_path, whileStopped, m => OnUi(() => Status(m)));
+                string restartErr = CoreHost.ApplyProfile(_path, m => OnUi(() => Status(m)));
                 if (restartErr != null)
                 {
                     EndApply();
@@ -243,14 +225,14 @@ namespace ExitLock
                 {
                     if (expectMembers == null || !expectMembers.Contains(name)) continue;
                     string why;
-                    int? ms = Verge.Delay(name, out why);
+                    int? ms = CoreApi.Delay(name, out why);
                     sb.Append(L.T("\n跳板「", "\nJump \"") + name + L.T("」", "\"") + (ms.HasValue ? L.T("延迟 ", " latency ") + ms.Value + " ms" : L.T("测速未通过：", " failed the speed test: ") + why + L.T("（链接可能有误，或节点未运行）", " (the link may be wrong, or the node is down)")));
                 }
                 foreach (string name in addedExits)
                 {
                     if (!exits.Contains(name)) continue;
                     string why;
-                    int? ms = Verge.Delay(name, out why);
+                    int? ms = CoreApi.Delay(name, out why);
                     sb.Append(L.T("\n住宅「", "\nResidential \"") + name + L.T("」", "\"") + (ms.HasValue
                         ? L.T("延迟 ", " latency ") + ms.Value + " ms"
                         : L.T("测速未通过：", "Speed test failed: ") + why + L.T("（账号密码可能有误、住宅已过期，或不支持经跳板连接）", " (the username or password may be wrong, the residential may have expired, or it does not accept connections through the jump)")));
@@ -259,39 +241,39 @@ namespace ExitLock
                 bool switched = false;
                 if (switchJump != null)
                 {
-                    string serr = Verge.Select(jumpGroup, switchJump);
+                    string serr = CoreApi.Select(jumpGroup, switchJump);
                     if (serr != null) sb.Append(L.T("\n未能切换到", "\nCould not switch to ") + JumpLabel(switchJump) + L.T("：", ": ") + serr);
                     else
                     {
                         App.Log("nodes: jump switched after save");
-                        Verge.CloseConnectionsVia(new List<string>(residentials) { jumpGroup });
+                        CoreApi.CloseConnectionsVia(new List<string>(residentials) { jumpGroup });
                         switched = exitChanged = true;
                     }
                 }
                 else if (prevJump != null)
                 {
-                    string nowJump = Verge.GroupNow(jumpGroup, out tmp);
-                    if (nowJump != null && nowJump != prevJump && tmp.Contains(prevJump)) Verge.Select(jumpGroup, prevJump);
+                    string nowJump = CoreApi.GroupNow(jumpGroup, out tmp);
+                    if (nowJump != null && nowJump != prevJump && tmp.Contains(prevJump)) CoreApi.Select(jumpGroup, prevJump);
                 }
                 // The queued exit switch; otherwise keep the exit in use. If that was deleted,
                 // the core falls back to the first one: say so.
                 if (switchExit != null)
                 {
-                    string serr = Verge.Select(exitGroup, switchExit);
+                    string serr = CoreApi.Select(exitGroup, switchExit);
                     if (serr != null) sb.Append(L.T("\n未能切换到", "\nCould not switch to ") + switchExitLabel + L.T("：", ": ") + serr);
                     else
                     {
                         App.Log("nodes: exit switched after save");
-                        if (prevNow != null && prevNow != switchExit) Verge.CloseConnectionsVia(prevNow);
+                        if (prevNow != null && prevNow != switchExit) CoreApi.CloseConnectionsVia(prevNow);
                         switched = exitChanged = true;
                     }
                 }
                 else
                 {
-                    string nowAfter = Verge.GroupNow(exitGroup, out tmp);
+                    string nowAfter = CoreApi.GroupNow(exitGroup, out tmp);
                     if (prevNow != null && nowAfter != null && nowAfter != prevNow)
                     {
-                        if (exits.Contains(prevNow)) Verge.Select(exitGroup, prevNow);
+                        if (exits.Contains(prevNow)) CoreApi.Select(exitGroup, prevNow);
                         else
                         {
                             sb.Append(L.T("\n已删除正在使用的出口，当前使用「", "\nThe deleted exit was in use; now it is \"") + nowAfter + L.T("」", "\""));
@@ -337,13 +319,13 @@ namespace ExitLock
                 Thread.Sleep(3000);
                 if (!o.Loaded)
                 {
-                    o.Loaded = Verge.RuntimeHas(since, needles);
+                    o.Loaded = CoreApi.RuntimeHas(since, needles);
                     if (o.Loaded && expect != null)
                     {
                         // Best effort: when the API answers, the running core must list exactly these members.
                         foreach (var g in expect)
                         {
-                            List<string> live = Verge.GroupMembers(g.Key);
+                            List<string> live = CoreApi.GroupMembers(g.Key);
                             if (live != null && !live.SequenceEqual(g.Value)) o.Loaded = false;
                         }
                     }
@@ -351,7 +333,7 @@ namespace ExitLock
                 }
                 CoreCheck.Readiness r = CoreCheck.Ready();
                 o.Egress = r.Service && r.Tun && r.Egress;
-                o.Detail = !r.Service ? (CoreHost.Current.IsVerge ? L.T("Clash Verge 服务未运行", "The Clash Verge service is not running") : CoreHost.Current.DisplayStart + L.T("未运行", " is not running")) : !r.Tun ? L.T("虚拟网卡（TUN）未连接", "The virtual adapter (TUN) is not connected") : r.EgressDetail;
+                o.Detail = !r.Service ? L.T("内置内核未运行", "The built-in core is not running") : !r.Tun ? L.T("虚拟网卡（TUN）未连接", "The virtual adapter (TUN) is not connected") : r.EgressDetail;
                 if (o.Egress) break;
             }
             return o;
@@ -380,7 +362,7 @@ namespace ExitLock
                     AtomicFile.WriteAllBytes(_path, prev);
                     App.Log("nodes: rolled back");
                     DateTime t0 = DateTime.Now;
-                    string err = CoreHost.ApplyProfile(_path, null, m => OnUi(() => Status(m)));
+                    string err = CoreHost.ApplyProfile(_path, m => OnUi(() => Status(m)));
                     if (err != null) msg = L.T("已恢复修改前的配置，但：", "The previous profile is back, but: ") + err;
                     else
                     {

@@ -140,7 +140,7 @@ namespace ExitLock
                             : new RecordEvent
                             {
                                 Time = e.Time, Mark = Mark.Info, Text = L.T("海外出口 IP 已变化", "The overseas exit IP changed"),
-                                Detail = CoreHost.For(L.T("非「管理节点」中的切换：可能是住宅服务商更换了 IP，或在 Clash Verge 中选择了其他节点", "Not switched in Nodes: the residential provider may have changed the IP, or another node was picked in Clash Verge")),
+                                Detail = L.T("非「管理节点」中的切换：可能是住宅服务商更换了 IP", "Not switched in Nodes: the residential provider may have changed the IP"),
                             });
                 }
                 else if (e.Kind == "gate" || e.Kind == "gate-ok" || e.Kind == "gate-back")
@@ -206,7 +206,7 @@ namespace ExitLock
                     r.Mark = Mark.Ok;
                     r.Text = before == History.Cut ? L.T("代理恢复，保护正常", "The proxy is back, protected")
                            : before == History.Off && beforeArg == "paused" ? L.T("暂停结束，保护恢复正常", "The pause is over, protected")
-                           : before == History.Off && beforeArg == "verge" ? CoreHost.For(L.T("Clash Verge 重新打开，保护恢复正常", "Clash Verge is running again, protected"))
+                           : before == History.Off && beforeArg == "verge" ? L.T("Clash Verge 重新打开，保护恢复正常", "Clash Verge is running again, protected")
                            : before == History.Off ? L.T("断网保护已开启", "Protection is on")
                            : before == History.Leak ? L.T("不再泄漏，保护正常", "No longer leaking, protected")
                            : before == History.Warn ? L.T("保护恢复完整", "Protection is complete again")
@@ -229,7 +229,7 @@ namespace ExitLock
                     break;
                 default: // off
                     r.Mark = Mark.Warn;
-                    r.Text = e.Arg == "paused" ? L.T("断网保护已暂停", "Protection paused") : e.Arg == "verge" ? CoreHost.For(L.T("Clash Verge 已退出，放行直连", "Clash Verge quit, direct access")) : L.T("断网保护已关闭", "Protection is off");
+                    r.Text = e.Arg == "paused" ? L.T("断网保护已暂停", "Protection paused") : e.Arg == "verge" ? L.T("Clash Verge 已退出，放行直连", "Clash Verge quit, direct access") : L.T("断网保护已关闭", "Protection is off");
                     r.Detail = (e.Arg == "verge" ? L.T("期间所有程序均直接使用真实 IP 联网 · ", "Every program used the real IP meanwhile · ")
                                                  : L.T("期间代理断开时，程序会直接使用真实 IP 联网 · ", "Programs used the real IP whenever the proxy dropped · ")) + lasted;
                     break;
@@ -270,7 +270,7 @@ namespace ExitLock
                 case "disruptive": return L.T("破坏性验收", "Disruptive acceptance");
                 case "on": return L.T("开启断网保护", "Turn protection on");
                 case "off": return L.T("关闭断网保护", "Turn protection off");
-                case "offquit": return CoreHost.Current.IsBuiltin ? L.T("关闭保护并停止内置内核", "Turn protection off and stop the built-in core") : CoreHost.For(L.T("关闭保护并退出 Clash Verge", "Turn protection off and quit Clash Verge"));
+                case "offquit": return L.T("关闭保护并停止内核", "Turn protection off and stop the core");
                 case "core-install": return L.T("安装内置内核", "Install the built-in core");
                 case "setup-builtin": return L.T("安装内置内核并开启保护", "Install the built-in core and turn protection on");
                 case "core-update": return L.T("更新内置内核", "Update the built-in core");
@@ -407,8 +407,8 @@ namespace ExitLock
                         else if (quit)
                         {
                             last.Mark = Mark.Warn;
-                            last.Text = CoreHost.For(L.T("Clash Verge 已退出，自愈任务放行直连", "Clash Verge was quit; the watchdog let traffic through directly"));
-                            last.Detail = CoreHost.For(L.T("此后所有程序直接使用真实 IP 联网，直到 Clash Verge 重新运行", "From then on every program used the real IP, until Clash Verge ran again"));
+                            last.Text = L.T("Clash Verge 已退出，自愈任务放行直连", "Clash Verge was quit; the watchdog let traffic through directly");
+                            last.Detail = L.T("此后所有程序直接使用真实 IP 联网，直到 Clash Verge 重新运行", "From then on every program used the real IP, until Clash Verge ran again");
                         }
                         else if (vback)
                         {

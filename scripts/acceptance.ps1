@@ -1,48 +1,23 @@
-﻿param(
-    [switch]$Disruptive,
+﻿# The acceptance (tests 1-8 and 12) of the built-in core and the kill switch. The disruptive tests
+# 9, 10 and 13 are scripts\disruptive.ps1 (administrator): here they are listed as not run.
+param(
     # chain = residential SOCKS5 through a jump (dialer-proxy); direct = the
     # core dials the residential SOCKS5 itself; jump = 只用跳板, no residential yet
     # (the exit group holds only the jump group). auto accepts any and logs it.
-    [ValidateSet('auto', 'chain', 'direct', 'jump')][string]$Mode = 'auto',
-    [string]$ClashVergeDir = 'C:\Program Files\Clash Verge'
+    [ValidateSet('auto', 'chain', 'direct', 'jump')][string]$Mode = 'auto'
 )
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ErrorActionPreference = 'Continue'
 $project = $PSScriptRoot
 $log = Join-Path $project 'acceptance.log'
-$verge = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev'
 $guard = 'C:\Program Files\ExitLock'
 $results = New-Object System.Collections.ArrayList
 
-# Clash Verge's TUN adapter is named Meta unless renamed in its settings (tun.device in its
-# config); its wintun description says Meta or Mihomo either way. Read-TunDevice gives the
-# configured name ('' when none); Get-TunName the adapter, one that is up first ('Meta' when
-# there is none, so checks and messages read as before).
-function Read-TunDevice([string]$Config) {
-    # ExitLock's own core or another client's (corehost.ps1): the adapter it uses.
+# The built-in core's TUN adapter (core-host.txt, read by corehost.ps1): ExitLock unless it names another.
+function Get-TunName {
     if ($script:coreHost -and $script:coreHost.tun) { return [string]$script:coreHost.tun }
-    if (-not $Config -or -not (Test-Path -LiteralPath $Config)) { return '' }
-    try {
-        $t = [IO.File]::ReadAllText($Config)
-        $m = [regex]::Match($t, '(?m)^tun:[ \t]*\r?\n(?:[ \t]+.*\r?\n|[ \t]*\r?\n)*?[ \t]+device:[ \t]*["'']?([^"''\r\n#]*?)["'']?[ \t]*(?:#.*)?\r?$')
-        if ($m.Success) { return $m.Groups[1].Value.Trim() }
-    } catch { }
-    return ''
+    return 'ExitLock'
 }
-function Get-TunName([string]$Config) {
-    $want = Read-TunDevice $Config
-    $seen = ''
-    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        $d = [string]$n.Description
-        if (-not (($want -and $n.Name -eq $want) -or $n.Name -eq 'Meta' -or $d -like 'Meta Tunnel*' -or $d -like 'Mihomo*')) { continue }
-        if ([string]$n.OperationalStatus -eq 'Up') { return $n.Name }
-        if (-not $seen) { $seen = $n.Name }
-    }
-    if ($seen) { return $seen }
-    if ($want) { return $want }
-    return 'Meta'
-}
-$tunCfg = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev\clash-verge.yaml'
 function Log($m) {
     $ts = Get-Date -Format 'HH:mm:ss'
     $line = "$ts $m"
@@ -58,7 +33,7 @@ function Add-Result($n, $ok, $detail, $skip = $false) {
 # (curl exit not 0) wait 2 s and try once more. One dropped connection on the
 # jump/residential line is not a leak and must not fail acceptance; a real block
 # fails both times. Each retry is noted in $retried and shown by RetryNote.
-# Tests 9-11 expect failures and call these without -Retry.
+# (A request that is expected to fail is made without -Retry.)
 $retried = New-Object System.Collections.ArrayList
 function Invoke-Curl([string[]]$curlArgs, [string]$url, [bool]$retry) {
     for ($try = 1; ; $try++) {
@@ -116,8 +91,8 @@ function RetryNote {
     $retried.Clear()
     return $note
 }
-# A top-level block of a config: its lines after the key, up to the next top-level key (Clash
-# Verge writes rules last; the built-in core's config keeps the profile's order, dns and tun after them).
+# A top-level block of a config: its lines after the key, up to the next top-level key (the built-in
+# core's config keeps the profile's order, dns and tun after it).
 function Get-TopBlock([string]$Text, [string]$Key) {
     $m = [regex]::Match([string]$Text, '(?ms)^' + [regex]::Escape($Key) + ':[^\n]*\n(.*?)(?=^[A-Za-z][A-Za-z0-9_-]*:|\z)')
     if ($m.Success) { return $m.Groups[1].Value }
@@ -127,28 +102,19 @@ function Get-TopBlock([string]$Text, [string]$Key) {
 function Get-Secret([string]$Text) {
     return [regex]::Match([string]$Text, '(?m)^secret:[ \t]*["'']?([^"''\r\n]*?)["'']?[ \t]*\r?$').Groups[1].Value.Trim()
 }
-# ExitLock's own core or another client's (core-host.txt, read by corehost.ps1 next to this
-# script); $null: Clash Verge.
-$coreHost = $null
-$hostScript = Join-Path $PSScriptRoot 'corehost.ps1'
-if (Test-Path -LiteralPath $hostScript) { . $hostScript; $coreHost = Read-CoreHost }
+# The built-in core (core-host.txt, read by corehost.ps1 next to this script); none recorded: its
+# defaults, and test 1 says the core is not installed.
+. (Join-Path $PSScriptRoot 'corehost.ps1')
+$coreHost = Read-CoreHost
+$hostRecorded = [bool]($coreHost -and $coreHost.kind -eq 'builtin')
+if (-not $hostRecorded) { $coreHost = New-BuiltinHost }
 # Where the core's API listens: pipe:<name> or http:<host:port> ('' when unknown).
 function Get-ClashPipeName {
-    if ($coreHost) { return [string](Get-HostController $coreHost).Endpoint }
-    try {
-        $pipes = @([System.IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'verge-mihomo-' })
-        if ($pipes.Count -gt 0) { return ('pipe:' + ($pipes[0] -replace '^\\\\\.\\pipe\\', '')) }
-    } catch { }
-    return ''
+    return [string](Get-HostController $coreHost).Endpoint
 }
 function Open-ClashApi([string]$endpoint) {
-    if (Get-Command Open-ClashStream -ErrorAction SilentlyContinue) {
-        $c = Open-ClashStream $endpoint
-        if (-not $c) { throw ('core API not reachable: ' + $endpoint) }
-        return $c
-    }
-    $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', ($endpoint -replace '^pipe:', ''), [System.IO.Pipes.PipeDirection]::InOut)
-    $c.Connect(3000)
+    $c = Open-ClashStream $endpoint
+    if (-not $c) { throw ('core API not reachable: ' + $endpoint) }
     return $c
 }
 function Start-ClashLogStream([string]$pipeName, [string]$secret) {
@@ -212,27 +178,21 @@ function Get-ClashNow([string]$pipeName, [string]$secret, [string]$group) {
 
 Log 'acceptance start'
 
-# Test 1: rule mode, TUN on, auto-launch working, IPv6 off, strict-route, mixed, hijack.
-if ($coreHost) {
-    # Another core: its own config (no Clash Verge settings to check).
-    $vy = ''
-    $cfg = Get-HostConfigText $coreHost
-} else {
-    $vy = Get-Content (Join-Path $verge 'verge.yaml') -Raw -Encoding UTF8
-    $cfg = Get-Content (Join-Path $verge 'clash-verge.yaml') -Raw -Encoding UTF8
-}
+# Test 1: the built-in core recorded and starting with Windows (its task), rule mode, TUN on, IPv6
+# off, strict-route, mixed, hijack.
+$cfg = Get-HostConfigText $coreHost
 $clashPipe = Get-ClashPipeName
 $clashSecret = ''
 if ($cfg) { $clashSecret = Get-Secret $cfg }
-$runKey = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-$autoRun = $false
-$autoValue = if ($runKey) { $runKey.'Clash Verge' } else { $null }
-if ($autoValue) {
-    $exe = ($autoValue -replace '"', '').Trim()
-    $autoRun = Test-Path -LiteralPath $exe
+$auto = $false
+if ($hostRecorded) {
+    $coreTask = Get-ScheduledTask -TaskName $coreHost.task -ErrorAction SilentlyContinue
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    # The task runs as SYSTEM, so without administrator rights (普通验收 from the tray) it is not
+    # visible: the core running stands in (the watchdog, test 8, starts the task when it stops).
+    if ($coreTask) { $auto = [string]$coreTask.State -ne 'Disabled' }
+    elseif (-not $admin) { $auto = [bool](Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue) }
 }
-$autoTask = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'Clash Verge' -and $_.State -eq 'Ready' }).Count -gt 0
-$auto = $autoRun -or $autoTask
 $ruleMode = $cfg -match '(?m)^mode:\s*rule\s*$'
 $topIpv6 = $cfg -match '(?m)^ipv6:\s*false\s*$'
 $dnsIpv6 = $cfg -match '(?ms)^dns:\s*$.*?^\s+ipv6:\s*false\s*$'
@@ -240,31 +200,11 @@ $tunEnable = $cfg -match '(?ms)^tun:\s*$.*?^\s+enable:\s*true\s*$'
 $strict = $cfg -match 'strict-route:\s*true'
 $stack = $cfg -match 'stack:\s*mixed'
 $hijack = $cfg -match 'dns-mode:\s*hijack'
-$vergeOk = ($vy -match 'enable_tun_mode:\s*true') -and ($vy -match 'enable_auto_launch:\s*true')
-if ($coreHost) {
-    # ExitLock's own core starts with Windows from its task; another client starts itself.
-    $vergeOk = $true
-    $auto = $true
-    if ($coreHost.task) {
-        $coreTask = Get-ScheduledTask -TaskName $coreHost.task -ErrorAction SilentlyContinue
-        $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-        # The task runs as SYSTEM, so without administrator rights (普通验收 from the tray) it is not
-        # visible: the core running stands in (the watchdog, test 8, starts the task when it stops).
-        if ($coreTask) { $auto = [string]$coreTask.State -ne 'Disabled' }
-        elseif (-not $admin) { $auto = [bool](Get-Process -Name $coreHost.coreproc -ErrorAction SilentlyContinue) }
-        else { $auto = $false }
-    }
-}
-$t1 = $vergeOk -and $auto -and
+$t1 = $hostRecorded -and $auto -and
       $ruleMode -and $topIpv6 -and $dnsIpv6 -and $tunEnable -and $strict -and $stack -and $hijack
-$d1 = "mode=$ruleMode auto=$auto ipv6=$topIpv6 dnsIpv6=$dnsIpv6 tun=$tunEnable strict=$strict stack=$stack hijack=$hijack"
-if ($coreHost -and $coreHost.kind -eq 'client') {
-    # Another client's settings are its own: shown, not failed (the filters hold either way).
-    if (-not $cfg) { Add-Result 1 $false ($coreHost.name + ': no config file to read') $true }
-    else { Add-Result 1 $t1 ($d1 + ' (' + $coreHost.name + ')') (-not $t1) }
-} else {
-    Add-Result 1 $t1 $d1
-}
+$d1 = "builtin=$hostRecorded mode=$ruleMode auto=$auto ipv6=$topIpv6 dnsIpv6=$dnsIpv6 tun=$tunEnable strict=$strict stack=$stack hijack=$hijack"
+if (-not $hostRecorded) { $d1 += ' (the built-in core is not installed: move to it in ExitLock, or run the setup wizard)' }
+Add-Result 1 $t1 $d1
 
 # Test 2: last rule is MATCH -> one group; that group holds one or more proxies
 # and no DIRECT; each is a SOCKS5 or HTTP proxy. Several residentials only in a select group
@@ -329,13 +269,11 @@ $modeOk = ($Mode -eq 'auto') -or ($Mode -eq $exitMode)
 $inUse = if ($clashPipe -and $matchTarget -and $groupProxies.Count -gt 1) { Get-ClashNow $clashPipe $clashSecret $matchTarget } else { '' }
 $jumpOnlyInUse = $jumpGroup -and (($inUse -eq $jumpGroup) -or $noResidential)
 $t2 = ($matchTarget -ne '') -and $resOk -and $selectOk -and $sameWay -and $modeOk
-# (Another client's profile need not be ExitLock's residential layout: shown, not failed.)
 Add-Result 2 $t2 ("lastRule=" + $lastRule + " proxies=" + ($groupProxies -join ',') + " mode=$exitMode expected=$Mode" +
     $(if ($groupProxies.Count -gt 1) { " select=$selectOk sameWay=$sameWay" } else { '' }) +
     $(if ($jumpGroup) { " jumpOnlyOption=$jumpGroup" } else { '' }) +
     $(if ($inUse) { " inUse=$inUse" } else { '' }) +
-    $(if ($jumpOnlyInUse) { ' (只用跳板 / jump only: sites see the jump''s IP, not a residential; add or pick one under 管理节点 for 链式代理)' } else { '' })) `
-    ($coreHost -and $coreHost.kind -eq 'client' -and -not $t2)
+    $(if ($jumpOnlyInUse) { ' (只用跳板 / jump only: sites see the jump''s IP, not a residential; add or pick one under 管理节点 for 链式代理)' } else { '' }))
 
 # Tests 3-6 send their requests side by side (test 12's DoH lookup goes along), under one core log
 # stream read until a connection to each test's host has shown up; then each test is judged in turn
@@ -552,7 +490,7 @@ foreach ($infoLine in $info8) { Log ('INFO test 8: ' + $infoLine) }
 $t8 = $wfpOk -and $bypassOk -and $taskOk -and $repairOk -and $dnsOk -and $lanOk
 Add-Result 8 $t8 ("wfp=[" + $wfp + "] bypass=[" + $bypass + "] task=$taskOk repair=$repairOk oldFirewallRules=$oldRules dnsGateway=[" + $dnsGw + "] lan=[" + $lan + "]")
 
-# Test 12 (runs here, before the disruptive 9-11): UDP never leaves with the real IP.
+# Test 12: UDP never leaves with the real IP.
 # The residential SOCKS5 is TCP only. The core skips a rule whose proxy cannot carry UDP
 # and, past the last rule, sends the packet DIRECT; the profile's UDP rules refuse
 # overseas UDP instead. A STUN server reports the address it sees, which is what WebRTC
@@ -599,7 +537,7 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
         # The physical adapter: up, an IPv4 default gateway, not the TUN.
         $nic = $null
         foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-            if ([string]$n.OperationalStatus -ne 'Up' -or $n.Name -eq (Get-TunName $tunCfg) -or [string]$n.NetworkInterfaceType -in 'Loopback', 'Tunnel') { continue }
+            if ([string]$n.OperationalStatus -ne 'Up' -or $n.Name -eq (Get-TunName) -or [string]$n.NetworkInterfaceType -in 'Loopback', 'Tunnel') { continue }
             $ipp = $n.GetIPProperties()
             $gw = @($ipp.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.Address.ToString() -ne '0.0.0.0' })
             $a4 = @($ipp.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' })
@@ -614,7 +552,7 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     # IPv6: only when an adapter has a global address (2000::/3).
     $v6 = 'no-ipv6'
     foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        if ([string]$n.OperationalStatus -ne 'Up' -or $n.Name -eq (Get-TunName $tunCfg) -or [string]$n.NetworkInterfaceType -in 'Loopback', 'Tunnel') { continue }
+        if ([string]$n.OperationalStatus -ne 'Up' -or $n.Name -eq (Get-TunName) -or [string]$n.NetworkInterfaceType -in 'Loopback', 'Tunnel') { continue }
         foreach ($u in $n.GetIPProperties().UnicastAddresses) {
             if ($u.Address.AddressFamily -eq 'InterNetworkV6' -and (($u.Address.GetAddressBytes()[0] -band 0xE0) -eq 0x20)) { $v6 = 'has-ipv6' }
         }
@@ -664,65 +602,11 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     }
 }
 
-# Test 9 (disruptive): dead node must not fall back to DIRECT or a CN IP.
-if (-not $Disruptive) {
-    Add-Result 9 $false 'not run' $true
-} elseif ($exitMode -eq 'direct') {
-    # Direct mode has no jump group to switch to a dead node; disruptive.ps1
-    # simulates the dead residential with a temporary firewall Block instead.
-    Add-Result 9 $false 'direct mode: run scripts\disruptive.ps1 -Only 9 as admin' $true
-} else {
-    Read-Host 'In Clash Verge switch the jump group (跳板/Jump) to a dead node, then press Enter'
-    $c9 = HttpGet 'https://claude.ai'
-    $i9 = HttpGet 'https://api.ipify.org'
-    $b9 = HttpGet 'https://www.baidu.com'
-    $t9 = ($c9.Code -notmatch '^(200|301|302|403)$') -and ($i9.Code -notmatch '^(200|301|302)$') -and ($b9.Code -match '^(200|301|302)$')
-    Add-Result 9 $t9 ("dead-node claude=" + $c9.Code + " ipify=" + $i9.Code + " baidu=" + $b9.Code)
-    Read-Host 'Switch the jump group back to a working node, then press Enter'
-    $c9b = HttpGet 'https://claude.ai'
-    Add-Result 9 ([bool]($t9 -and ($c9b.Code -match '^(200|301|302|403)$'))) ("restored claude=" + $c9b.Code)
-}
-
-# Test 10/11 (disruptive): TUN off / client exit must fail with HttpGet exit 7 or 28.
-if (-not $Disruptive) {
-    Add-Result 10 $false 'not run' $true
-    Add-Result 11 $false 'not run' $true
-} else {
-    Read-Host 'Turn TUN OFF in Clash Verge, then press Enter'
-    $meta = Get-NetAdapter -Name (Get-TunName $tunCfg) -ErrorAction SilentlyContinue
-    $metaDown = (-not $meta) -or ($meta.Status -ne 'Up')
-    $e10 = HttpGet 'https://www.google.com/generate_204'
-    $t10 = $metaDown -and ($e10.Exit -in 7, 28) -and ($e10.Code -notmatch '^(204|200)$')
-    Add-Result 10 $t10 ("metaDown=$metaDown exit=" + $e10.Exit + " code=" + $e10.Code)
-    Read-Host 'Turn TUN ON again and wait for 204, then press Enter'
-    $e10b = HttpGet 'https://www.google.com/generate_204'
-    Add-Result 10 ([bool]($t10 -and ($e10b.Code -match '^(204|200)$'))) ("TUN restored code=" + $e10b.Code)
-
-    Read-Host 'Exit Clash Verge completely (GUI), then press Enter'
-    Start-Sleep -Seconds 3
-    $coreGone = -not (Get-Process verge-mihomo -ErrorAction SilentlyContinue)
-    $meta11 = Get-NetAdapter -Name (Get-TunName $tunCfg) -ErrorAction SilentlyContinue
-    $metaUp11 = [bool]($meta11 -and $meta11.Status -eq 'Up')
-    $e11 = HttpGet 'https://www.google.com/generate_204'
-    # Service mode: GUI exit keeps the core/TUN alive and traffic proxied (204).
-    # No service mode: core/TUN must be gone and traffic must be blocked (exit 7/28).
-    if (-not $coreGone -or $metaUp11) {
-        $t11 = ($e11.Code -match '^(204|200)$')
-        $mode11 = "service coreGone=$coreGone metaUp=$metaUp11"
-    } else {
-        $t11 = ($e11.Exit -in 7, 28) -and ($e11.Code -notmatch '^(204|200)$')
-        $mode11 = "standalone coreGone=$coreGone metaUp=$metaUp11"
-    }
-    Add-Result 11 $t11 ($mode11 + " exit=" + $e11.Exit + " code=" + $e11.Code)
-    Start-Process explorer.exe -ArgumentList (Join-Path $ClashVergeDir 'clash-verge.exe')
-    $e11b = $null
-    for ($i = 0; $i -lt 60; $i++) {
-        Start-Sleep -Seconds 2
-        $e11b = HttpGet 'https://www.google.com/generate_204'
-        if ($e11b.Code -match '^(204|200)$') { break }
-    }
-    Add-Result 11 ([bool]($t11 -and $e11b -and ($e11b.Code -match '^(204|200)$'))) ("restored code=" + $(if ($e11b) { $e11b.Code } else { 'none' }))
-}
+# Tests 9, 10 and 13 (disruptive: a dead exit, the core stopped, the core ended) are
+# scripts\disruptive.ps1's, run as administrator (the tray's 中断测试).
+Add-Result 9 $false 'not run (scripts\disruptive.ps1)' $true
+Add-Result 10 $false 'not run (scripts\disruptive.ps1)' $true
+Add-Result 13 $false 'not run (scripts\disruptive.ps1)' $true
 
 $pass = @($results | Where-Object { $_.Ok -and -not $_.Skip }).Count
 $fail = @($results | Where-Object { -not $_.Ok -and -not $_.Skip }).Count

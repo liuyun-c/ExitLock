@@ -1,6 +1,6 @@
 ﻿# ExitLock 需求（来自用户，原文是 macOS/Clash Verge 方案，本机需适配 Windows 11）
 
-> 这是项目最初的需求原文，保留作记录。文中的“防火墙”指断网开关：0.4 及更早的版本用 Windows 防火墙实现，0.5 起改用 Windows 筛选平台（WFP），见 [`architecture.md`](architecture.md) 第 6 节。
+> 这是项目最初的需求原文，保留作记录。文中的“防火墙”指断网开关：0.4 及更早的版本用 Windows 防火墙实现，0.5 起改用 Windows 筛选平台（WFP），见 [`architecture.md`](architecture.md) 第 6 节。文中的 Clash Verge 方案也已不用：0.16.0 起 ExitLock 只使用自带的内置内核（Mihomo）。
 
 ## 目标
 

@@ -247,7 +247,7 @@ namespace ExitLock
                 // (half a tick early is on time: the timer does not fire to the millisecond)
                 if (every > 0 && _readAt <= now && (now - _readAt).TotalMilliseconds < every - TickMs / 2) return;
                 _readAt = now;
-                object[] conns = every == 0 ? null : Verge.Connections();
+                object[] conns = every == 0 ? null : CoreApi.Connections();
                 if (conns == null)
                 {
                     _last = null;

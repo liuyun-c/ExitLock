@@ -51,7 +51,7 @@ namespace ExitLock
     }
 
     /// <summary>
-    /// The program behind a connection the core lists without one. Clash Verge's core looks the
+    /// The program behind a connection the core lists without one. The core looks the
     /// program up only when a rule needs it (find-process-mode strict), and ExitLock's profile
     /// has no program rules; so this does what it would: the connection's source address and port
     /// are a socket of that program in Windows' TCP or UDP table (on the TUN address, or 127.0.0.1
@@ -148,8 +148,8 @@ namespace ExitLock
     }
 
     /// <summary>
-    /// 连接: the Clash core's open connections, and where an address goes. Read through Clash
-    /// Verge's controller; nothing here changes a selection.
+    /// 连接: the built-in core's open connections, and where an address goes. Read through its
+    /// controller; nothing here changes a selection.
     /// </summary>
     static class Conns
     {
@@ -202,10 +202,10 @@ namespace ExitLock
             try
             {
                 s.ExitGroup = ExitGroup();
-                object[] raw = Verge.Connections();
+                object[] raw = CoreApi.Connections();
                 if (raw == null)
                 {
-                    s.Error = L.T("无法读取连接：Clash Verge 未运行，或其内核未启动。", "Cannot read the connections: Clash Verge is not running, or its core has not started.");
+                    s.Error = L.T("无法读取连接：内置内核未运行。", "Cannot read the connections: the built-in core is not running.");
                     return s;
                 }
                 foreach (object o in raw)
@@ -303,7 +303,7 @@ namespace ExitLock
 
         /// <summary>
         /// Where <paramref name="input"/> (a host or an http/https address) goes: opens one connection to it
-        /// through Clash Verge's proxy port (HTTP CONNECT) and reads the rule and chain the core gave that
+        /// through the core's proxy port (HTTP CONNECT) and reads the rule and chain the core gave that
         /// connection. Sends nothing past the CONNECT. Never throws.
         /// </summary>
         public static TraceResult Trace(string input)
@@ -332,10 +332,10 @@ namespace ExitLock
                 string hp = (u.HostNameType == UriHostNameType.IPv6 ? "[" + u.DnsSafeHost + "]" : u.IdnHost) + ":" + u.Port;
                 using (var tcp = new TcpClient(AddressFamily.InterNetwork))
                 {
-                    int proxyPort = Verge.MixedPort;
+                    int proxyPort = CoreApi.MixedPort;
                     if (!tcp.ConnectAsync(IPAddress.Loopback, proxyPort).Wait(3000))
                     {
-                        r.Error = L.T("无法连接 Clash Verge 的代理端口 " + proxyPort + "。", "Cannot reach Clash Verge's proxy port " + proxyPort + ".");
+                        r.Error = L.T("无法连接内置内核的代理端口 " + proxyPort + "。", "Cannot reach the built-in core's proxy port " + proxyPort + ".");
                         return r;
                     }
                     string local = ((IPEndPoint)tcp.Client.LocalEndPoint).Port.ToString(CultureInfo.InvariantCulture);
@@ -360,7 +360,7 @@ namespace ExitLock
                     for (int i = 0; r.Conn == null; i++)
                     {
                         if (i > 0) Thread.Sleep(300);
-                        object[] raw = Verge.Connections();
+                        object[] raw = CoreApi.Connections();
                         if (raw == null) break;
                         r.Conn = raw.Select(o => Parse(o as Dictionary<string, object>))
                                     .FirstOrDefault(c => c != null && c.SourcePort == local && c.Port == u.Port);
@@ -372,10 +372,10 @@ namespace ExitLock
                         r.Error = code == "200"
                             ? L.T("12 秒内未连通：目标无法访问，或所经节点不可用。", "Not through within 12 seconds: the site is unreachable or the node is down.")
                             : code == "closed"
-                            ? L.T("Clash 未能连接到该网址：目标无法访问，或所经节点不可用。", "Clash could not connect to it: the site is unreachable or the node is down.")
+                            ? L.T("内核未能连接到该网址：目标无法访问，或所经节点不可用。", "The core could not connect to it: the site is unreachable or the node is down.")
                             : code.Length > 0
-                                ? L.T("Clash 未能连接到该网址（HTTP " + code + "）：目标无法访问，或所经节点不可用。", "Clash could not connect to it (HTTP " + code + "): the site is unreachable or the node is down.")
-                                : L.T("Clash 未响应。", "Clash did not answer.");
+                                ? L.T("内核未能连接到该网址（HTTP " + code + "）：目标无法访问，或所经节点不可用。", "The core could not connect to it (HTTP " + code + "): the site is unreachable or the node is down.")
+                                : L.T("内核未响应。", "The core did not answer.");
                 }
             }
             catch (Exception e)

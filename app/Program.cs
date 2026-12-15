@@ -141,6 +141,25 @@ namespace ExitLock
             // input.txt lines: mode=chain|direct|jump, jump=<share link> (0-2), residential=<host:port:user:pass> (not with mode=jump)
             if (args.Length >= 3 && args[0] == "--make-profile") return MakeProfile(args[1], args[2]);
 
+            // ExitLock.exe --make-core-config <profile.yaml> <config.yaml> [port]: the built-in core's config
+            // (core_install.ps1 -ConfigFile) from a profile, with a new API secret; port 7897 when not given.
+            if (args.Length >= 3 && args[0] == "--make-core-config")
+            {
+                try
+                {
+                    int port = 7897;
+                    if (args.Length >= 4 && (!int.TryParse(args[3], out port) || port < 1 || port > 65535)) throw new FormatException("port: " + args[3]);
+                    string profile = File.ReadAllText(args[1], Encoding.UTF8).TrimStart('\uFEFF');
+                    File.WriteAllText(args[2], CoreHost.ComposeBuiltin(profile, CoreHost.NewSecret(), port), new UTF8Encoding(false));
+                    return 0;
+                }
+                catch (Exception e)
+                {
+                    try { File.WriteAllText(args[2] + ".error.txt", e.Message); } catch { }
+                    return 1;
+                }
+            }
+
             // ExitLock.exe --edit-profile <ops.txt> <in.yaml> <out.yaml>: run the node manager's edits
             // without touching Clash Verge. ops.txt lines: add-jump=<link>, remove-jump=<name>,
             // exit=<host:port:user:pass> (replaces the first exit), add-exit=<residential>,
@@ -149,23 +168,6 @@ namespace ExitLock
             // to-direct=1, to-chain=<link>[ | <link>...]. Writes <out>.summary.txt
             // (no credentials, addresses masked) or <out>.error.txt.
             if (args.Length >= 4 && args[0] == "--edit-profile") return EditProfile(args[1], args[2], args[3]);
-
-            // ExitLock.exe --forget-selected <profiles.yaml> <group>: drops Clash Verge's recorded
-            // selection of <group> from the current profile item of a copy of profiles.yaml (what
-            // 「用这个」 does to the real one). Writes <profiles.yaml>.result.txt.
-            if (args.Length >= 3 && args[0] == "--forget-selected") return ForgetSelected(args[1], args[2]);
-
-            // ExitLock.exe --core-log <latest.log> <yyyy-MM-dd HH:mm:ss> <out.txt>: what a Clash Verge log
-            // says about starting the core since that time (0 nothing, 1 started, 2 failed, 3 gave up)
-            // and the old core's process id it names, as "state=N pid=M".
-            if (args.Length >= 4 && args[0] == "--core-log")
-            {
-                int pid;
-                DateTime since = DateTime.ParseExact(args[2], "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
-                int state = Verge.CoreLogState(Verge.ReadLog(args[1]), since, out pid);
-                File.WriteAllText(args[3], "state=" + state + " pid=" + pid, new System.Text.UTF8Encoding(false));
-                return 0;
-            }
 
             // ExitLock.exe --exit-watch <in.txt> <out.txt>: feeds the exit-IP change logic one check per
             // line ("<ip> <country> <0|1 switching in 管理节点>") and writes one event per line.
@@ -441,25 +443,6 @@ namespace ExitLock
             }
         }
 
-        static int ForgetSelected(string file, string group)
-        {
-            try
-            {
-                bool unknown;
-                string before = Verge.RecordedSelection(group, out unknown, file);
-                bool removed = Verge.ForgetRecordedSelection(group, file);
-                string after = Verge.RecordedSelection(group, out unknown, file);
-                File.WriteAllText(file + ".result.txt", "before=" + (before ?? "(none)") + " removed=" + removed +
-                    " after=" + (after ?? "(none)") + " unknown=" + unknown, new System.Text.UTF8Encoding(false));
-                return 0;
-            }
-            catch (Exception e)
-            {
-                try { File.WriteAllText(file + ".result.txt", "error=" + e.Message, new System.Text.UTF8Encoding(false)); } catch { }
-                return 1;
-            }
-        }
-
         static int ExitWatchTest(string input, string output)
         {
             try
@@ -576,12 +559,11 @@ namespace ExitLock
                 sb.AppendLine("killswitch_on=" + l.KillSwitchOn + " wfp=" + l.Wfp + " legacy_firewall=" + l.LegacyFirewall);
                 sb.AppendLine("firewall_block=" + l.FirewallBlock + " detail=" + l.FirewallDetail + " guard_rules=" + l.GuardRules + " other_allow=" + l.OtherOutboundAllow +
                               " source=" + l.FirewallSource + (l.FirewallError != null ? " error=" + l.FirewallError : ""));
-                sb.AppendLine("tun=" + l.TunUp + " svc_installed=" + l.ServiceInstalled + " svc_running=" + l.ServiceRunning + " client=" + l.ClientRunning);
+                sb.AppendLine("tun=" + l.TunUp + " core_installed=" + l.ServiceInstalled + " core_running=" + l.ServiceRunning + " needs_builtin=" + l.NeedsBuiltin);
                 sb.AppendLine("watchdog_last=" + l.WatchdogLast + " failed=" + l.WatchdogFailed + " stale=" + Probe.WatchdogStale(l));
                 sb.AppendLine("folder=" + FolderAcl.Describe(l.Folder) + " direct=" + l.DirectApps.Count + " direct_missing=" + l.MissingDirectApps.Count);
                 sb.AppendLine("paused=" + l.Paused + " pause_until=" + (l.PauseUntil.HasValue ? l.PauseUntil.Value.ToString("yyyy-MM-dd HH:mm:ss") : "") +
-                              " verge=" + l.VergeVersion + " lang=" + (L.English ? "en" : "zh") + " lang_choice=" + L.Choice);
-                sb.AppendLine("verge_quit=" + l.VergeQuit + " verge_quit_since=" + (l.VergeQuitSince.HasValue ? l.VergeQuitSince.Value.ToString("yyyy-MM-dd HH:mm:ss") : "") + " strict_verge=" + l.StrictVerge);
+                              " lang=" + (L.English ? "en" : "zh") + " lang_choice=" + L.Choice + " core_conflict=" + l.CoreConflict);
                 sb.AppendLine("other_clients=" + string.Join(",", l.OtherClients) + " foreign_proxy=" + (l.ForeignProxy ?? ""));
                 sb.AppendLine("domestic ok=" + x.Domestic.Ok + " ip=" + x.Domestic.Ip + " where=" + x.Domestic.Where + " err=" + x.Domestic.Error);
                 sb.AppendLine("overseas ok=" + x.Overseas.Ok + " ip=" + x.Overseas.Ip + " country=" + x.Overseas.Country + " err=" + x.Overseas.Error);
@@ -631,15 +613,14 @@ namespace ExitLock
             // core-host.txt, as corehost.ps1 writes it
             CoreHost b = CoreHost.Parse(new[] { "# made by core_install.ps1", "kind=builtin", "name=ExitLock", "task=ExitLockCore", "tun=ExitLock", "port=7897",
                                                 "controller=http:127.0.0.1:47897", @"allow=C:\x\a.exe", @"allow=C:\x\b.exe", "coreproc=exitlock-mihomo", "bogus" });
-            check(b != null && b.IsBuiltin && b.Tun == "ExitLock" && b.Allow.Count == 2 && b.MixedPort == 7897 && b.Task == "ExitLockCore" && b.CoreProcs.Count == 1, "builtin host");
-            CoreHost c = CoreHost.Parse(new[] { "kind=client", "name=Mihomo Party", @"controller=pipe:MihomoParty\mihomo", "port=7890", "guiproc=Mihomo Party", "port=99999" });
-            check(c != null && c.IsClient && c.Name == "Mihomo Party" && c.MixedPort == 7890 && c.GuiProcs.Count == 1, "client host");
+            check(b != null && b.Installed && b.Tun == "ExitLock" && b.Allow.Count == 2 && b.MixedPort == 7897 && b.Task == "ExitLockCore" && b.CoreProcs.Count == 1, "builtin host");
+            // an older version's other client, or Clash Verge (no file): not the built-in core, to be moved (LegacyCore)
+            check(CoreHost.Parse(new[] { "kind=client", "name=Mihomo Party", @"controller=pipe:MihomoParty\mihomo", "port=7890" }) == null, "client host is not read");
             check(CoreHost.Parse(new[] { "kind=verge", "name=x" }) == null && CoreHost.Parse(new string[0]) == null, "no host");
             string ep, secret;
-            check(c.Endpoint(out ep, out secret) && ep == @"pipe:MihomoParty\mihomo", "client endpoint " + ep);
-            check(CoreHost.IsClientProcess("mihomo-party") && CoreHost.IsClientProcess("FlClashCore") && CoreHost.IsClientProcess("mihomo") &&
-                  !CoreHost.IsClientProcess("verge-mihomo") && !CoreHost.IsClientProcess("clash-verge") && !CoreHost.IsClientProcess("v2rayN"), "client processes");
-            check(CoreHost.SampleBuiltin().IsBuiltin && CoreHost.SampleClient().IsClient, "samples");
+            check(b.Endpoint(out ep, out secret) && ep == "http:127.0.0.1:47897", "builtin endpoint " + ep);
+            check(!CoreHost.NotInstalled().Installed && CoreHost.NotInstalled().Tun == "ExitLock", "not installed");
+            check(CoreHost.SampleBuiltin().Installed, "samples");
 
             // the built-in core's config
             string profile = File.ReadAllText(profilePath, Encoding.UTF8);
@@ -1004,7 +985,7 @@ namespace ExitLock
             string[] samples =
             {
                 "无法上网且托盘程序无法打开时，双击它并在管理员确认中选择「是」。",
-                "本机 DNS 由 Clash 接管（fake-ip），查询不会直接发给运营商。",
+                "本机 DNS 由内核接管（fake-ip），查询不会直接发给运营商。",
                 "Newark, New Jersey · AS64500 Example Cable Communications",
                 "界面语言，重新启动 ExitLock 后生效。「跟随系统」：Windows 为中文时显示中文，否则显示英文。",
                 "海外出口 IP 已变为 203.0.113.88（US），确认之前 Claude 的连接被拒绝，其他网站不受影响。",
