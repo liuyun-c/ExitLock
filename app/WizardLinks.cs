@@ -129,7 +129,7 @@ namespace ExitLock
 
         /// <summary>
         /// The connection mode for what was filled in (the -Mode of deploy.ps1): jumps and a residential →
-        /// chain, jumps only → jump (直连, no residential yet), a residential only → direct (只用住宅);
+        /// chain, jumps only → jump (只用跳板, no residential yet), a residential only → direct (只用住宅);
         /// nothing → null.
         /// </summary>
         public static string AutoMode(bool jumps, bool residential)

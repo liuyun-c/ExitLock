@@ -387,7 +387,7 @@ namespace ExitLock
                 if (ed.NoResidential)
                 {
                     PickMode(Mode.Jump);
-                    SetResume(L.T("直连：跳板", "Direct: jump ") + string.Join("", jumps));
+                    SetResume(L.T("只用跳板：跳板", "Jump only: jump ") + string.Join("", jumps));
                 }
                 else if (ed.Chain)
                 {
@@ -763,7 +763,7 @@ namespace ExitLock
             foreach (string line in new[]
             {
                 L.T("国内网站不经过代理，速度与平时相同", "Domestic sites skip the proxy and are as fast as ever"),
-                L.T("海外网站全部经过代理（经住宅，或直连跳板）", "All overseas sites go through your proxy (the residential, or the jump directly)"),
+                L.T("海外网站全部经过代理（经住宅，或只经过跳板）", "All overseas sites go through your proxy (the residential, or the jump alone)"),
                 L.T("代理一旦断开即自动断网，真实 IP 不会泄漏", "The network is cut as soon as the proxy drops, so the real IP does not leak"),
             })
             {
@@ -811,7 +811,7 @@ namespace ExitLock
             need.Add(Para(
                 L.T("• 跳板节点的分享链接（hysteria2://、vless:// 等），1-2 个\n", "• Share links for 1-2 jump nodes (hysteria2://, vless:// and the like)\n") +
                 L.T("• 住宅 SOCKS5：host、端口、账号、密码\n", "• A residential SOCKS5: host, port, username, password\n") +
-                L.T("暂无住宅代理时也可先部署（下一步选择「直连」，只经过跳板），之后在「管理节点」中添加住宅；如住宅服务商支持从本地网络直接连接，也可不使用跳板（选择「只用住宅」）。", "Without a residential proxy you can still set up now (choose Direct in the next step, through the jump only) and add the residential later in Nodes. If the residential provider accepts direct connections from your network, you can also skip the jump (choose Residential only)."),
+                L.T("暂无住宅代理时也可先部署（下一步选择「只用跳板」），之后在「管理节点」中添加住宅；如住宅服务商支持从本地网络直接连接，也可不使用跳板（选择「只用住宅」）。", "Without a residential proxy you can still set up now (choose Jump only in the next step) and add the residential later in Nodes. If the residential provider accepts direct connections from your network, you can also skip the jump (choose Residential only)."),
                 false, false, need.ContentWidth));
             p.Controls.Add(need);
             return p;
@@ -827,8 +827,8 @@ namespace ExitLock
 
             bool standard = _fakeStandard || CoreCheck.StandardAccount();
             SetCheck(_p0Account, !standard, standard
-                ? L.T("当前 Windows 账户不是管理员：使用其他账户的密码授权时，部署将修改那个账户的设置。请先将当前账户改为管理员（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署",
-                      "This Windows account is not an administrator: approving with another account's password would set up that account instead. Make this account an administrator first (Settings → Accounts → Other users → Change account type), then sign out and back in")
+                ? L.T("当前 Windows 账户不是管理员，ExitLock 无法在这个账户下部署（用其他账户的密码授权，改的会是那个账户的设置）。请让这台电脑的管理员把你的账户改为管理员（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署；在此之前 ExitLock 不会开机自动启动",
+                      "This Windows account is not an administrator, so ExitLock cannot be set up in it (approving with another account's password would set up that account instead). Ask this PC's administrator to make your account an administrator (Settings → Accounts → Other users → Change account type), then sign out and back in and set up again; until then ExitLock does not start at login")
                 : L.T("当前 Windows 账户是管理员", "This Windows account is an administrator"));
 
             string verge = Paths.FindClashVergeExe();
@@ -987,7 +987,7 @@ namespace ExitLock
             _rbDirect = new ChoiceCard(L.T("C. 只用住宅（不用跳板）", "C. Residential only (no jump)"),
                 L.T("本机 → 住宅 SOCKS5 → 网站\n只需住宅 SOCKS5，前提是服务商支持从本地网络直接连接住宅。SOCKS5 本身不加密：账号密码和访问的域名会以明文经过本地网络，住宅服务商能看到真实 IP，跨境 SOCKS5 也更容易受到干扰、出现断流。", "PC → Residential SOCKS5 → Site\nNeeds only the residential SOCKS5, if the provider accepts direct connections from your network. SOCKS5 itself is not encrypted: the username, password and the domains you visit cross the local network in plain text, the residential provider sees your real IP, and cross-border SOCKS5 is more prone to interference and drops."), _cw)
             { Margin = Ui.Pad(0, 0, 0, 10) };
-            _rbJump = new ChoiceCard(L.T("B. 直连（不用住宅）", "B. Direct (no residential)"),
+            _rbJump = new ChoiceCard(L.T("B. 只用跳板（不用住宅）", "B. Jump only (no residential)"),
                 L.T("本机 → 跳板节点 → 网站\n只需跳板节点，无需住宅。网站看到的是跳板的 IP（通常为机房 IP，而非住宅 IP），重视 IP 类型的网站可能区别对待。断网保护同样有效；之后获得住宅时，在「管理节点」中添加即可改为链式代理，无需重新部署。", "PC → Jump node → Site\nNeeds only a jump node, no residential. Sites see the jump's IP (usually a datacenter IP, not a residential one), and sites that care about the IP type may treat you differently. Protection works the same; once you have a residential, add it in Nodes to switch to Chained without setting up again."), _cw)
             { Margin = Ui.Pad(0, 0, 0, 10) };
             // picked here: the built-in core's automatic mode (from what is pasted) gives way to it
@@ -1141,7 +1141,7 @@ namespace ExitLock
             _imported = c;
             _carried = carried;
             _installed = false;
-            // the way out is the profile's: 直连 when it has no residential, 只用住宅 when no jump
+            // the way out is the profile's: 只用跳板 when it has no residential, 只用住宅 when no jump
             PickMode(!ed.Chain ? Mode.Direct : ed.Exits.Count == 0 ? Mode.Jump : Mode.Chain);
             _importBox.Title = carried ? L.T("沿用当前节点", "Current nodes kept") : ImportTitle;
             SetCheck(_lbImport, true, (carried ? L.T("已读取当前配置：", "Read from the current profile: ") : L.T("已导入：", "Imported: ")) + Backup.Summary(c));
@@ -1655,22 +1655,32 @@ namespace ExitLock
                 L.T("Clash Verge 未使用写入的配置（其首页的「订阅」显示「导入订阅」）。请点击「上一步」重新写入配置；如仍未解决，请导出诊断包。", "Clash Verge is not running the profile that was written (its home page shows Import subscription). Click Back and write the profile again; if it stays so, export diagnostics."),
                 UsesJumps
                     ? L.T("通常是节点信息有误：请在 Clash Verge 的「代理」页查看 Jump 组节点的延迟。如需修改节点，点击「上一步」返回「节点信息」重新写入。", "Usually the node details are wrong: check the Jump group's node latency on Clash Verge's Proxies page. To change the nodes, click Back to return to Nodes and write them again.")
-                    : L.T("请在 Clash Verge 的「代理」页查看 Overseas 组住宅的延迟。如始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「连接方式」改用链式代理，或先使用直连（只经过跳板）。", "Check the Overseas group's residential latency on Clash Verge's Proxies page. If it never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Connection and use Chained, or Direct (through the jump only) for now."),
+                    : L.T("请在 Clash Verge 的「代理」页查看 Overseas 组住宅的延迟。如始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「连接方式」改用链式代理，或先使用「只用跳板」。", "Check the Overseas group's residential latency on Clash Verge's Proxies page. If it never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Connection and use Chained, or Jump only for now."),
                 L.T("首次下载需要几十秒，请稍候。下载失败时，ExitLock 每 30 秒让内核重新下载一次，失败原因显示在上方；也可在 Clash Verge 的「规则」页手动更新。",
                     "The first download takes some tens of seconds. If it fails, ExitLock has the core download them again every 30 seconds and shows the reason above; you can also update them on Clash Verge's Rules page."),
             };
             if (_core == Core.Builtin)
+            {
+                // 重新安装 is there only for nodes in the boxes: picked up after an earlier run, they are pasted again
+                string reinstall = _resume != null
+                    ? L.T("请点击「上一步」，重新粘贴节点后再次安装", "click Back, paste the nodes again and install once more")
+                    : _setupStage != null
+                    ? L.T("请点击「停止等待，修改链接」，然后在「安装并保护」一步点击「重新安装」", "click Stop waiting, change links, then Install again on the Install and protect step")
+                    : L.T("请在「安装并保护」一步点击「重新安装」", "click Install again on the Install and protect step");
                 fix = new[]
                 {
-                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, click Install again on the Install and protect step."),
+                    L.T("内置内核未运行：自愈任务会在 1-2 分钟内启动它；如仍未运行，" + reinstall + "。", "The built-in core is not running: the watchdog starts it within 1-2 minutes; if it stays down, " + reinstall + "."),
                     L.T("内置内核尚未开启虚拟网卡，通常数秒内完成；如持续未连接，请导出诊断包。", "The built-in core has not brought up its virtual adapter yet; this usually takes seconds. If it stays so, export diagnostics."),
                     L.T("内置内核尚未启动完成，请稍候。", "The built-in core is still starting; please wait."),
-                    L.T("内置内核未使用写入的配置，请在「安装并保护」一步点击「重新安装」。", "The built-in core is not running the profile written for it; click Install again on the Install and protect step."),
+                    L.T("内置内核未使用写入的配置，" + reinstall + "。", "The built-in core is not running the profile written for it; " + reinstall + "."),
                     UsesJumps
-                        ? L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Paste links, then install again.")
+                        ? (_setupStage != null
+                            ? L.T("通常是节点信息有误：如需修改节点，点击「停止等待，修改链接」，再点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Stop waiting, change links, then Back to return to Paste links, and install again.")
+                            : L.T("通常是节点信息有误：如需修改节点，点击「上一步」返回「粘贴链接」，修改后再次安装。", "Usually the node details are wrong: to change the nodes, click Back to return to Paste links, then install again."))
                         : L.T("如住宅始终不可用，通常是服务商不支持从本地网络直连住宅（跨境 SOCKS5 常受干扰），可返回「粘贴链接」填写跳板改用链式代理。", "If the residential never connects, the provider usually does not accept direct connections from your network (cross-border SOCKS5 often meets interference); go back to Paste links and add a jump to use Chained."),
                     L.T("首次下载需要几十秒，请稍候。下载失败时，ExitLock 每 30 秒让内核重新下载一次，失败原因显示在上方。", "The first download takes some tens of seconds. If it fails, ExitLock has the core download them again every 30 seconds and shows the reason above."),
                 };
+            }
             else if (_core == Core.Client)
             {
                 string n = CoreHost.Current.Name;
@@ -1773,6 +1783,7 @@ namespace ExitLock
             if (code == 0)
             {
                 _deployed = true;
+                if (_app != null) _app.EnableAutostartAfterSetup();
                 _p5Status.Set(Mark.Ok, L.T("部署完成，普通验收 1-9 全部通过。", "Setup is done, and acceptance 1-9 passed."));
                 if (Express) Phase(2, Mark.Ok, PhaseNames[2]);
                 UpdateButtons();
@@ -1807,7 +1818,7 @@ namespace ExitLock
             ok.Set(Mark.Ok, L.T("断网保护已开启。代理断开时将自动断网，真实 IP 不会泄漏。", "Protection is on. The network is cut when the proxy drops, so the real IP does not leak."));
             p.Controls.Add(ok);
             _p6Jump = new Callout(_cw) { Visible = false };
-            _p6Jump.Set(Mark.Info, L.T("当前为直连（只经过跳板），网站看到的是跳板的 IP。之后获得住宅时，在主界面「管理节点」→「住宅出口」中粘贴住宅信息，点击「添加为新出口」，再点击「保存并生效」，即可改为链式代理：本机 → 跳板 → 住宅 → 网站。", "It is Direct now (through the jump only), so sites see the jump's IP. Once you have a residential: paste it under Nodes → Residential exits in the main window, click Add as new exit and then Save and apply, and it becomes Chained: PC → jump → residential → site."));
+            _p6Jump.Set(Mark.Info, L.T("当前为「只用跳板」，网站看到的是跳板的 IP。之后获得住宅时，在主界面「管理节点」→「住宅出口」中粘贴住宅信息，点击「添加为新出口」，再点击「保存并生效」，即可改为链式代理：本机 → 跳板 → 住宅 → 网站。", "It is Jump only now, so sites see the jump's IP. Once you have a residential: paste it under Nodes → Residential exits in the main window, click Add as new exit and then Save and apply, and it becomes Chained: PC → jump → residential → site."));
             p.Controls.Add(_p6Jump);
 
             Section next = Card(L.T("后续事项", "What's next"));

@@ -9,14 +9,17 @@
   Run elevated by the tray:
     setup_builtin.ps1 -ConfigFile <config.yaml> -ProfileFile <profile.yaml> [-CoreSource <exe>]
                       -UserSid <sid> -UserAppData <dir> -Mode chain|direct|jump|auto -Core builtin
-                      -StageFile <file> -GoFile <file> [-WaitSeconds 600]
+                      -StageFile <file> -GoFile <file> [-WaitSeconds 180] [-DownloadSeconds 600]
   -StageFile and -GoFile are in the signed-in user's data folder:
     1. StageFile says "installing <utc ticks>", core_install.ps1 runs;
        a failure ends this run with its exit code.
     2. StageFile says "installed <utc ticks>"; the wizard checks the core (service, TUN, port,
        profile, overseas test, rule sets) and, once all pass, writes "go" to GoFile. This run
        waits for it (every 2 s, at most -WaitSeconds): a "go" written after the install ended
-       goes on to step 3; "cancel" (the wizard was closed) or no word in time ends it with exit 20.
+       goes on to step 3; "cancel" (the wizard was closed, or its user stopped the wait to change
+       the links) or no word in time ends it with exit 20. "rules" (everything is up but the rule
+       sets, still downloading) makes the limit -DownloadSeconds instead: a download on a slow
+       link may take long, a node that does not work is better told soon.
     3. StageFile says "protecting <utc ticks>", deploy.ps1 runs; its exit code is this run's.
   GoFile is in a folder the user may write to, so only its one word is read here: never a path,
   an argument or anything to run (the arguments are the ones given at elevation). This elevated
@@ -42,7 +45,8 @@ param(
     # between the wizard and this run
     [string]$StageFile = '',
     [string]$GoFile = '',
-    [int]$WaitSeconds = 600
+    [int]$WaitSeconds = 180,
+    [int]$DownloadSeconds = 600
 )
 # Continue, not Stop: in Windows PowerShell 5.1 a native program's stderr line under 2>&1 would
 # otherwise end this script. The two scripts set their own.
@@ -121,30 +125,36 @@ if ($code -ne 0) {
 # 2. the wizard's word
 $installedAt = [DateTime]::UtcNow
 Write-Word $StageFile ('installed ' + $installedAt.Ticks)
-Write-Host ('setup: the built-in core is installed; waiting for the wizard to find it ready (at most ' + $WaitSeconds + ' s)')
-$deadline = $installedAt.AddSeconds($WaitSeconds)
+Write-Host ('setup: the built-in core is installed; waiting for the wizard to find it ready (at most ' + $WaitSeconds + ' s, ' + $DownloadSeconds + ' s while the rule sets download)')
+$limit = $WaitSeconds
+$deadline = $installedAt.AddSeconds($limit)
 $nextNote = $installedAt.AddSeconds(30)
 $word = ''
 while ($true) {
     $w = Read-Word
     # "cancel" counts from the start of this run (the wizard may be closed during the install);
-    # "go" only once the install is done (one written before is not about this core)
+    # "go" and "rules" only once the install is done (one written before is not about this core)
     if ($null -ne $w -and $w.Word -eq 'cancel' -and $w.Time -ge $startedAt) { $word = 'cancel'; break }
     if ($null -ne $w -and $w.Word -eq 'go' -and $w.Time -ge $installedAt) { $word = 'go'; break }
+    if ($null -ne $w -and $w.Word -eq 'rules' -and $w.Time -ge $installedAt -and $limit -lt $DownloadSeconds) {
+        $limit = $DownloadSeconds
+        $deadline = $installedAt.AddSeconds($limit)
+        Write-Host ('setup: the core is up; only the rule sets are still downloading (waiting at most ' + $limit + ' s in all)')
+    }
     $now = [DateTime]::UtcNow
     if ($now -ge $deadline) { $word = 'timeout'; break }
     if ($now -ge $nextNote) {
-        Write-Host ('setup: still waiting for the core to be ready (' + [int](($now - $installedAt).TotalSeconds) + ' s)')
+        Write-Host ('setup: still waiting for the core to be ready (' + [int](($now - $installedAt).TotalSeconds) + ' s of at most ' + $limit + ' s); the setup wizard shows which check is not passing yet')
         $nextNote = $now.AddSeconds(30)
     }
     Start-Sleep -Seconds 2
 }
 if ($word -eq 'cancel') {
-    Write-Host 'FAIL: setup: protection not turned on: the setup wizard was closed. The built-in core is installed; turn protection on from ExitLock (exit code 20).'
+    Write-Host 'FAIL: setup: protection not turned on: the setup wizard was closed, or its wait was stopped. The built-in core is installed; turn protection on from ExitLock (exit code 20).'
     Finish $NotProtected
 }
 if ($word -ne 'go') {
-    Write-Host ('FAIL: setup: protection not turned on: the core was not ready within ' + $WaitSeconds + ' s. The built-in core is installed; turn protection on from ExitLock once its checks pass (exit code 20).')
+    Write-Host ('FAIL: setup: protection not turned on: the core was not ready within ' + $limit + ' s; the setup wizard shows which check failed. The built-in core is installed; turn protection on from ExitLock once its checks pass (exit code 20).')
     Finish $NotProtected
 }
 

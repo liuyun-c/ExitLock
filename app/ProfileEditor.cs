@@ -335,12 +335,12 @@ namespace ExitLock
         public void AddJumpOnlyOption()
         {
             RequireJumps();
-            if (JumpOnlyOption && LegacyJumpExits.Count == 0) throw new InvalidOperationException(L.T("已支持「直连」（只经过跳板）", "Direct (through the jump only) is available already"));
+            if (JumpOnlyOption && LegacyJumpExits.Count == 0) throw new InvalidOperationException(L.T("已支持「只用跳板」", "Jump only is available already"));
             YamlItem eg = Group(ExitGroup);
             string type = eg.Get("type");
             if (!string.Equals(type, "select", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(L.T("海外出口组「", "The overseas exit group \"") + ExitGroup + L.T("」是 ", "\" is of type ") + (type.Length > 0 ? type : L.T("未知", "unknown")) +
-                    L.T(" 类型，包含多项时会自动切换 IP。如需「直连」（只经过跳板），请先在 Clash Verge 中将该组改为 select（手动选择）", ", which changes IP by itself when it holds several. For Direct (through the jump only), first change this group to select (manual) in Clash Verge"));
+                    L.T(" 类型，包含多项时会自动切换 IP。如需「只用跳板」，请先在 Clash Verge 中将该组改为 select（手动选择）", ", which changes IP by itself when it holds several. For Jump only, first change this group to select (manual) in Clash Verge"));
             var legacy = new List<string>(LegacyJumpExits);
             bool had = JumpOnlyOption;
             Mutate(() =>
@@ -349,14 +349,14 @@ namespace ExitLock
                 {
                     RemoveExitMembers(legacy);
                     Analyze();
-                    if (Problem != null) throw new InvalidOperationException(L.T("添加「直连」失败：", "Adding Direct failed: ") + Problem);
+                    if (Problem != null) throw new InvalidOperationException(L.T("添加「只用跳板」失败：", "Adding Jump only failed: ") + Problem);
                 }
                 if (!had) AddMember(Group(ExitGroup), JumpGroup, -1);
                 Analyze();
                 if (Problem != null || !JumpOnlyOption || LegacyJumpExits.Count > 0)
-                    throw new InvalidOperationException(L.T("添加「直连」失败：", "Adding Direct failed: ") + (Problem ?? L.T("海外出口组不匹配", "the overseas exit group does not match")));
+                    throw new InvalidOperationException(L.T("添加「只用跳板」失败：", "Adding Jump only failed: ") + (Problem ?? L.T("海外出口组不匹配", "the overseas exit group does not match")));
             });
-            if (!had) Changes.Add(L.T("添加出口方式「直连」（只经过跳板：在海外出口组中加入「", "Add the Direct mode (through the jump only: the overseas exit group gets the \"") + JumpGroup + L.T("」组）", "\" group)"));
+            if (!had) Changes.Add(L.T("添加出口方式「只用跳板」（在海外出口组中加入「", "Add the Jump only mode (the overseas exit group gets the \"") + JumpGroup + L.T("」组）", "\" group)"));
             if (legacy.Count > 0)
                 Changes.Add(L.T("海外出口组中单独放置的跳板「", "Jumps placed on their own in the overseas exit group (\"") + string.Join(L.T("」「", "\", \""), legacy) + L.T("」已移除（旧写法，现由「", "\") removed (the old way; now the \"") + JumpGroup + L.T("」组代替）", "\" group does it)"));
         }
@@ -365,8 +365,8 @@ namespace ExitLock
         public void RemoveJumpOnlyOption()
         {
             RequireOk();
-            if (!JumpOnlyOption && LegacyJumpExits.Count == 0) throw new InvalidOperationException(L.T("当前没有「直连」", "There is no Direct now"));
-            if (_exits.Count == 0) throw new InvalidOperationException(L.T("尚未添加住宅出口，无法移除「直连」（请先在「住宅出口」中添加住宅）", "There is no residential exit yet, so Direct cannot go (add a residential under Residential exits first)"));
+            if (!JumpOnlyOption && LegacyJumpExits.Count == 0) throw new InvalidOperationException(L.T("当前没有「只用跳板」", "There is no Jump only now"));
+            if (_exits.Count == 0) throw new InvalidOperationException(L.T("尚未添加住宅出口，无法移除「只用跳板」（请先在「住宅出口」中添加住宅）", "There is no residential exit yet, so Jump only cannot go (add a residential under Residential exits first)"));
             var names = new List<string>(LegacyJumpExits);
             if (JumpOnlyOption) names.Add(JumpGroup);
             Mutate(() =>
@@ -374,9 +374,9 @@ namespace ExitLock
                 RemoveExitMembers(names);
                 Analyze();
                 if (Problem != null || JumpOnlyOption || LegacyJumpExits.Count > 0)
-                    throw new InvalidOperationException(L.T("移除「直连」失败：", "Removing Direct failed: ") + (Problem ?? L.T("仍在海外出口组中", "it is still in the overseas exit group")));
+                    throw new InvalidOperationException(L.T("移除「只用跳板」失败：", "Removing Jump only failed: ") + (Problem ?? L.T("仍在海外出口组中", "it is still in the overseas exit group")));
             });
-            Changes.Add(L.T("移除出口方式「直连」（海外出口组中只保留住宅）", "Remove the Direct mode (only residentials stay in the overseas exit group)"));
+            Changes.Add(L.T("移除出口方式「只用跳板」（海外出口组中只保留住宅）", "Remove the Jump only mode (only residentials stay in the overseas exit group)"));
         }
 
         /// <summary>Removes members from the exit group (the nodes and groups themselves stay).</summary>
@@ -705,7 +705,7 @@ namespace ExitLock
         public void ReplaceExit(Residential r)
         {
             RequireOk();
-            if (_exits.Count == 0) throw new InvalidOperationException(L.T("没有可更换的住宅出口（当前为直连，只经过跳板），请使用「添加为新出口」", "There is no residential exit to replace (it is Direct now, through the jump only); use Add as new exit"));
+            if (_exits.Count == 0) throw new InvalidOperationException(L.T("没有可更换的住宅出口（当前为「只用跳板」），请使用「添加为新出口」", "There is no residential exit to replace (it is Jump only now); use Add as new exit"));
             ReplaceExit(ExitName, r);
         }
 
@@ -1039,7 +1039,7 @@ namespace ExitLock
                 }
                 SwitchToDirectNow();
             });
-            if (jumpOnly) Changes[Changes.Count - 1] += L.T("，同时移除出口方式「直连」", ", and the Direct mode goes too");
+            if (jumpOnly) Changes[Changes.Count - 1] += L.T("，同时移除出口方式「只用跳板」", ", and the Jump only mode goes too");
             if (saver) Changes[Changes.Count - 1] += L.T("，同时关闭省流", ", and saving goes off");
             if (subs) DropSubscriptionChange();
         }

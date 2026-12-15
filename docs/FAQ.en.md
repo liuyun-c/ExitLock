@@ -40,12 +40,12 @@ No. Domestic sites connect directly over your own broadband and see your local I
 No. Setup offers three connection modes:
 
 - **Chain** (recommended): PC → jump → residential SOCKS5 → site. Sites see the residential IP.
-- **Direct**: PC → jump → site. Sites see the jump's IP, usually a datacenter one.
+- **Jump only**: PC → jump → site. Sites see the jump's IP, usually a datacenter one.
 - **Residential only**: PC → residential SOCKS5 → site. This is the simplest, but SOCKS5 is not encrypted.
 
-With the built-in core the wizard picks the mode from what you paste: a jump and a residential make Chain, a jump alone Direct, a residential alone Residential only; Change the mode… picks it by hand.
+With the built-in core the wizard picks the mode from what you paste: a jump and a residential make Chain, a jump alone Jump only, a residential alone Residential only; Change the mode… picks it by hand.
 
-Without a residential proxy yet, set up with Direct. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
+Without a residential proxy yet, set up with Jump only. Add a residential under Nodes later to switch to Chain without setting up again. The kill switch, DNS and routing rules are the same in all three modes.
 
 ## I use Clash Verge or Mihomo Party. Can I keep it?
 
@@ -78,7 +78,7 @@ No. ExitLock has no analytics or telemetry, and no server of its own. To check t
 ## How do I uninstall it?
 
 1. On the main window, choose Settings → Restore the pre-install state. This removes the kill switch's filters and scheduled tasks, stops and removes the built-in core, and puts back the settings that setup changed. If you used v2rayN before, it switches back to v2rayN.
-2. Quit ExitLock, then delete the program folder, `%APPDATA%\ExitLock` (logs and records), `C:\ProgramData\ExitLock` (the built-in core's node profile with its credentials, kept on purpose by the restore) and `C:\Program Files\ExitLock` (the remaining logs).
+2. Once the restore passes, ExitLock turns off its own start at login, deletes the "ExitLock 恢复网络" desktop shortcut and asks whether to uninstall. Choose Uninstall and quit and Yes when Windows asks for approval (UAC): after ExitLock quits, it deletes `C:\ProgramData\ExitLock` (the built-in core's node profile with its credentials), `C:\Program Files\ExitLock` (the remaining logs), `%APPDATA%\ExitLock` (logs and records), and the program folder when its name starts with ExitLock and it holds only the program's files. The backup from before the install, `%USERPROFILE%\exitlock-backup`, stays. If you choose Keep, or the program folder holds other files, quit ExitLock and delete those folders by hand.
 
 If the tray program will not open, run this in an administrator PowerShell:
 

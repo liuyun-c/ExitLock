@@ -11,7 +11,7 @@
 - Pick a connection mode first:
   - **Chained** (recommended): PC → jump node → residential. Also needs your jump node(s) (Hysteria2 / VLESS+REALITY, etc.).
   - **Residential only** ("只用住宅"): PC → residential. No jump; the provider must accept direct connections. SOCKS5 is not encrypted: the username/password and the domains you visit cross your local network in clear text, and the provider sees your real IP.
-  - **Direct** ("直连", jump only, no residential yet): PC → jump node → website. Only the jump node(s); websites see the jump's IP. Add a residential later in ExitLock's node manager.
+  - **Jump only** ("只用跳板", no residential yet): PC → jump node → website. Only the jump node(s); websites see the jump's IP. Add a residential later in ExitLock's node manager.
 - Quit v2rayN and other proxy clients first: their TUN and system proxy take the traffic, and the checks after turning on TUN never pass.
 
 ## Steps
@@ -69,7 +69,7 @@ The `guard` profile is local, so edit it directly (no subscription update overwr
 4. Save, click the `guard` card to reload (a few seconds offline).
 5. Verify: `curl.exe --noproxy '*' -s https://ipinfo.io/ip`.
 
-`Overseas` may hold several residentials (one in use at a time): keep it `type: select` (never url-test / fallback / load-balance, which change the IP by themselves), give every residential the same `dialer-proxy` (none in direct mode) and its own route rule. The tray's 管理节点 does all of this and switches between them with "使用".
+`Overseas` may hold several residentials (one in use at a time): keep it `type: select` (never url-test / fallback / load-balance, which change the IP by themselves), give every residential the same `dialer-proxy` (none with Residential only) and its own route rule. The tray's 管理节点 does all of this and switches between them with "使用".
 
 ### 4. Enable TUN
 
@@ -94,7 +94,7 @@ Note: Clash Verge's `config.yaml`/`dns_config.yaml` override the profile. If IPv
 As admin:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Mode chain   # direct (jump only): -Mode jump; residential only: -Mode direct
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Mode chain   # jump only: -Mode jump; residential only: -Mode direct
 ```
 
 It runs preflight → backup → the browsers' WebRTC settings (Chrome and Edge policies, Firefox's user.js) → kill switch (WFP filters and two self-healing tasks) → the desktop "ExitLock 恢复网络" (restore network) shortcut → acceptance. It also stops v2rayN/sing-box, clears the system proxy and disables `singbox_tun` first, so Clash Verge is the only active client.

@@ -4,15 +4,21 @@ For ExitLock 0.5 and later (the WFP kill switch). Take a photo of this page with
 
 ## First, why is the network down?
 
-The kill switch exists so that when the proxy fails, the whole PC goes offline and no program can get around the proxy with your real IP. So "no network with ExitLock on" usually means the proxy itself has a problem (Clash Verge, the jump node or the residential proxy), and protection is doing its job.
+The kill switch exists so that when the proxy fails, the whole PC goes offline and no program can get around the proxy with your real IP. So "no network with ExitLock on" usually means the proxy itself has a problem (the proxy core, the jump node or the residential proxy), and protection is doing its job.
+
+The proxy core is ExitLock's **built-in core** by default; if you picked Clash Verge or another client at setup, follow the notes for it below. Settings → Proxy core shows which one is in use.
 
 Work through the steps below in order; stop as soon as one fixes it. Restarting the PC does **not** lift the kill switch: the filters are in effect from boot, on purpose.
 
-**Right after you quit Clash Verge, the network is cut for 1-2 minutes.** Protection only lets traffic out through Clash Verge. Quitting ExitLock does not affect the network; after you quit Clash Verge from its tray icon, the watchdog lets traffic through directly once it is sure Clash Verge is gone (two checks about a minute apart), and not in the first 2 minutes after you sign in to Windows, which are left for Clash Verge to start. If "Go online directly when Clash Verge is quit" is off in Settings → Setup, or the watchdog is an older version (the overview offers Update the watchdog), the network stays cut while Clash Verge is quit: turn protection off (step 2) to go online.
+**(With Clash Verge) Right after you quit Clash Verge, the network is cut for 1-2 minutes.** Protection only lets traffic out through Clash Verge. Quitting ExitLock does not affect the network; after you quit Clash Verge from its tray icon, the watchdog lets traffic through directly once it is sure Clash Verge is gone (two checks about a minute apart), and not in the first 2 minutes after you sign in to Windows, which are left for Clash Verge to start. If "Go online directly when Clash Verge is quit" is off in Settings → Setup, or the watchdog is an older version (the overview offers Update the watchdog), the network stays cut while Clash Verge is quit: turn protection off (step 2) to go online.
 
-## 1. Open Clash Verge and wait a minute
+## 1. Get the proxy core back, and wait a minute
 
-Once Clash Verge's core and virtual adapter (TUN) are back, so is the network. You can also test speed in ExitLock's Nodes window and switch to another jump or residential exit.
+- **Built-in core (the default)**: wait about a minute. The watchdog checks every minute and starts the core again when it stopped or does not answer. Or restart it now: Help → Restart the core in ExitLock's sidebar (or Restart the core under Settings → Proxy core), and choose Yes when Windows asks for administrator approval (UAC).
+- **Clash Verge**: open Clash Verge and wait a minute.
+- **Another client** (Mihomo Party, FlClash and the like): open it and make sure its TUN mode is on.
+
+Once the core and its virtual adapter (TUN) are back, so is the network. You can also test speed in ExitLock's Nodes window and switch to another jump or residential exit.
 
 ## 2. Turn protection off in ExitLock
 

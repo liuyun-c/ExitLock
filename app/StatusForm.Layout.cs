@@ -819,6 +819,11 @@ namespace ExitLock
             RouteInfo nodes = x == null ? null : x.Route;
             _route.SetHops(nodes == null || nodes.Jump == null ? null : nodes.Jump + (nodes.JumpAuto ? L.T("（自动）", " (auto)") : ""),
                            nodes == null ? null : nodes.JumpType, nodes == null ? null : nodes.Residential);
+            // the subscription's traffic and end date (subscription-userinfo, at its last download)
+            string planUsed, planEnd;
+            bool planWarn;
+            if (!SubscriptionSync.Summary(out planUsed, out planEnd, out planWarn)) planUsed = planEnd = null;
+            _route.SetPlan(planUsed, planEnd, planWarn);
         }
 
         /// <summary>住宅, 移动网络, 机房, or "" for the overseas exit (IPPure and ip-api.com, as in the 类型 row).</summary>

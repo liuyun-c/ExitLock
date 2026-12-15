@@ -80,11 +80,13 @@ namespace ExitLock
         readonly Control _saverRow;
         readonly ToggleSwitch _tgStrict;  // 严格模式: nothing direct, domestic sites included
         readonly Control _strictRow;
-        readonly Label _lbPath, _lbAfter, _lbRouteHelp, _lbJumpHelp, _lbModeTitle, _lbExitHelp;
+        readonly Label _lbPath, _lbAfter, _lbRouteHelp, _lbJumpHelp, _lbModeTitle, _lbExitHelp, _lbSubs;
+        // subscriptions.json as read at the last Reload or refresh (the plans shown under the jumps)
+        List<SubscriptionEntry> _subsStored = new List<SubscriptionEntry>();
         readonly RouteView _routeNow, _routeAfter;
         readonly Section _secJump, _secExit;
-        // 直连 is picked (in use, or waiting for 保存并生效): the jumps are the exits themselves,
-        // listed as one set, 直连节点; the residentials stay in the profile but are not shown.
+        // 只用跳板 is picked (in use, or waiting for 保存并生效): the jumps are the exits themselves,
+        // listed as one set, 跳板节点（作为出口）; the residentials stay in the profile but are not shown.
         bool _directView;
         readonly StatusLine _hintMode, _hintJump, _hintExit, _hintRoute;
         readonly ChoiceCard _rbVia, _rbOnly;
@@ -148,7 +150,7 @@ namespace ExitLock
             mode.Add(_lbModeTitle);
             int half = (mw - Ui.Px(10)) / 2;
             _rbVia = Choice(L.T("链式代理", "Chained"), L.T("本机 → 跳板 → 住宅 → 网站\n对外显示住宅 IP", "PC → Jump → Residential → Site\nSites see the residential IP"), half, (s, e) => UseMode(false, true));
-            _rbOnly = Choice(L.T("直连", "Direct"), L.T("本机 → 节点 → 网站\n不经过住宅，对外显示节点 IP", "PC → Node → Site\nNo residential: sites see the node's IP"), half, (s, e) => UseMode(true, true));
+            _rbOnly = Choice(L.T("只用跳板", "Jump only"), L.T("本机 → 节点 → 网站\n不经过住宅，对外显示节点 IP", "PC → Node → Site\nNo residential: sites see the node's IP"), half, (s, e) => UseMode(true, true));
             _rbVia.Margin = Ui.Pad(0, 0, 10, 4);
             _rbOnly.Margin = Ui.Pad(0, 0, 0, 4);
             _modeRow = Row(_rbVia, _rbOnly);
@@ -187,6 +189,10 @@ namespace ExitLock
             jump.Add(_lbJumpHelp);
             _lstJumps = List(jw, 3, L.T("尚未添加跳板", "No jumps yet"));
             jump.Add(_lstJumps);
+            // the subscriptions the jumps came from: traffic used and the end date (RenderSubs)
+            _lbSubs = Ui.Text("", jw, Theme.Muted, Ui.Pad(0, 0, 0, 8));
+            _lbSubs.Visible = false;
+            jump.Add(_lbSubs);
             _btnAddJump = Btn(L.T("添加", "Add"), (s, e) => AddJump(), ButtonKind.Primary, Theme.GlyphAdd);
             _btnAddJump.MinimumSize = new Size(Ui.Px(130), 0);
             _tbJump = Input(jump, L.T("hysteria2://、vless:// 等分享链接，或 https:// 订阅地址", "hysteria2://, vless:// … link or https:// subscription"), out _inputs[0], _btnAddJump);
@@ -199,7 +205,7 @@ namespace ExitLock
             _openers[1] = Opener(1);
             var exit = _secExit = new Section(cw, L.T("住宅出口", "Residential exits"), null, _btnTestExits, _openers[1]);
             int xw = exit.ContentWidth;
-            // one line in both modes (in 直连 the card stays, so the page does not jump when switching)
+            // one line in both modes (in 只用跳板 the card stays, so the page does not jump when switching)
             _lbExitHelp = Ui.Text("", xw, Theme.Muted, Ui.Pad(0, 0, 0, 8));
             exit.Add(_lbExitHelp);
             _lstExits = List(xw, 3, L.T("尚未添加住宅出口", "No residential exits yet"));
@@ -621,6 +627,7 @@ namespace ExitLock
             _addedJumps.Clear();
             _addedExits.Clear();
             _subsPending.Clear();
+            _subsStored = _preview ? new List<SubscriptionEntry>() : SubscriptionSync.Read();
             _delays.Clear(); // after a save the route (and so every latency) may differ
             _switchJumpAfterSave = _switchExitAfterSave = null;
             _migrated = null;
@@ -697,7 +704,10 @@ namespace ExitLock
                     try
                     {
                         int unknown;
-                        List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
+                        SubscriptionUsage usage;
+                        List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url, out usage), out unknown);
+                        SubscriptionSync.SaveUsage(s.Url, usage);
+                        if (usage != null) { s.Usage = usage; s.UsageAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
                         // an empty answer (an expired token, a provider's error page) removes nothing
                         if (nodes.Count > 0) fetched[s] = nodes; else failed.Add(s.Host);
                     }
@@ -747,6 +757,7 @@ namespace ExitLock
                 }
                 catch (Exception e) { App.Log("subscriptions: " + e.Message); }
             }
+            _subsStored = SubscriptionSync.Read(); // with what the providers said of the plans now
             Render();
         }
 
@@ -808,7 +819,7 @@ namespace ExitLock
         /// <summary>An exit-group member for messages.</summary>
         string ExitLabel(string name)
         {
-            return IsJumpOnly(name) ? L.T("「直连」", "\"Direct\"") : L.T("住宅「", "residential \"") + name + L.T("」", "\"");
+            return IsJumpOnly(name) ? L.T("「只用跳板」", "\"Jump only\"") : L.T("住宅「", "residential \"") + name + L.T("」", "\"");
         }
 
         /// <summary>
@@ -941,7 +952,7 @@ namespace ExitLock
                 _lbInfo.Text = _ed.Problem != null
                     ? L.T("此配置无法在这里修改：", "This profile cannot be changed here: ") + _ed.Problem + L.T("\n（", "\n(") + Path.GetFileName(_path) + L.T("）", ")")
                     : L.T("配置文件 ", "Profile ") + Path.GetFileName(_path) + " · " +
-                      (_ed.NoResidential ? L.T("直连（本机 → 节点 → 网站，尚未添加住宅）", "Direct (PC → node → site, no residential yet)") : _directView ? L.T("直连（本机 → 节点 → 网站）", "Direct (PC → node → site)") :
+                      (_ed.NoResidential ? L.T("只用跳板（本机 → 节点 → 网站，尚未添加住宅）", "Jump only (PC → node → site, no residential yet)") : _directView ? L.T("只用跳板（本机 → 节点 → 网站）", "Jump only (PC → node → site)") :
                        _ed.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)") : L.T("仅住宅（本机 → 住宅 → 网站，无跳板）\nSOCKS5 不加密：账号密码和访问的域名以明文经过本地网络。添加跳板即改为链式代理。", "Residential only (PC → residential → site, no jump)\nSOCKS5 is not encrypted: the username, password and the domains you visit cross the local network in plain text. Add a jump to switch to Chained."));
                 _lbInfo.ForeColor = _ed.Problem != null ? Theme.BadText : _ed.Problem == null && !_ed.Chain ? Theme.WarnText : Theme.Muted;
             }
@@ -953,9 +964,9 @@ namespace ExitLock
             if (direct && !_inputs[0].Visible) _inputs[0].Visible = true; // 只用住宅: the box is how a jump comes in
             else if (!direct && _inputs[0].Visible && _openers[0].Glyph != Theme.GlyphCancel) _inputs[0].Visible = false;
             _tgAuto.Checked = AutoAfter;
-            _secJump.Title = _directView ? L.T("直连节点", "Direct nodes") : L.T("跳板节点", "Jump nodes");
-            // The residential card stays in 直连 too (only its line changes): the page keeps its shape.
-            _lbExitHelp.Text = _directView ? L.T("直连模式不使用住宅出口。选择「链式代理」后生效。", "Direct does not use a residential exit. They apply once Chained is picked.")
+            _secJump.Title = _directView ? L.T("跳板节点（作为出口）", "Jump nodes (as the exit)") : L.T("跳板节点", "Jump nodes");
+            // The residential card stays in 只用跳板 too (only its line changes): the page keeps its shape.
+            _lbExitHelp.Text = _directView ? L.T("「只用跳板」不使用住宅出口。选择「链式代理」后生效。", "Jump only does not use a residential exit. They apply once Chained is picked.")
                                            : L.T("可保存多个住宅出口，同一时间使用其中一个。", "Several can be kept; one is used at a time.");
             bool known;
             string note = PathNote(out known);
@@ -1003,13 +1014,14 @@ namespace ExitLock
             }
             else
             {
-                // Only a problem is shown here (also in 直连, where a line of help would move the
+                // Only a problem is shown here (also in 只用跳板, where a line of help would move the
                 // list): the route rows and 「使用中」 say the rest.
                 _lbJumpHelp.Text = ok && _ed.JumpProblem != null ? _ed.JumpProblem : "";
                 _lbJumpHelp.ForeColor = Theme.BadText;
                 _btnAddJump.Text = L.T("添加", "Add");
             }
             _lbJumpHelp.Visible = _lbJumpHelp.Text.Length > 0;
+            RenderSubs(chain);
 
             int sel = _lstExits.SelectedIndex;
             _lstExits.BeginUpdate();
@@ -1047,6 +1059,39 @@ namespace ExitLock
             // Sections change height here; repaint the whole body so no stale copy of a moved section stays on screen.
             _body.PerformLayout();
             _body.Invalidate(true);
+        }
+
+        /// <summary>
+        /// Under the jumps: each subscription they came from with the traffic used and the end date, as its
+        /// provider said at the last download (subscription-userinfo); amber when it ends within
+        /// <see cref="SubscriptionSync.RemindDays"/> days or <see cref="SubscriptionSync.RemindShare"/> of it is used.
+        /// Hidden when no provider said.
+        /// </summary>
+        void RenderSubs(bool chain)
+        {
+            var lines = new List<string>();
+            bool warn = false;
+            if (chain)
+            {
+                DateTime now = DateTime.Now;
+                var urls = _subsStored.Select(x => x.Url).Concat(_subsPending.Select(x => x.Url)).Distinct().ToList();
+                foreach (string url in urls)
+                {
+                    SubscriptionEntry pending = _subsPending.FirstOrDefault(x => x.Url == url), stored = _subsStored.FirstOrDefault(x => x.Url == url);
+                    SubscriptionEntry s = pending ?? stored;
+                    SubscriptionUsage u = s.Usage;
+                    if (stored != null && stored.Usage != null && (u == null || string.CompareOrdinal(stored.UsageAt ?? "", s.UsageAt ?? "") > 0)) u = stored.Usage;
+                    if (u == null || !s.Nodes.Any(n => _ed.Jumps.Any(j => j.Name == n.Key && j.IsProxy && !j.Dead && !j.Auto))) continue;
+                    string what = u.Describe(now);
+                    if (what.Length == 0) continue;
+                    lines.Add(L.T("订阅 ", "Subscription ") + s.Host + L.T("：", ": ") + what);
+                    if (u.EndsSoon(now) || u.TrafficLow) warn = true;
+                }
+            }
+            string text = string.Join("\n", lines);
+            if (_lbSubs.Text != text) _lbSubs.Text = text;
+            _lbSubs.ForeColor = warn ? Theme.WarnText : Theme.Muted;
+            _lbSubs.Visible = text.Length > 0;
         }
 
         void UpdateButtons()

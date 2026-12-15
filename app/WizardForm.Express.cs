@@ -34,13 +34,15 @@ namespace ExitLock
         string _setupStage, _setupGo;
         DateTime _setupSince;    // UTC: a stage written before this is an earlier run's
         bool _setupInstalled, _setupGoSent, _closed;
+        bool _setupStopped;      // 停止等待: "cancel" written, the run ends after the install
+        bool _setupRulesSent;    // "rules" written: only the rule sets are missing, the run waits longer
         string _setupNote;       // the core check's line, before the install's
         Action _setupClean;      // the pending profile and core config deleted
         System.Windows.Forms.Timer _stageTimer;
         bool _waitReady;         // page 3: waiting for the core's checks, protection next by itself
         DateTime _waitSince;
         string _tunFirstFail;    // RenderTun: the first check that failed, with what to do
-        FlatButton _p3Reinstall, _p3Detail;
+        FlatButton _p3Reinstall, _p3Detail, _p3Stop;
         Control _p3Phases;
         StatusLine[] _p3Lines;
         Section _modeBox;
@@ -94,7 +96,7 @@ namespace ExitLock
         {
             return m == Mode.Chain ? L.T("链式代理（本机 → 跳板 → 住宅 → 网站）", "Chained (PC → jump → residential → site)")
                  : m == Mode.Direct ? L.T("只用住宅（本机 → 住宅 → 网站）", "Residential only (PC → residential → site)")
-                 : L.T("直连（本机 → 跳板 → 网站，不用住宅）", "Direct (PC → jump → site, no residential)");
+                 : L.T("只用跳板（本机 → 跳板 → 网站，不用住宅）", "Jump only (PC → jump → site, no residential)");
         }
 
         // ------------------------------------------------------------ 2. the mode from the boxes
@@ -155,7 +157,7 @@ namespace ExitLock
             if (!_modeBox.Visible) return;
             bool any = JumpList().Count > 0 || _res != null;
             if (!_modeExplicit && !any)
-                _modeLine.Set(Mark.Info, L.T("将根据所填内容自动判断：跳板 + 住宅为链式代理；只有跳板为直连；只有住宅为只用住宅。", "Decided from what you fill in: a jump and a residential make Chained; a jump only, Direct; a residential only, Residential only."));
+                _modeLine.Set(Mark.Info, L.T("将根据所填内容自动判断：跳板 + 住宅为链式代理；只有跳板为只用跳板；只有住宅为只用住宅。", "Decided from what you fill in: a jump and a residential make Chained; a jump alone, Jump only; a residential only, Residential only."));
             else
                 _modeLine.Set(Mark.Info, (_modeExplicit ? L.T("已手动选择：", "Picked by hand: ") : L.T("根据所填内容：", "From what is filled in: ")) + ModeText(_mode));
             _btnModeAuto.Visible = _modeExplicit;
@@ -185,9 +187,16 @@ namespace ExitLock
                 box.Controls.Add(_p3Lines[i]);
             }
             _p3Detail = Btn(L.T("查看详细检查", "See the checks in detail"), (s, e) => Go(4), ButtonKind.Ghost, Theme.GlyphDiagnostic);
-            _p3Detail.Margin = Ui.Pad(24, 2, 0, 0);
+            _p3Detail.Margin = Ui.Pad(0, 0, 8, 0);
             _p3Detail.Visible = false;
-            box.Controls.Add(_p3Detail);
+            // during the setup run's wait: stop it (the run ends after the install) and go back to the links
+            _p3Stop = Btn(L.T("停止等待，修改链接", "Stop waiting, change links"), (s, e) => SetupStop(), ButtonKind.Secondary, Theme.GlyphCancel);
+            _p3Stop.Margin = Padding.Empty;
+            _p3Stop.Visible = false;
+            var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = Ui.Pad(24, 2, 0, 0) };
+            row.Controls.Add(_p3Detail);
+            row.Controls.Add(_p3Stop);
+            box.Controls.Add(row);
             _p3Phases = box;
             return box;
         }
@@ -205,6 +214,7 @@ namespace ExitLock
             if (!Express) { _p3Reinstall.Visible = false; return; }
             if (_busy || _waitReady) return;
             _p3Detail.Visible = false;
+            _p3Stop.Visible = false;
             Phase(0, _installed ? Mark.Ok : Mark.None, PhaseNames[0] + (_installed && _resume != null ? L.T("（上次已完成）", " (done last time)") : ""));
             Phase(1, Mark.None, PhaseNames[1]);
             Phase(2, Mark.None, PhaseNames[2]);
@@ -216,6 +226,7 @@ namespace ExitLock
             _installed = false;
             _waitReady = false;
             _p3Detail.Visible = false;
+            _p3Stop.Visible = false;
             Phase(0, Mark.Wait, PhaseNames[0]);
             Phase(1, Mark.None, PhaseNames[1]);
             Phase(2, Mark.None, PhaseNames[2]);
@@ -276,18 +287,28 @@ namespace ExitLock
                 _waitReady = false;
                 if (_page == 3) _poll.Stop();
                 _p3Detail.Visible = false;
+                _p3Stop.Visible = false;
                 _p3Help.Visible = false;
                 Phase(1, Mark.Ok, PhaseNames[1] + L.T("：虚拟网卡已连接，外网测试通过，分流规则集已下载", ": the virtual adapter is up, the overseas test passed, the rule sets are in"));
                 App.Log("wizard: the built-in core is ready, turning protection on" + (setup ? " (the setup run goes on)" : ""));
-                if (setup) ShowDeploying();
+                if (setup)
+                {
+                    ShowDeploying();
+                    if (_app != null) _app.BringForward(true); // its acceptance results are on the run's page
+                }
                 else Deploy();
                 return;
             }
+            // everything up but the rule sets: they are still downloading, and the run may wait longer for them
+            if (_setupStage != null && _setupInstalled && !_setupGoSent && !_setupStopped && !_setupRulesSent &&
+                r.Service && r.Tun && r.Port && r.Loaded && r.Egress && !r.Rules)
+                SetupRules();
             int secs = (int)(DateTime.Now - _waitSince).TotalSeconds;
             Phase(1, secs >= 90 ? Mark.Warn : Mark.Wait, PhaseNames[1] + L.T("（已等待 ", " (waited ") + secs + L.T(" 秒）", " s)") +
                 (string.IsNullOrEmpty(_tunFirstFail) ? "" : "\n" + _tunFirstFail));
             // the first download of the rule sets takes some tens of seconds: the details and the help only after a while
             _p3Detail.Visible = secs >= 20;
+            _p3Stop.Visible = secs >= 20 && _setupStage != null && _setupInstalled && !_setupGoSent && !_setupStopped;
             _p3Help.Visible = secs >= 90;
         }
 
@@ -334,7 +355,7 @@ namespace ExitLock
             DeleteQuietly(stage);
             DeleteQuietly(go);
             _setupSince = DateTime.UtcNow;
-            _setupInstalled = _setupGoSent = false;
+            _setupInstalled = _setupGoSent = _setupStopped = _setupRulesSent = false;
             _setupNote = note;
             _setupClean = clean;
             _setupStage = stage;
@@ -385,7 +406,12 @@ namespace ExitLock
             Status3(_setupNote + L.T("内置内核已安装并启动。", "The built-in core is installed and running."), true);
             App.Log("wizard: setup run: the built-in core is installed");
             UpdateButtons();
-            if (wait) StartReadyWait();
+            if (wait)
+            {
+                StartReadyWait();
+                // the run's page shows only its log while it waits: the checks, and why one fails, are here
+                if (_app != null) _app.BringForward(false);
+            }
         }
 
         /// <summary>All checks passed during the run: its word to go on to protection. False when it could not be written.</summary>
@@ -402,6 +428,45 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// Only the rule sets are missing (the core is up and the overseas test passed): the run is told, so it
+        /// waits for their download longer than for the rest (setup_builtin.ps1's -DownloadSeconds).
+        /// Not written: again at the next check.
+        /// </summary>
+        void SetupRules()
+        {
+            try { File.WriteAllText(_setupGo, "rules", new UTF8Encoding(false)); }
+            catch (Exception e)
+            {
+                App.Log("wizard: setup run: rules not written: " + e.Message);
+                return;
+            }
+            _setupRulesSent = true;
+            App.Log("wizard: setup run: only the rule sets are missing, the run waits longer for them");
+        }
+
+        /// <summary>
+        /// 停止等待，修改链接: the setup run's wait ends ("cancel", as closing the wizard writes it), and the run
+        /// with it after the install (exit 20, <see cref="SetupDone"/>), so 上一步 leads back to the links.
+        /// </summary>
+        void SetupStop()
+        {
+            if (_setupStage == null || !_setupInstalled || _setupGoSent || _setupStopped) return;
+            try { File.WriteAllText(_setupGo, "cancel", new UTF8Encoding(false)); }
+            catch (Exception e)
+            {
+                App.Log("wizard: setup run: cancel not written: " + e.Message);
+                return;
+            }
+            _setupStopped = true;
+            _waitReady = false; // no "go" after this
+            if (_page == 3) _poll.Stop();
+            _p3Stop.Visible = false;
+            Phase(1, Mark.Warn, PhaseNames[1] + L.T("：正在停止等待…", ": stopping the wait…"));
+            App.Log("wizard: setup run: stopped waiting for the core (cancel written)");
+            UpdateButtons();
+        }
+
+        /// <summary>
         /// The run's end. Not started (UAC) or the install failed: as the install's own run. Protection ran:
         /// as its own run (<see cref="DeployDone"/>). The core installed but protection not turned on (exit
         /// 20: not ready in time): 「开启保护」, its own run, the second administrator prompt only here.
@@ -409,7 +474,9 @@ namespace ExitLock
         void SetupDone(int? code)
         {
             if (_stageTimer != null) _stageTimer.Stop();
-            bool installed = _setupInstalled, goSent = _setupGoSent;
+            bool installed = _setupInstalled, goSent = _setupGoSent, stopped = _setupStopped;
+            _setupStopped = false;
+            _p3Stop.Visible = false;
             string stage = _setupStage, go = _setupGo;
             _setupStage = _setupGo = null;
             if (_setupClean != null) { _setupClean(); _setupClean = null; }
@@ -444,11 +511,22 @@ namespace ExitLock
             _p5Deploy.Enabled = true;
             _p5Status.Set(null, "");
             Phase(0, Mark.Ok, PhaseNames[0]);
+            if (stopped && notProtected)
+            {
+                // 停止等待: back to the links (上一步), or protection with the nodes as they are
+                Phase(1, Mark.Warn, PhaseNames[1] + L.T("：已停止等待", ": stopped waiting") + (string.IsNullOrEmpty(_tunFirstFail) ? "" : "\n" + _tunFirstFail));
+                Phase(2, Mark.None, PhaseNames[2] + L.T("：尚未开启。点击「上一步」修改链接后，再次点击「安装并开启保护」；不修改时，检查通过后点击「开启保护」。",
+                                                         ": not on yet. Click Back to change the links, then click Install and protect again; to keep them, click Turn protection on once the checks pass."));
+                _p3Detail.Visible = true;
+                UpdateButtons();
+                return;
+            }
             Phase(1, Mark.Warn, PhaseNames[1] + (notProtected
-                ? L.T("：等待 10 分钟后检查仍未全部通过", ": the checks had not all passed after 10 minutes")
+                ? L.T("：在限定时间内检查仍未全部通过", ": the checks had not all passed in the time allowed")
                 : L.T("：未完成（退出码 ", ": did not finish (exit code ") + code.Value + L.T("）", ")")) +
                 (string.IsNullOrEmpty(_tunFirstFail) ? "" : "\n" + _tunFirstFail));
-            Phase(2, Mark.Warn, PhaseNames[2] + L.T("：尚未开启。内核的检查全部通过后点击「开启保护」，将再次弹出管理员确认（UAC）。", ": not on yet. Once the core's checks pass, click Turn protection on; Windows asks for approval (UAC) again."));
+            Phase(2, Mark.Warn, PhaseNames[2] + L.T("：尚未开启。内核的检查全部通过后点击「开启保护」，将再次弹出管理员确认（UAC）；如需修改节点，点击「上一步」。",
+                                                    ": not on yet. Once the core's checks pass, click Turn protection on; Windows asks for approval (UAC) again. To change the nodes, click Back."));
             _p3Detail.Visible = true;
             _p3Help.Visible = true;
             UpdateButtons();

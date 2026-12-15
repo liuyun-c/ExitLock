@@ -32,6 +32,7 @@ namespace ExitLock
         FlowLayoutPanel _subRow;
         FlatButton _btnSubPick, _btnSubRetry;
         SubscriptionEntry _subEntry;                             // remembered once installed
+        SubscriptionUsage _subUsage;                             // what its provider said of the plan (traffic, end date); null none
         string _builtYaml;                                       // the profile being installed (its jumps: what is remembered)
 
         bool SubInUse { get { return _subUrl != null && _subAll != null && _subPicked.Count > 0; } }
@@ -195,17 +196,19 @@ namespace ExitLock
                 List<JumpNode> nodes = null;
                 int unknown = 0;
                 string err = null;
-                try { nodes = Subscription.Parse(Subscription.Fetch(url), out unknown); }
+                SubscriptionUsage usage = null;
+                try { nodes = Subscription.Parse(Subscription.Fetch(url, out usage), out unknown); }
                 catch (Exception e) { err = Subscription.Explain(e); App.Log("wizard subscription: " + e.Message); }
                 if (IsDisposed) return;
-                try { BeginInvoke((Action)(() => AfterSubscription(url, gen, nodes, unknown, err))); } catch (InvalidOperationException) { }
+                try { BeginInvoke((Action)(() => AfterSubscription(url, gen, nodes, unknown, err, usage))); } catch (InvalidOperationException) { }
             });
         }
 
-        void AfterSubscription(string url, int gen, List<JumpNode> nodes, int unknown, string err)
+        void AfterSubscription(string url, int gen, List<JumpNode> nodes, int unknown, string err, SubscriptionUsage usage = null)
         {
             if (IsDisposed || gen != _subGen || url != _subUrl) return; // the box changed meanwhile
             _subFetching = false;
+            _subUsage = usage;
             _installed = false;
             if (err != null || nodes == null)
             {
@@ -297,6 +300,7 @@ namespace ExitLock
         {
             if (!SubInUse) return null;
             var e = new SubscriptionEntry { Url = _subUrl, Checked = DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) };
+            if (_subUsage != null) { e.Usage = _subUsage; e.UsageAt = e.Checked; }
             foreach (JumpNode n in _subPicked)
             {
                 string source;

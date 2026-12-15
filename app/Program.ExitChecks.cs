@@ -79,6 +79,15 @@ namespace ExitLock
             check(Probe.QualityConcern(qx) != null, "ippure datacenter: a concern");
             qx.Pure.Residential = true;
             check(Probe.QualityConcern(qx) == null, "ippure residential: no concern");
+            // 只用跳板: the jump is the exit, so its datacenter IP is no concern for the verdict
+            check(!Probe.JumpIsExit(qx), "jump is exit: unknown route");
+            qx.Route = new RouteInfo { Jump = "HY2-Tokyo" };
+            check(Probe.JumpIsExit(qx), "jump is exit: jump only");
+            qx.Route.Residential = "Home-US";
+            check(!Probe.JumpIsExit(qx), "jump is exit: chained");
+            qx.Route = new RouteInfo { Residential = "Home-US" };
+            check(!Probe.JumpIsExit(qx), "jump is exit: residential only");
+            qx.Route = null;
 
             // residential links: SOCKS5 as before, HTTP and HTTPS proxies
             Residential rs = LinkParser.ParseResidential("socks5://a:b@192.0.2.5:1080");

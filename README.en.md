@@ -116,9 +116,9 @@ The full steps are under [Installation](#installation).
 **Node management**
 
 - Add jump nodes by pasting share links (Hysteria2, VLESS + REALITY, Trojan, Shadowsocks, VMess, TUIC v5, AnyTLS); change the residential exit by pasting `host:port:user:password`.
-- Subscription import: paste a subscription address (`https://`) where jumps are added, in the deploy wizard or in Nodes; ExitLock downloads it once (a Clash profile or a Base64 list of share links) and you tick the nodes to add. ExitLock remembers the address and the nodes picked: once a day the tray downloads the subscription through the proxy (Settings can switch this off) and tells you when a picked jump changed there (a new password or port, say) or was removed; Nodes checks it as well when it opens, lists the changes, and writes them only on Save and apply (after the core checked them). Nodes not ticked are never added by themselves; importing the same address again does not add nodes already on the list. The subscription addresses themselves go through the jump only, not the residential (rules ExitLock keeps in the profile, updated on save): downloading them uses no residential traffic and still works while the residential is down.
+- Subscription import: paste a subscription address (`https://`) where jumps are added, in the deploy wizard or in Nodes; ExitLock downloads it once (a Clash profile or a Base64 list of share links) and you tick the nodes to add. ExitLock remembers the address and the nodes picked: once a day the tray downloads the subscription through the proxy (Settings can switch this off) and tells you when a picked jump changed there (a new password or port, say) or was removed; Nodes checks it as well when it opens, lists the changes, and writes them only on Save and apply (after the core checked them). Nodes not ticked are never added by themselves; importing the same address again does not add nodes already on the list. The subscription addresses themselves go through the jump only, not the residential (rules ExitLock keeps in the profile, updated on save): downloading them uses no residential traffic and still works while the residential is down. When the provider sends the traffic used and the end date with the subscription (`subscription-userinfo`), Nodes shows "Used 12.3 GB / 100 GB · ends 2027-01-31" under the jumps, and so does the overview under the route map; within 3 days of the end, or once 90% of the traffic is used, the tray reminds you once a day.
 - Several residential exits, latency tests for jumps and residentials, and switching between the three connection modes. Every change is validated with the Mihomo core before it is saved, without turning the kill switch off.
-- Automatic jump switching: with two or more jumps, the next one takes over when the jump in use fails; the residential exit, and so the IP sites see, stays the same (not available in the direct mode).
+- Automatic jump switching: with two or more jumps, the next one takes over when the jump in use fails; the residential exit, and so the IP sites see, stays the same (not available with Jump only).
 - Save traffic (chained only): video and download sites (YouTube, Netflix, Steam and GitHub downloads and the like) go through the jump only, not the residential; they see the jump's IP, and the AI services and other sites are not affected.
 - A node link copied while Nodes is open goes into the matching box by itself; click Add to take it.
 
@@ -175,10 +175,10 @@ Quit v2rayN and other proxy clients you do not use before deploying: their virtu
 | Mode | Path | Needs | IP that sites see |
 |---|---|---|---|
 | Chained (recommended) | PC → jump node → residential SOCKS5 → site | A jump node and a residential SOCKS5 | Residential IP |
-| Direct | PC → jump node → site | A jump node | The jump's IP (usually a data-center IP) |
+| Jump only | PC → jump node → site | A jump node | The jump's IP (usually a data-center IP) |
 | Residential only | PC → residential SOCKS5 → site | A residential SOCKS5 that accepts connections from your network | Residential IP |
 
-The kill switch, DNS and routing rules are identical in all three modes; only the way out for overseas traffic differs. Residential only is the simplest, but SOCKS5 itself is unencrypted: the credentials and the domains you visit cross the local network in clear text, the residential provider sees your real IP, and cross-border connections are more easily disrupted. If unsure, choose chained. Without a residential proxy yet, deploy in direct mode first and add a residential later in Nodes, which turns it into chained mode with no redeployment.
+The kill switch, DNS and routing rules are identical in all three modes; only the way out for overseas traffic differs. Residential only is the simplest, but SOCKS5 itself is unencrypted: the credentials and the domains you visit cross the local network in clear text, the residential provider sees your real IP, and cross-border connections are more easily disrupted. If unsure, choose chained. Without a residential proxy yet, deploy with Jump only first and add a residential later in Nodes, which turns it into chained mode with no redeployment.
 
 <p align="center">
   <img src="docs/images/ui-nodes.en.png" alt="Node manager" width="440">
@@ -203,7 +203,7 @@ Chosen in the first step of the deploy wizard: the built-in core by default, Cla
    | Step | What it does |
    |---|---|
    | Welcome | Picks the proxy core, checks the system, admin rights and other proxy clients |
-   | Paste links | Paste the jump share links (several at once if you like) or a subscription address (`https://`), and the residential SOCKS5. A subscription is downloaded and its nodes picked for you (notices such as traffic left or the expiry date are skipped); Pick nodes… changes the choice, and Nodes updates it later. The connection mode follows from what is filled in: jump and residential make a chain, a jump alone is direct, a residential alone is residential only (with a warning that SOCKS5 is not encrypted); Change the mode… picks it by hand |
+   | Paste links | Paste the jump share links (several at once if you like) or a subscription address (`https://`), and the residential SOCKS5. A subscription is downloaded and its nodes picked for you (notices such as traffic left or the expiry date are skipped); Pick nodes… changes the choice, and Nodes updates it later. The connection mode follows from what is filled in: jump and residential make a chain, a jump alone is jump only, a residential alone is residential only (with a warning that SOCKS5 is not encrypted); Change the mode… picks it by hand |
    | Install and protect | Generates the routing profile and validates it with the core, installs the built-in core, waits until the core and TUN are ready, then turns protection on by itself: backs up the current settings, sets the browsers' WebRTC handling, installs the kill switch and the self-healing tasks, runs the regular acceptance tests 1-9. The progress shows on the same page; one administrator prompt in all |
    | Done | Optionally runs the disruptive tests 1-3 |
 
@@ -224,6 +224,7 @@ ExitLock stays in the system tray; the color of the shield shows the state:
 | Icon | Meaning |
 |---|---|
 | Green √ | Protected, overseas exit working |
+| Green ! | Protected and nothing leaks, with a note: for example IP checkers see the residential exit as a datacenter IP or a risky one, or the watchdog needs an update. Click the icon to read it. With Jump only, the jump's datacenter IP is normal and gives no note |
 | Amber ! | Needs attention: a node or the residential is down, the TUN is not connected, and so on. The machine is offline and **nothing leaks** |
 | Amber — | Kill switch is off |
 | Red ! | Leak detected (overseas sites, an AI service, UDP or DNS), or the kill switch is not in place |
@@ -287,7 +288,7 @@ The tests come in two groups. Run them from the Acceptance page of the main wind
 | In the app | In the logs | What it verifies |
 |---|---|---|
 | Regular 1 | 1 | Clash Verge in rule mode; TUN and autostart on; IPv6 off; strict-route, stack=mixed, dns-mode=hijack |
-| Regular 2 | 2 | The final rule points to the overseas group, which holds only residential SOCKS5 proxies (or the jump group in direct mode), never DIRECT |
+| Regular 2 | 2 | The final rule points to the overseas group, which holds only residential SOCKS5 proxies (or the jump group with Jump only), never DIRECT |
 | Regular 3 | 3 | Domestic sites connect directly and show the domestic IP |
 | Regular 4 | 4 | Several overseas lookup services see the same overseas exit IP, outside mainland China, Hong Kong and Macao |
 | Regular 5 | 5 | DNS uses fake-ip, returns no AAAA records, and DoH goes through the overseas exit |
@@ -306,7 +307,7 @@ How each test decides is described in [`docs/acceptance.md`](docs/acceptance.md)
 
 If there is no network while ExitLock is on, the proxy itself is usually the problem and the kill switch is doing its job. Try in order:
 
-1. Open Clash Verge and wait about a minute.
+1. With the built-in core (the default), wait about a minute (the watchdog restarts the core), or click Restart the core on the Help page; with Clash Verge, open Clash Verge and wait about a minute.
 2. Turn off the Protection switch in the main window (or use Pause… to get online for a while).
 3. If the tray app will not open, double-click "ExitLock 恢复网络" on the Desktop.
 4. If scripts cannot run, run `ExitLock.exe --wfp-remove`.

@@ -132,7 +132,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\o
 
 ## 8. 加跳板 / 换住宅 IP
 
-下面是链式代理模式的写法。只用住宅没有跳板：8.3 不适用；8.4 里新住宅不写 `dialer-proxy`，给 AdsPower 用的那条规则指向 `DIRECT` 而不是 `跳板`。想不连住宅、只走跳板出去（直连：本机 → 跳板 → 网站），最省事的是托盘「管理节点」最上面的「出口方式」：选「直连」再点「保存并生效」即可，选「链式代理」再保存就切回去，不用重新粘贴链接；用哪个跳板还是在「跳板节点」里选。它的写法是把跳板组本身也放进 `Overseas`（海外出口）组，例如 `proxies: [ResidentialSOCKS5, Jump]`，海外出口组必须是 `select`；在 Clash Verge「代理」页把海外出口组选成 `Jump` 也一样。第一次点「直连」时管理节点会先把 `Jump` 加进组里，保存时会校验、备份、重启 Clash Verge 并检查外网。只用住宅部署的配置没有跳板组，粘贴一个跳板链接点「改成链式代理」就改成链式代理。手动改的话：只用住宅 → 链式代理，按 `config/guard.example.yaml` 加跳板节点、`Jump` 组（含 `Dead`），给住宅加 `dialer-proxy`，住宅地址规则从 `DIRECT` 改成 `Jump`；反过来就是删掉这些。
+下面是链式代理模式的写法。只用住宅没有跳板：8.3 不适用；8.4 里新住宅不写 `dialer-proxy`，给 AdsPower 用的那条规则指向 `DIRECT` 而不是 `跳板`。想不连住宅、只走跳板出去（只用跳板：本机 → 跳板 → 网站），最省事的是托盘「管理节点」最上面的「出口方式」：选「只用跳板」再点「保存并生效」即可，选「链式代理」再保存就切回去，不用重新粘贴链接；用哪个跳板还是在「跳板节点」里选。它的写法是把跳板组本身也放进 `Overseas`（海外出口）组，例如 `proxies: [ResidentialSOCKS5, Jump]`，海外出口组必须是 `select`；在 Clash Verge「代理」页把海外出口组选成 `Jump` 也一样。第一次点「只用跳板」时管理节点会先把 `Jump` 加进组里，保存时会校验、备份、重启 Clash Verge 并检查外网。只用住宅部署的配置没有跳板组，粘贴一个跳板链接点「改成链式代理」就改成链式代理。手动改的话：只用住宅 → 链式代理，按 `config/guard.example.yaml` 加跳板节点、`Jump` 组（含 `Dead`），给住宅加 `dialer-proxy`，住宅地址规则从 `DIRECT` 改成 `Jump`；反过来就是删掉这些。
 
 `guard` 是本地 profile，没有远程订阅更新，直接改它不会被冲掉。两种改法：
 

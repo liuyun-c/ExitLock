@@ -210,7 +210,10 @@ namespace ExitLock
 
         void FirstRun()
         {
-            try { Shell.SetAutostart(true); } catch (Exception e) { App.Log("autostart: " + e.Message); }
+            // Start at login only once set up (EnableAutostartAfterSetup): a PC where setup was never
+            // finished (tried and left, or a standard account that cannot set up) gets no wizard at
+            // every sign-in. Already set up (an update, a copied folder): on as before.
+            if (File.Exists(Paths.OffScript)) EnableAutostartAfterSetup();
             if (File.Exists(Paths.OffScript) && !File.Exists(Shell.EmergencyShortcutPath)) CreateShortcut(false);
             Balloon(8000, L.T("ExitLock 已在右下角运行", "ExitLock is running at the bottom right"),
                 L.T("盾牌的颜色表示状态：绿色为保护中，橙色为需要注意，红色为存在问题。单击查看详情，右键打开菜单。", "The shield's color shows the state: green is protected, orange needs attention, red is a problem. Click it for details, right-click for the menu."), ToolTipIcon.Info);
@@ -751,6 +754,7 @@ namespace ExitLock
             CheckVergeUpdate();
             CheckWeekly();
             CheckSubscriptions();
+            RemindSubscriptions();
             CheckAfterUpdate();
             if (_form != null && _form.Visible) Render();
         }
@@ -1092,7 +1096,10 @@ namespace ExitLock
                             try
                             {
                                 int unknown;
-                                nodes = Subscription.Parse(Subscription.Fetch(s.Url), out unknown);
+                                SubscriptionUsage usage;
+                                string text = Subscription.Fetch(s.Url, out usage);
+                                SubscriptionSync.SaveUsage(s.Url, usage); // for the reminders (RemindSubscriptions)
+                                nodes = Subscription.Parse(text, out unknown);
                                 if (nodes.Count == 0) { why = L.T("订阅返回的内容中没有节点", "the subscription answered with no nodes"); nodes = null; break; }
                             }
                             catch (Exception e)
@@ -1270,6 +1277,31 @@ namespace ExitLock
             DateTime t;
             return !DateTime.TryParseExact(checkedAt ?? "", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ||
                    (DateTime.Now - t).TotalHours >= SubscriptionSync.CheckHours;
+        }
+
+        DateTime _subsRemind = DateTime.MinValue;
+
+        /// <summary>
+        /// 订阅到期、流量提醒: a balloon when a subscription the jumps came from ends within
+        /// <see cref="SubscriptionSync.RemindDays"/> days or has used <see cref="SubscriptionSync.RemindShare"/>
+        /// of its traffic, as its provider said at the last download; at most once a day for each
+        /// (the day is kept in subscriptions.json). Every half hour, from what is stored.
+        /// </summary>
+        void RemindSubscriptions()
+        {
+            if ((DateTime.Now - _subsRemind).TotalMinutes < 30 || (DateTime.Now - _started).TotalMinutes < 2) return;
+            _subsRemind = DateTime.Now;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<KeyValuePair<string, string>> said;
+                try { said = SubscriptionSync.Reminders(); }
+                catch (Exception e) { App.Log("subscription reminders: " + e.Message); return; }
+                if (said.Count == 0) return;
+                App.Log("subscription reminders: " + said.Count);
+                Post(() => Balloon(20000,
+                    said.Count == 1 ? said[0].Key : L.T("订阅即将到期或流量即将用完", "Subscriptions ending or running out"),
+                    string.Join("\n", said.Select(r => r.Value)), ToolTipIcon.Warning, ShowNodes));
+            });
         }
 
         public bool SubscriptionCheckOn { get { return SubscriptionSync.CheckOn; } }
@@ -1762,6 +1794,17 @@ namespace ExitLock
             _form.OpenWizard();
         }
 
+        /// <summary>
+        /// For the setup wizard's one administrator run: its own page (<paramref name="runner"/> false) or the
+        /// run's page in front again, while the main window is open (it is not restored or activated).
+        /// </summary>
+        public void BringForward(bool runner)
+        {
+            if (_form == null || _form.IsDisposed || !_form.Visible) return;
+            if (!runner) _form.OpenWizard();
+            else if (_runner != null && !_runner.IsDisposed) _form.OpenRunner(_runner);
+        }
+
         public void ShowNodes()
         {
             ShowStatus();
@@ -1782,7 +1825,28 @@ namespace ExitLock
                 L.T("如只需临时关闭保护，请使用「关闭断网保护」。", "To turn protection off for a while, use Turn protection off instead."),
                 L.T("ExitLock · 恢复到部署前？", "ExitLock · Restore the pre-install state?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("恢复到部署前", "Restore"), L.T("取消", "Cancel"));
-            if (r == DialogResult.Yes) RunAction(ScriptAction.Restore(), owner);
+            if (r == DialogResult.Yes) RunAction(ScriptAction.Restore(), owner, code => { if (code == 0) Post(() => OfferUninstall(owner)); });
+        }
+
+        /// <summary>
+        /// The restore passed: start at login and the desktop shortcut go (off.ps1 is gone), then
+        /// 卸载 is offered: ExitLock's folders deleted once it has quit (<see cref="Uninstall"/>).
+        /// </summary>
+        void OfferUninstall(IWin32Window owner)
+        {
+            Uninstall.AfterRestore();
+            List<string> targets = Uninstall.Targets();
+            if (targets.Count == 0) return;
+            DialogResult r = Dialog.Show(owner, Uninstall.ConfirmText(targets), L.T("ExitLock · 卸载 ExitLock？", "ExitLock · Uninstall ExitLock?"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
+                L.T("卸载并退出", "Uninstall and quit"), L.T("保留", "Keep"));
+            if (r != DialogResult.Yes) return;
+            if (!Uninstall.Start(targets))
+            {
+                Dialog.Show(owner, L.T("未卸载：管理员确认（UAC）中未选择「是」，没有删除任何文件。", "Not uninstalled: Yes was not chosen when Windows asked for approval (UAC); nothing was deleted."), "ExitLock");
+                return;
+            }
+            ExitThread();
         }
 
         /// <summary>
@@ -1908,6 +1972,13 @@ namespace ExitLock
                 try { return Shell.AutostartEnabled; }
                 catch { return false; }
             }
+        }
+
+        /// <summary>Setup finished (the wizard's last run passed): from now on ExitLock starts at login.</summary>
+        public void EnableAutostartAfterSetup()
+        {
+            try { if (!Shell.AutostartEnabled) { Shell.SetAutostart(true); App.Log("autostart: on (set up)"); } }
+            catch (Exception e) { App.Log("autostart: " + e.Message); }
         }
 
         public void ToggleAutostart()

@@ -282,6 +282,8 @@ namespace ExitLock
             }
             if (pureOk) what += " · " + (p.Broadcast ? L.T("广播 IP", "Broadcast IP") : L.T("原生 IP", "Native IP"));
             if (apiOk && t.Proxy) { why += L.T(" · 被标记为代理", " · flagged as a proxy"); mark = Mark.Warn; }
+            // 只用跳板: the jump is the exit, and a datacenter IP is what that mode gives
+            if (mark == Mark.Warn && Probe.JumpIsExit(x)) { mark = Mark.Info; why += L.T(" · 「只用跳板」时属正常", " · normal with Jump only"); }
             _rType.Set(mark, what + "\n" + why);
         }
 

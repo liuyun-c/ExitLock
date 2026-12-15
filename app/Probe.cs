@@ -177,7 +177,7 @@ namespace ExitLock
         public string Jump;         // the jump node in use; null with 只用住宅
         public bool JumpAuto;       // picked by 跳板自动切换 (the jump group uses its fallback group)
         public string JumpType;     // its protocol (hysteria2, vless, ...); null when unknown
-        public string Residential;  // the residential node in use; null with 直连 (只走跳板)
+        public string Residential;  // the residential node in use; null with 只用跳板
         public string ExitGroup;    // the overseas exit group (the MATCH target)
         public bool Saver;          // 省流 is on
         public List<AiRoute> Ai = new List<AiRoute>(); // AI 闸门's groups, one per AiService.All (see ProfileEditor.AiGroups)
@@ -345,7 +345,7 @@ namespace ExitLock
             if (string.IsNullOrEmpty(now)) return null;
             string jg = ed.JumpProblem == null ? ed.JumpGroup : null;
             var r = new RouteInfo();
-            if (jg != null && now == jg) r.Jump = Verge.GroupNow(jg, out all) ?? jg; // 直连: the jump group itself
+            if (jg != null && now == jg) r.Jump = Verge.GroupNow(jg, out all) ?? jg; // 只用跳板: the jump group itself
             else if (ed.Jumps.Any(j => j.Name == now)) r.Jump = now;                   // an old-style jump node in the exit group
             else
             {
@@ -1283,6 +1283,15 @@ namespace ExitLock
             return why.Count == 0 ? null : string.Join(L.T("，", ", "), why);
         }
 
+        /// <summary>
+        /// The jump itself is the exit (只用跳板): a datacenter IP there is how that mode works,
+        /// not a concern. False while the route is unknown.
+        /// </summary>
+        public static bool JumpIsExit(ExitState x)
+        {
+            return x != null && x.Route != null && x.Route.Jump != null && x.Route.Residential == null;
+        }
+
         public static bool WatchdogStale(LocalState l)
         {
             return !l.WatchdogLast.HasValue ||
@@ -1472,11 +1481,12 @@ namespace ExitLock
                 }
             }
 
-            string concern = QualityConcern(x);
+            // 只用跳板: the jump's datacenter IP is expected, so it keeps the green check.
+            string concern = JumpIsExit(x) ? null : QualityConcern(x);
             if (concern != null)
             {
                 v.Severity = Severity.Info;
-                v.Advice += "\n" + concern + L.T("，网站可能作出相同判断。使用住宅时，请咨询服务商或在「管理节点」中更换；直连（只经过跳板）时属于正常现象（跳板通常为机房 IP）。", "; sites may judge it the same way. With a residential, ask the provider or change it in Nodes. Going direct (through the jump only), this is normal: jumps usually have datacenter IPs.");
+                v.Advice += "\n" + concern + L.T("，网站可能作出相同判断。请咨询住宅服务商，或在「管理节点」中更换住宅。", "; sites may judge it the same way. Ask the residential provider, or change the residential in Nodes.");
             }
             if (l.KillSwitchReadError != null)
             {
