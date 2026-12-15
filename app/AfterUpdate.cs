@@ -387,7 +387,7 @@ namespace ExitLock
             {
                 // (the built-in core's config is replaced already, and Clash Verge may run the new profile at its next start)
                 string why = applyErr.TrimEnd();
-                what = L.T("新配置未能加载：", "The new profile did not load: ") + why + (why.EndsWith("。", StringComparison.Ordinal) || why.EndsWith(".", StringComparison.Ordinal) ? "" : L.T("。", "."));
+                what = L.T("新配置未能加载：", "The new profile did not load: ") + why + (why.EndsWith("\u3002", StringComparison.Ordinal) || why.EndsWith(".", StringComparison.Ordinal) ? "" : L.T("。", "."));
                 App.Log(tag + ": profile not loaded (" + why.Split('\n')[0] + "), going back");
             }
 

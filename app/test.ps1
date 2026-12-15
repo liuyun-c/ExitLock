@@ -1388,7 +1388,7 @@ if ($rescue) { Write-Host 'PASS filters without helpers: counted as set up, turn
 # The app says it: Clash Verge uninstalled, its core beside the chosen one, and a network that
 # wants a web sign-in where the proxy is down (all in both languages).
 $appSays = ($probeText -match 'if \(l\.VergeUninstalled\)\s+\{\s+v\.Headline = L\.T\("Clash Verge [^"]+", "Clash Verge is uninstalled: offline"\)') -and
-    ($probeText -match 'verge-uninstalled\.txt') -and ($probeText -match '(?s)static string CoreConflictText\(LocalState l\).{0,600}return L\.T\("Clash Verge [^"]+" \+ mine \+ "[^"]+",\s+"Clash Verge''s core is fighting') -and
+    ($probeText -match 'verge-uninstalled\.txt') -and ($probeText -match '(?s)static string CoreConflictText\(LocalState l\).{0,600}return \(crash != null \? crash \+ "\\n" : ""\) \+ L\.T\("Clash Verge [^"]+" \+ mine \+ "[^"]+",\s+"Clash Verge''s core is fighting') -and
     (([regex]::Matches($probeText, '"\\n" \+ CaptivePortalHint\(\)')).Count -eq 2) -and ($probeText -match '(?s)static string CaptivePortalHint\(\)\s+\{\s+return L\.T\(')
 if ($appSays) { Write-Host 'PASS app shows Clash Verge uninstalled, the core clash and the web sign-in hint' } else { Write-Host 'FAIL app: uninstalled / core clash / captive portal texts'; $fail++ }
 
