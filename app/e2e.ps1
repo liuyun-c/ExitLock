@@ -256,7 +256,7 @@ try {
     Check ([ExitLockWfp.Guard]::Read().On) 'filters back after the pause'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the pause'
 
-    Step 'timezone_fix.ps1: Taipei time, Windows' automatic time zone off, set time automatically left alone'
+    Step 'timezone_fix.ps1: Taipei time, automatic time zone off, set time automatically left alone'
     $tzKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'
     $tzHasAuto = Test-Path -LiteralPath $tzKey
     if ($tzHasAuto) { Set-ItemProperty -Path $tzKey -Name 'Start' -Value 3 -Type DWord } # as with Settings' switch on

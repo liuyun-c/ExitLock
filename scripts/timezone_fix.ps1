@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
-  Taipei time, kept (the tray's time zone button under 时区, and 一键补齐 for an install that is on
-  Taipei time already):
+  Taipei time, kept (the button in the tray's time zone row, and its one-click finish after an
+  update for an install that is on Taipei time already):
     - Windows' "Set time zone automatically" off: the tzautoupdate service's Start=4 (disabled),
       the same value Settings > Time & language > Date & time writes, which can turn it back on.
       Left on, Windows can put the zone back to Beijing time (Asia/Shanghai) by itself.
@@ -79,7 +79,10 @@ try {
         Log 'no automatic time zone on this Windows (tzautoupdate missing): nothing to turn off'
     } else {
         if ($start -ne 4) { Set-ItemProperty -Path $autoKey -Name 'Start' -Value 4 -Type DWord }
-        try { Stop-Service -Name 'tzautoupdate' -Force -ErrorAction Stop } catch { Log ('note: tzautoupdate not stopped: ' + $_.Exception.Message) }
+        try {
+            $svc = Get-Service -Name 'tzautoupdate' -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne 'Stopped') { Stop-Service -Name 'tzautoupdate' -Force -ErrorAction Stop }
+        } catch { Log ('note: tzautoupdate not stopped: ' + $_.Exception.Message) }
         $now = Get-AutoStart
         if ($now -ne 4) { Fail ('tzautoupdate Start is ' + $now + ', not 4') }
         Log 'Windows: set time zone automatically off (tzautoupdate Start=4); set time automatically left as it is'
