@@ -775,6 +775,22 @@ $loOk = $iRecord -gt 0 -and $iChange -gt $iRecord -and $lo -match 'if \(Test-Pat
 $roOk = $ro -match 'location-before\.json' -and $ro -match 'Remove-FirefoxGeoOff' -and $ro -notmatch 'ConsentStore'
 if ($loOk -and $roOk) { Write-Host 'PASS location_off.ps1 records first; restore.ps1 puts the browsers back' } else { Write-Host "FAIL location_off.ps1 / restore.ps1 : record=$iRecord change=$iChange lo=$loOk ro=$roOk"; $fail++ }
 
+# Taipei time kept (scripts\timezone_fix.ps1): it records the zone and Windows' automatic time zone before it
+# changes either, keeps a record that is there, turns automatic time zone off with the value Settings writes
+# (tzautoupdate Start=4) and leaves the clock's sync (W32Time) alone; restore.ps1 puts both back from that record,
+# the zone only while it is still Taipei time.
+$tzPath = Join-Path (Split-Path $app -Parent) 'scripts\timezone_fix.ps1'
+$tz = [IO.File]::ReadAllText($tzPath)
+$iTzRecord = $tz.IndexOf('WriteAllText($beforeFile')
+$iTzChange = $tz.IndexOf("Set-ItemProperty -Path `$autoKey -Name 'Start' -Value 4")
+$iTzZone = $tz.IndexOf('& $tzutil /s $taipei')
+$tzOk = $tz.StartsWith('#Requires -RunAsAdministrator') -and $iTzRecord -gt 0 -and $iTzChange -gt $iTzRecord -and $iTzZone -gt $iTzChange -and
+    $tz -match 'if \(Test-Path -LiteralPath \$beforeFile\)' -and $tz -match "Services\\tzautoupdate'" -and $tz -notmatch 'Services\\W32Time' -and
+    $tz -match 'if \(-not \$AutoOnly\)' -and @([IO.File]::ReadAllBytes($tzPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
+    [IO.File]::ReadAllText((Join-Path $app 'Runner.cs')).Contains('RepoScript("timezone_fix.ps1")')
+$roTz = $ro -match 'timezone-before\.json' -and $ro -match '\$tzBefore\.autoStart' -and $ro -match '\$tzNow -eq ''Taipei Standard Time'''
+if ($tzOk -and $roTz) { Write-Host 'PASS timezone_fix.ps1 records first and turns automatic time zone off; restore.ps1 puts it back' } else { Write-Host "FAIL timezone_fix.ps1 / restore.ps1 : record=$iTzRecord change=$iTzChange zone=$iTzZone tz=$tzOk ro=$roTz"; $fail++ }
+
 function Invoke-Exe([string]$arguments) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, $arguments)
     $psi.UseShellExecute = $false
@@ -1765,8 +1781,9 @@ $puBrow = $pu.IndexOf("Invoke-Step -Name 'browsers' -Script 'browsers_fix.ps1' -
 $puStatic = $pu.StartsWith('#Requires -RunAsAdministrator') -and $puHelp -gt 0 -and $puBrow -gt $puHelp -and
     @([IO.File]::ReadAllBytes($puPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and
     $pu.Contains('& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @StepArgs 2>&1') -and
-    $puRunner.Contains('RepoScript("post_update.ps1")') -and $puRunner.Contains('(helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + "-AppData "') -and
-    $puTray.Contains('RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers,') -and $puTray.Contains('AfterUpdate.ApplyProfile(')
+    $puRunner.Contains('RepoScript("post_update.ps1")') -and $puRunner.Contains('(helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + (timeZone ? "-TimeZone " : "") + "-AppData "') -and
+    $pu.Contains("Invoke-Step -Name 'time zone' -Script 'timezone_fix.ps1' -StepArgs @('-AutoOnly')") -and
+    $puTray.Contains('RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers, n.TimeZone,') -and $puTray.Contains('AfterUpdate.ApplyProfile(')
 # Run here (without its #Requires line) next to stand-ins for the two steps: their arguments, a step's
 # stderr, a failed first step that does not stop the second, and the exit codes.
 $puDir = Join-Path $work 'post-update'
@@ -1784,6 +1801,11 @@ Write-Host ('stub browsers appdata=[' + $AppData + ']')
 [Console]::Error.WriteLine('stub browsers: a line on stderr')
 exit 0
 '@
+Set-Content -LiteralPath (Join-Path $puDir 'timezone_fix.ps1') -Encoding ASCII -Value @'
+param([switch]$AutoOnly, [string]$LogFile = '')
+Write-Host ('stub timezone autoonly=' + $AutoOnly)
+exit 0
+'@
 function Invoke-PostUpdate([string[]]$PuArgs, [int]$PauseExit) {
     $env:EXITLOCK_TEST_PAUSE_EXIT = [string]$PauseExit
     $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $puCopy @PuArgs 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
@@ -1795,12 +1817,14 @@ $puAll = Invoke-PostUpdate @('-Helpers', '-Browsers', '-AppData', 'C:\Users\A B\
 $puFirstFails = Invoke-PostUpdate @('-Helpers', '-Browsers', '-AppData', 'C:\x') 1
 $puBrowsersOnly = Invoke-PostUpdate @('-Browsers', '-AppData', 'C:\x') 1
 $puNone = Invoke-PostUpdate @() 0
+$puTz = Invoke-PostUpdate @('-TimeZone', '-AppData', 'C:\x') 0
 $puRun = $puAll.Code -eq 0 -and $puAll.Out.Contains('stub pause helpers=True') -and $puAll.Out.Contains('stub browsers appdata=[C:\Users\A B\AppData\Roaming]') -and
     $puAll.Out.Contains('stub browsers: a line on stderr') -and $puAll.Out.IndexOf('post-update: watchdog OK') -lt $puAll.Out.IndexOf('post-update: browsers OK') -and
     $puAll.Out.Contains('post-update OK') -and
     $puFirstFails.Code -eq 1 -and $puFirstFails.Out.Contains('FAIL: watchdog (exit code 1)') -and $puFirstFails.Out.Contains('post-update: browsers OK') -and
     $puFirstFails.Out.Contains('FAIL: not done: watchdog') -and
-    $puBrowsersOnly.Code -eq 0 -and -not $puBrowsersOnly.Out.Contains('stub pause') -and $puNone.Code -eq 2
+    $puBrowsersOnly.Code -eq 0 -and -not $puBrowsersOnly.Out.Contains('stub pause') -and -not $puAll.Out.Contains('stub timezone') -and $puNone.Code -eq 2 -and
+    $puTz.Code -eq 0 -and $puTz.Out.Contains('stub timezone autoonly=True') -and -not $puTz.Out.Contains('stub browsers')
 if ($puStatic -and $puRun) { Write-Host 'PASS post_update.ps1 runs the watchdog update and the browser fix in one elevated run' }
 else { Write-Host ("FAIL post_update.ps1 : static=$puStatic run=$puRun all=" + $puAll.Code + ' firstFails=' + $puFirstFails.Code + ' browsersOnly=' + $puBrowsersOnly.Code + ' none=' + $puNone.Code); $fail++ }
 

@@ -78,6 +78,15 @@ namespace ExitLock
             b.EdgeQuic = null;
             check(!AfterUpdate.BrowsersIncomplete(b), "after update: browsers before the install");
 
+            // Taipei time with Windows' 自动设置时区 on: turned off in the same administrator run, not without the scripts
+            LocalState t = good();
+            t.TaipeiAutoZone = true;
+            n = AfterUpdate.Decide(t, true, true, false);
+            check(n != null && n.TimeZone && !n.Helpers && !n.Browsers && n.NeedsAdmin && n.Count == 1 && n.Lines().Count == 1 && n.Key.Contains("t"), "after update: automatic time zone off");
+            check(AfterUpdate.Decide(t, false, true, false) == null, "after update: automatic time zone needs the scripts");
+            t.OffFlag = true;
+            check(AfterUpdate.Decide(t, true, true, false) == null, "after update: automatic time zone not while protection is off");
+
             // never while protection is off, paused, not set up, waiting for 改用内置内核, or with the filters missing
             Func<Action<LocalState>, bool> offered = change =>
             {

@@ -256,6 +256,25 @@ try {
     Check ([ExitLockWfp.Guard]::Read().On) 'filters back after the pause'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the pause'
 
+    Step 'timezone_fix.ps1: Taipei time, Windows' automatic time zone off, set time automatically left alone'
+    $tzKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'
+    $tzHasAuto = Test-Path -LiteralPath $tzKey
+    if ($tzHasAuto) { Set-ItemProperty -Path $tzKey -Name 'Start' -Value 3 -Type DWord } # as with Settings' switch on
+    $tzWas = ([string]((& tzutil.exe /g) -join '')).Trim()
+    $w32 = (Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time').GetValue('Start', $null)
+    $code = Invoke-Script (Join-Path $scripts 'timezone_fix.ps1') @()
+    Check ($code -eq 0) 'timezone_fix.ps1' ('exit ' + $code)
+    $tzNow = ([string]((& tzutil.exe /g) -join '')).Trim()
+    Check ($tzNow -eq 'Taipei Standard Time') 'zone is Taipei time' $tzNow
+    if ($tzHasAuto) {
+        $st = (Get-Item -LiteralPath $tzKey).GetValue('Start', $null)
+        Check ($st -eq 4) 'automatic time zone off (tzautoupdate Start=4)' ([string]$st)
+    } else { Write-Host 'no tzautoupdate on this Windows: automatic time zone not checked' }
+    Check ((Get-Item -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time').GetValue('Start', $null) -eq $w32) 'time sync (W32Time) left as it was'
+    Check (Test-Path -LiteralPath (Join-Path $guard 'timezone-before.json')) 'settings from before recorded'
+    $code = Invoke-Script (Join-Path $scripts 'timezone_fix.ps1') @('-AutoOnly')
+    Check ($code -eq 0) 'timezone_fix.ps1 -AutoOnly again (the record from before is kept)' ('exit ' + $code)
+
     Step 'off.ps1: protection off'
     $code = Invoke-Script (Join-Path $guard 'off.ps1') @()
     Check ($code -eq 0) 'off.ps1' ('exit ' + $code)
@@ -272,6 +291,13 @@ try {
     Check (-not (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core stopped'
     Check (-not (Test-Path -LiteralPath (Join-Path $guard 'core'))) 'core removed'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 30) 'online directly'
+    $tzNow = ([string]((& tzutil.exe /g) -join '')).Trim()
+    Check ($tzNow -eq $tzWas) 'time zone as before' ($tzNow + ' (before: ' + $tzWas + ')')
+    if ($tzHasAuto) {
+        $st = (Get-Item -LiteralPath $tzKey).GetValue('Start', $null)
+        Check ($st -eq 3) 'automatic time zone as before (Start=3)' ([string]$st)
+    }
+    Check (-not (Test-Path -LiteralPath (Join-Path $guard 'timezone-before.json'))) 'time zone record removed'
 } catch {
     $script:fail++
     Write-Host ('FAIL stopped: ' + $_ + ' at ' + $_.InvocationInfo.PositionMessage)

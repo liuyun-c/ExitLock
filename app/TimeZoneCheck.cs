@@ -29,6 +29,11 @@ namespace ExitLock
             public Mark Mark;
             public string Text = "";
             public bool OfferTaipei;
+            /// <summary>Windows sets the zone by itself (自动设置时区): the fix also turns that off, as administrator.</summary>
+            public bool AutoOn;
+            /// <summary>The zone is fine but 自动设置时区 is on: the button only turns that off.</summary>
+            public bool OfferAutoOff;
+            public bool OfferFix { get { return OfferTaipei || OfferAutoOff; } }
         }
 
         static string Utc(TimeSpan off)
@@ -36,8 +41,25 @@ namespace ExitLock
             return "UTC" + (off < TimeSpan.Zero ? "-" : "+") + off.Duration().ToString(@"hh\:mm", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>The rule, on given values (tested): <paramref name="exitOffsetSec"/> null when the exit's place is not known.</summary>
-        public static Result Evaluate(string zoneId, string zoneName, TimeSpan localOffset, int? exitOffsetSec, string exitZone)
+        /// <summary>
+        /// The rule, on given values (tested): <paramref name="exitOffsetSec"/> null when the exit's place is not known.
+        /// <paramref name="autoZone"/>: Windows sets the zone by itself (自动设置时区), which can put Beijing time back
+        /// at any time, so a zone that is fine now only warns then, and the fix turns it off.
+        /// </summary>
+        public static Result Evaluate(string zoneId, string zoneName, TimeSpan localOffset, int? exitOffsetSec, string exitZone, bool autoZone)
+        {
+            Result r = Zone(zoneId, zoneName, localOffset, exitOffsetSec, exitZone);
+            r.AutoOn = autoZone;
+            if (autoZone && !r.OfferTaipei)
+            {
+                r.Mark = Mark.Warn;
+                r.OfferAutoOff = true;
+                r.Text = r.Text.Split('\n')[0] + L.T("\nWindows 已开启「自动设置时区」，可能自动改回北京时间", "\nSet time zone automatically is on in Windows and may put Beijing time back");
+            }
+            return r;
+        }
+
+        static Result Zone(string zoneId, string zoneName, TimeSpan localOffset, int? exitOffsetSec, string exitZone)
         {
             var r = new Result();
             if (zoneId == Taipei)
@@ -92,7 +114,7 @@ namespace ExitLock
                 off = z.GetUtcOffset(DateTime.Now);
             }
             bool known = exit != null && exit.Ok && exit.Offset.HasValue;
-            return Evaluate(id, name, off, known ? exit.Offset : null, known ? exit.TimeZone : null);
+            return Evaluate(id, name, off, known ? exit.Offset : null, known ? exit.TimeZone : null, AutoZone());
         }
 
         /// <summary>Windows sets the zone by itself from the location (自动设置时区): it may put Beijing back.</summary>
@@ -107,6 +129,14 @@ namespace ExitLock
                     return v is int && (int)v == 3;
                 }
             }
+            catch { return false; }
+        }
+
+        /// <summary>The PC's zone is Taipei time now (read again: another process may have set it).</summary>
+        public static bool IsTaipei()
+        {
+            if (PreviewId != null) return PreviewId == Taipei;
+            try { TimeZoneInfo.ClearCachedData(); return TimeZoneInfo.Local.Id == Taipei; }
             catch { return false; }
         }
 

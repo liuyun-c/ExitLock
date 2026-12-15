@@ -839,6 +839,7 @@ namespace ExitLock
             var names = new List<string>();
             if (n.Helpers) names.Add(L.T("更新自愈任务", "the watchdog"));
             if (n.Browsers) names.Add(L.T("浏览器设置", "the browser settings"));
+            if (n.TimeZone) names.Add(L.T("关闭自动设置时区", "automatic time zone off"));
             if (n.ProfileStep) names.Add(L.T("应用新配置", "the new profile"));
             return L.T("还有 " + n.Count + " 项设置要补齐（" + string.Join("、", names) + "）。点击打开 ExitLock，在概览中点击「一键补齐」" +
                        (n.NeedsAdmin ? "，只需确认一次管理员权限" : "") + "。",
@@ -876,7 +877,7 @@ namespace ExitLock
             bool profile = n.ProfileStep;
             _after.Busy = true;
             _after.Status = L.T("等待管理员确认…", "waiting for administrator approval…");
-            bool started = RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), profile),
+            bool started = RunAction(ScriptAction.FinishUpdate(n.Helpers, n.Browsers, n.TimeZone, Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), profile),
                 owner, code => Post(() => AfterAdminStep(code, profile)));
             if (!started) _after.Busy = false;
             if (_form != null && !_form.IsDisposed) Render();
@@ -893,7 +894,7 @@ namespace ExitLock
                 RefreshNow();
                 return;
             }
-            string note = code == 0 ? null : L.T("自愈任务或浏览器设置未全部完成（原因见执行页的日志）。", "The watchdog or the browser settings did not all finish (the run log says why).");
+            string note = code == 0 ? null : L.T("自愈任务、浏览器设置或时区设置未全部完成（原因见执行页的日志）。", "The watchdog, the browser settings or the time zone setting did not all finish (the run log says why).");
             if (profile) { ApplyAfterProfile(note); return; }
             _after.Busy = false;
             _after.ResultOk = code == 0;

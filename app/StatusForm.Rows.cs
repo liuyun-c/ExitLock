@@ -121,20 +121,45 @@ namespace ExitLock
                 _rOverseas.Set(Mark.Ok, M(e.Ip) + (string.IsNullOrEmpty(e.Where) ? "" : " · " + e.Where) + "\n" + string.Join(" · ", where));
         }
 
-        /// <summary>时区: Taipei, or the exit's own UTC offset, is fine; Beijing time or another offset offers Taipei.</summary>
+        /// <summary>
+        /// 时区: Taipei, or the exit's own UTC offset, is fine; Beijing time or another offset offers Taipei.
+        /// With Windows' 自动设置时区 on a fine zone only warns (Windows may put Beijing time back), and the
+        /// button turns that off.
+        /// </summary>
         void SetTimeZoneRow(ExitState x)
         {
             TimeZoneCheck.Result r = TimeZoneCheck.Now(Probe.CurrentType(x));
             _tzLine.Set(r.Mark, r.Text);
-            if (_tzFixShown != r.OfferTaipei)
+            string label = r.OfferTaipei ? L.T("改为台北时区…", "Use Taipei time…") : L.T("关闭自动设置时区…", "Turn off automatic time zone…");
+            if (r.OfferFix && _tzFix.Text != label) _tzFix.Text = label;
+            if (_tzFixShown != r.OfferFix)
             {
-                _tzFixShown = r.OfferTaipei;
-                _tzFix.Visible = r.OfferTaipei;
+                _tzFixShown = r.OfferFix;
+                _tzFix.Visible = r.OfferFix;
             }
         }
 
         void FixTimeZone()
         {
+            TimeZoneCheck.Result r = TimeZoneCheck.Now(Probe.CurrentType(_x));
+            if (r.AutoOn)
+            {
+                // 自动设置时区 is the tzautoupdate service: only an administrator may turn it off (timezone_fix.ps1)
+                if (_app == null) return;
+                bool autoOnly = !r.OfferTaipei;
+                if (Dialog.Show(this, (autoOnly
+                            ? L.T("关闭 Windows 的「自动设置时区」？\n\n开着时 Windows 可能根据位置自动把时区改回北京时间（网页读到 Asia/Shanghai）。当前时区保持不变。\n\n",
+                                  "Turn off Windows' Set time zone automatically?\n\nWhile it is on, Windows may put Beijing time back by itself (pages read Asia/Shanghai). The current zone stays.\n\n")
+                            : L.T("将 Windows 的时区改为台北时间（UTC+08:00），并关闭「自动设置时区」？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。自动设置时区开着时 Windows 可能自动改回北京时间，所以一并关闭。\n\n",
+                                  "Set Windows to Taipei time (UTC+08:00) and turn off Set time zone automatically?\n\nThe clock stays the same; pages read the zone as Asia/Taipei instead of Asia/Shanghai. While automatic time zone is on, Windows may put Beijing time back, so it goes off too.\n\n")) +
+                        L.T("「自动设置时间」（时钟同步）保持开启。设置中的「恢复到部署前」会还原原来的时区设置。接下来将弹出管理员确认（UAC）。",
+                            "Set time automatically (the clock's sync) stays on. Restore the pre-install state (Settings) puts the old time zone settings back. Windows asks for administrator approval (UAC) next."),
+                        autoOnly ? L.T("ExitLock · 关闭自动设置时区？", "ExitLock · Turn off automatic time zone?") : L.T("ExitLock · 改为台北时区", "ExitLock · Use Taipei time"),
+                        MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1,
+                        autoOnly ? L.T("关闭", "Turn off") : L.T("改为台北时区", "Use Taipei time"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+                _app.RunAction(ScriptAction.TimeZoneFix(autoOnly), this);
+                return;
+            }
             if (Dialog.Show(this, L.T("将 Windows 的时区改为台北时间（UTC+08:00）？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。以后可在 Windows 设置 → 时间和语言 → 日期和时间 中改回。",
                                       "Set Windows to Taipei time (UTC+08:00)?\n\nThe clock stays the same; pages read the zone as Asia/Taipei instead of Asia/Shanghai. Windows Settings → Time & language → Date & time changes it back."),
                     L.T("ExitLock · 改为台北时区", "ExitLock · Use Taipei time"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,

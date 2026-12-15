@@ -245,8 +245,8 @@ namespace ExitLock
             _protCard.Add(_locFix);
             _locFixShown = false; // a new, hidden button: SetLocationRow shows it again
             _dnsLine.QuietTail = _rtcLine.QuietTail = true;
-            _pageTips.SetToolTip(_tzLine, L.T("网页可通过浏览器读取 Windows 的时区。北京时间对应 Asia/Shanghai（中国大陆）；台北时间与北京时间相同（UTC+8），网页读到的是 Asia/Taipei，因此视为正常。与出口所在地的时区一致同样视为正常。",
-                                          "Pages can read Windows' time zone through the browser. Beijing time reads as Asia/Shanghai (mainland China); Taipei time is the same clock (UTC+8) but reads as Asia/Taipei, so it counts as fine. A zone matching the exit's place counts as fine too."));
+            _pageTips.SetToolTip(_tzLine, L.T("网页可通过浏览器读取 Windows 的时区。北京时间对应 Asia/Shanghai（中国大陆）；台北时间与北京时间相同（UTC+8），网页读到的是 Asia/Taipei，因此视为正常。与出口所在地的时区一致同样视为正常。Windows 的「自动设置时区」开着时可能自动改回北京时间，因此提示关闭（「自动设置时间」不受影响）。",
+                                          "Pages can read Windows' time zone through the browser. Beijing time reads as Asia/Shanghai (mainland China); Taipei time is the same clock (UTC+8) but reads as Asia/Taipei, so it counts as fine. A zone matching the exit's place counts as fine too. Windows' Set time zone automatically may put Beijing time back, so it is flagged for turning off (Set time automatically is not affected)."));
             _pageTips.SetToolTip(_locLine, L.T("网站获得定位权限后，可通过浏览器读取 Windows 定位得到的真实位置（依据附近的 Wi-Fi，不依据 IP），代理无法隐藏。检查 Windows 定位服务，以及 Chrome、Edge、Firefox 是否禁止网站获取位置。",
                                            "A site given the location permission can read, through the browser, the real position Windows finds (from the Wi-Fi networks nearby, not the IP), which the proxy does not hide. Checks Windows' location service, and whether Chrome, Edge and Firefox keep the location from sites."));
             _pageTips.SetToolTip(_dnsLine, L.T("DNS 泄漏测试（bash.ws，每 30 分钟一次）：经代理访问几个一次性域名，查看是哪些 DNS 服务器解析了它们；出现国内 DNS 服务器即为泄漏。", "DNS leak test (bash.ws, every 30 minutes): looks up a few one-off domains through the proxy and sees which DNS servers resolved them; a domestic DNS server means a leak. ") +
