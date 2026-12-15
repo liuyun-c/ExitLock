@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace ExitLock
@@ -37,12 +38,15 @@ namespace ExitLock
                   !new SubscriptionUsage { Download = 500 * G }.TrafficLow, "traffic 90%, 89%, no limit");
             var sub = new SubscriptionEntry { Url = "https://sub.example.com/api?token=x", Usage = new SubscriptionUsage { Upload = 10 * G, Download = 85 * G, Total = 100 * G, Expire = inDays(1) } };
             sub.Nodes.Add(new KeyValuePair<string, string>("HK 01", "HK 01"));
+            sub.UsageAt = now.AddDays(-4).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            check(SubscriptionSync.DueReminders(sub, now).Count == 0, "no reminder from a reading 4 days old");
+            sub.UsageAt = now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             List<string> first = SubscriptionSync.DueReminders(sub, now);
             List<string> again = SubscriptionSync.DueReminders(sub, now.AddMinutes(1));
             List<string> nextDay = SubscriptionSync.DueReminders(sub, now.AddDays(1));
             check(first.SequenceEqual(new[] { "end", "traffic" }) && again.Count == 0 && nextDay.SequenceEqual(new[] { "end", "traffic" }), "reminders once a day " + string.Join(",", first) + "/" + again.Count + "/" + nextDay.Count);
             check(SubscriptionSync.DueReminders(new SubscriptionEntry { Url = sub.Url }, now).Count == 0 &&
-                  SubscriptionSync.DueReminders(new SubscriptionEntry { Url = sub.Url, Usage = new SubscriptionUsage { Download = G, Total = 100 * G, Expire = inDays(30) } }, now).Count == 0, "no reminder");
+                  SubscriptionSync.DueReminders(new SubscriptionEntry { Url = sub.Url, UsageAt = sub.UsageAt, Usage = new SubscriptionUsage { Download = G, Total = 100 * G, Expire = inDays(30) } }, now).Count == 0, "no reminder");
             KeyValuePair<string, string> said = SubscriptionSync.Reminder(sub, "traffic", now);
             check(said.Key.Length > 0 && said.Value.Contains("sub.example.com") && said.Value.Contains("95 GB / 100 GB") && said.Value.Contains("95%") && !said.Value.Contains("token"), "traffic reminder text " + said.Value);
             check(SubscriptionSync.Reminder(sub, "end", now).Value.Contains("sub.example.com"), "end reminder text");

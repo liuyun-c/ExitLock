@@ -410,6 +410,8 @@ namespace ExitLock
             sb.AppendLine("$exe = Join-Path $dst 'ExitLock.exe'");
             sb.AppendLine("$started = " + Q(marker));
             sb.AppendLine("$want = " + Q(tag.TrimStart('v', 'V')));
+            // versions compared as such: "0.15" and "0.15.0" are the same
+            sb.AppendLine("function Norm-Version([string]$v) { $v = $v.Trim().TrimStart('v', 'V'); try { $x = [version]$v; return ('{0}.{1}.{2}' -f $x.Major, $x.Minor, [Math]::Max($x.Build, 0)) } catch { return $v } }");
             sb.AppendLine("function Start-ExitLock {");
             sb.AppendLine("    try { Start-Process -FilePath $exe -WorkingDirectory $dst" + args + " -ErrorAction Stop }");
             sb.AppendLine("    catch { Write-UpdateLog ('could not start ExitLock: ' + $_.Exception.Message) }");
@@ -478,7 +480,7 @@ namespace ExitLock
             sb.AppendLine("            }");
             sb.AppendLine("            $seen = ''");
             sb.AppendLine("            try { $seen = ([System.IO.File]::ReadAllText($started)).Trim() } catch { }");
-            sb.AppendLine("            if ($seen -eq $want) { Write-UpdateLog ($step + ': started'); break }");
+            sb.AppendLine("            if ($seen -and (Norm-Version $seen) -eq (Norm-Version $want)) { Write-UpdateLog ($step + ': started'); break }");
             sb.AppendLine("            if ((Get-Date) -gt $until) {");
             sb.AppendLine("                $why = 'did not finish starting within " + startSeconds + " s'");
             sb.AppendLine("                try { $p.Kill(); $null = $p.WaitForExit(10000) } catch { }");

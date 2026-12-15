@@ -517,10 +517,10 @@ namespace ExitLockWfp
         public bool On { get { return Known && SubLayer && BlockAll; } }
 
         /// <summary>
-        /// Open for a pause or a quit Clash Verge (Guard.Open): the sublayer and the boot-time copies are there,
-        /// no persistent filter is. The network is open while Windows runs.
+        /// Open for a pause or a quit Clash Verge (Guard.Open): the sublayer is there (with the boot-time copies,
+        /// unless the plan has none), no persistent filter is. The network is open while Windows runs.
         /// </summary>
-        public bool Opened { get { return Known && SubLayer && Filters == 0 && DirectFilters == 0 && BootFilters > 0; } }
+        public bool Opened { get { return Known && SubLayer && Filters == 0 && DirectFilters == 0; } }
 
         public override string ToString()
         {

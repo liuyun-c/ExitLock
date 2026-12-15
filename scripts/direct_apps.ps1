@@ -85,12 +85,24 @@ $userRoots = @()
 try { $userRoots += [IO.Path]::GetDirectoryName(([Environment]::GetFolderPath('UserProfile')).TrimEnd('\')).TrimEnd('\') + '\' } catch { }
 try { $userRoots += ([IO.Path]::GetTempPath()).TrimEnd('\') + '\' } catch { }
 $windows = [IO.Path]::GetFullPath($env:SystemRoot).TrimEnd('\') + '\'
+# What is set now: one of these that an older version let through (a browser, a script host) is taken
+# off the list, with a warning, rather than refusing the whole list, so the list can still be changed.
+$had = @()
+$hadFile = Join-Path $guard 'direct-apps.txt'
+if (Test-Path -LiteralPath $hadFile) {
+    $had = @(Get-Content -LiteralPath $hadFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
 $list = New-Object System.Collections.Generic.List[string]
 foreach ($w in $wanted) {
     try { $full = [IO.Path]::GetFullPath($w) } catch { Fail ('not a valid path: ' + $w) }
     if (-not $full.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { Fail ('not a program (.exe): ' + $full) }
     if ($full.StartsWith($windows, [StringComparison]::OrdinalIgnoreCase)) { Fail ('a Windows program cannot be set to go direct: ' + $full) }
     $leaf = ([IO.Path]::GetFileName($full)).ToLowerInvariant()
+    if (($browsers -contains $leaf) -or ($scriptHosts -contains $leaf)) {
+        $old = $false
+        foreach ($h in $had) { if ([string]::Equals($h, $full, [StringComparison]::OrdinalIgnoreCase)) { $old = $true } }
+        if ($old) { Log ('WARN: taken off the list (a browser or script host cannot go direct): ' + $full); continue }
+    }
     if ($browsers -contains $leaf) { Fail ('a browser cannot be set to go direct (every site it opens would see the real IP): ' + $full) }
     if ($scriptHosts -contains $leaf) { Fail ('a script host or runtime cannot be set to go direct (it goes online for any script it runs): ' + $full) }
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { Fail ('file not found: ' + $full) }

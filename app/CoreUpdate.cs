@@ -122,9 +122,14 @@ namespace ExitLock
             return n != null && (c == null || n > c);
         }
 
+        /// <summary>The downloaded zip of <paramref name="b"/>, kept by <see cref="Download"/>.</summary>
+        public static string ZipPath(Build b) { return Path.Combine(Paths.DataDir, "core-update", b.Name); }
+
         /// <summary>
-        /// Downloads and checks the build; returns the unpacked core. <paramref name="progress"/> gets
-        /// (bytes so far, total or 0). Throws on failure.
+        /// Downloads and checks the build; returns the unpacked core (its version checked), the zip kept next
+        /// to it (<see cref="ZipPath"/>): core_install.ps1 checks that zip against the tested SHA-256 again once it is
+        /// in the admin-only folder and unpacks it there, so nothing changed in the user's folder in between gets in.
+        /// <paramref name="progress"/> gets (bytes so far, total or 0). Throws on failure.
         /// </summary>
         public static string Download(Build b, Action<long, long> progress)
         {
@@ -163,7 +168,6 @@ namespace ExitLock
             }
             string unpack = Path.Combine(dir, "unpack");
             ZipFile.ExtractToDirectory(zip, unpack); // refuses entries that point outside the folder
-            File.Delete(zip);
             string[] exes = Directory.GetFiles(unpack, "*.exe", SearchOption.AllDirectories);
             if (exes.Length != 1) throw new InvalidDataException(L.T("压缩包中应只有一个内核程序", "The zip should hold exactly one core program"));
             string exe = Path.Combine(dir, CoreHost.BuiltinExe);

@@ -2065,16 +2065,16 @@ namespace ExitLock
                     if (r != DialogResult.Yes) { _coreChecking = false; return; }
                     ThreadPool.QueueUserWorkItem(__ =>
                     {
-                        string exe = null, derr = null, exeSha = null;
-                        // core_install.ps1 -Sha256 checks the unpacked program it copies, not the zip,
-                        // so it gets the program's SHA-256 (b.Sha256 is the zip's).
-                        try { exe = CoreUpdate.Download(b, null); exeSha = ReleaseSignature.Sha256File(exe); }
+                        string zip = null, derr = null;
+                        // core_install.ps1 gets the zip and the tested SHA-256 compiled in here: it checks the
+                        // zip again in the admin-only folder and unpacks it there.
+                        try { CoreUpdate.Download(b, null); zip = CoreUpdate.ZipPath(b); }
                         catch (Exception e) { derr = Updater.Explain(e); App.Log("core update download: " + e.Message); }
                         Post(() =>
                         {
                             _coreChecking = false;
                             if (derr != null) { Dialog.Show(owner, L.T("下载内核失败：", "Downloading the core failed: ") + derr, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                            RunAction(ScriptAction.CoreUpdate(exe, exeSha), owner);
+                            RunAction(ScriptAction.CoreUpdate(zip, b.Sha256), owner);
                         });
                     });
                 });

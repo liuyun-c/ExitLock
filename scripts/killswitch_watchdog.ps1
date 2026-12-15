@@ -328,6 +328,7 @@ function Repair-CoreTask {
             foreach ($l in $lines) { Log ('  core: ' + $l) }
             $said = [string]($lines -join ' / ')
             if (-not $said) { $said = $(if ($r.Exited) { 'it quit by itself, with no error in its output' } else { 'no error in its output' }) }
+            $said = ($said -replace '[\r\n]+', ' ').Trim()  # one line in the key=value file
             if ($said.Length -gt 400) { $said = $said.Substring(0, 400) }
             $st['said'] = '1'
             $st['error'] = $said

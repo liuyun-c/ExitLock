@@ -219,7 +219,7 @@ namespace ExitLock
                 if (eq <= 0) continue;
                 string key = part.Substring(0, eq).Trim().ToLowerInvariant();
                 double v;
-                if (!double.TryParse(part.Substring(eq + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0 || v > 1e17) continue; // (100 PB: the sums below stay in a long)
+                if (!double.TryParse(part.Substring(eq + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || v < 0 || v > 1e17) continue; // (100 PB: the sums below stay in a long)
                 long n = (long)v;
                 switch (key)
                 {
@@ -500,8 +500,27 @@ namespace ExitLock
             if (s == null) return;
             lock (Lock)
             {
-                if (s.Bytes == null) File.Delete(FilePath);
-                else AtomicFile.WriteAllBytes(FilePath, s.Bytes);
+                if (s.Bytes == null) { File.Delete(FilePath); _unreadable = false; return; }
+                // the jumps go back; what was learnt meanwhile of each plan (a newer reading, a reminder given) stays
+                byte[] bytes = s.Bytes;
+                try
+                {
+                    bool bad;
+                    List<SubscriptionEntry> back = FromJson(new UTF8Encoding(false).GetString(bytes).TrimStart('\uFEFF'), out bad);
+                    List<SubscriptionEntry> now = File.Exists(FilePath) ? FromJson(File.ReadAllText(FilePath, Encoding.UTF8), out bad) : new List<SubscriptionEntry>();
+                    bool changed = false;
+                    foreach (SubscriptionEntry b in back)
+                    {
+                        SubscriptionEntry n = now.FirstOrDefault(x => x.Url == b.Url);
+                        if (n == null) continue;
+                        if (n.Usage != null && string.CompareOrdinal(n.UsageAt ?? "", b.UsageAt ?? "") > 0) { b.Usage = n.Usage; b.UsageAt = n.UsageAt; changed = true; }
+                        if (string.CompareOrdinal(n.ToldEnd ?? "", b.ToldEnd ?? "") > 0) { b.ToldEnd = n.ToldEnd; changed = true; }
+                        if (string.CompareOrdinal(n.ToldTraffic ?? "", b.ToldTraffic ?? "") > 0) { b.ToldTraffic = n.ToldTraffic; changed = true; }
+                    }
+                    if (changed && back.Count > 0) bytes = new UTF8Encoding(false).GetBytes(ToJson(back));
+                }
+                catch (Exception e) { App.Log("subscriptions: put back as it was (" + e.Message + ")"); }
+                AtomicFile.WriteAllBytes(FilePath, bytes);
                 _unreadable = false;
             }
         }
@@ -573,11 +592,24 @@ namespace ExitLock
         public static List<string> DueReminders(SubscriptionEntry s, DateTime now)
         {
             var due = new List<string>();
-            if (s == null || s.Usage == null) return due;
+            if (s == null || s.Usage == null || !UsageFresh(s, now)) return due;
             string today = now.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (s.Usage.EndsSoon(now) && s.ToldEnd != today) { due.Add("end"); s.ToldEnd = today; }
             if (s.Usage.TrafficLow && s.ToldTraffic != today) { due.Add("traffic"); s.ToldTraffic = today; }
             return due;
+        }
+
+        /// <summary>
+        /// Whether what <paramref name="s"/> said of its plan was read within the last three days: an older
+        /// reading (refreshing is off, or failing) may be out of date, e.g. more traffic bought since, so no reminder from it.
+        /// </summary>
+        internal static bool UsageFresh(SubscriptionEntry s, DateTime now)
+        {
+            DateTime at;
+            if (s == null || string.IsNullOrEmpty(s.UsageAt)
+                || !DateTime.TryParseExact(s.UsageAt, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out at)) return false;
+            double age = (now.ToLocalTime() - at).TotalDays;
+            return age > -1 && age < 3;
         }
 
         /// <summary>
@@ -653,7 +685,7 @@ namespace ExitLock
             DateTime now = DateTime.Now;
             SubscriptionEntry s = list.Where(x => x.Usage != null).OrderByDescending(x => x.Usage.EndsSoon(now) || x.Usage.TrafficLow).FirstOrDefault();
             if (s == null) return false;
-            warn = s.Usage.EndsSoon(now) || s.Usage.TrafficLow;
+            warn = (s.Usage.EndsSoon(now) || s.Usage.TrafficLow) && UsageFresh(s, now);
             used = s.Usage.HasTraffic ? s.Usage.UsedText : null;
             end = s.Usage.EndText(now);
             return used != null || end != null;

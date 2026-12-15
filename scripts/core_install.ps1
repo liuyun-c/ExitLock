@@ -9,8 +9,10 @@
         writes the profile there and reloads the core through its API), registers and starts the
         task, waits for the TUN, then records the choice in core-host.txt (corehost.ps1).
         Clash Verge is quit first (window, service, core) and kept from starting at login.
-    core_install.ps1 -Update -CoreSource <exe>
-        a newer core: checked with -t against the config, swapped in, the task restarted.
+    core_install.ps1 -Update -CoreSource <exe or zip> [-Sha256 <hash>]
+        a newer core: checked with -t against the config, swapped in, the task restarted. A zip
+        (as downloaded) is copied into the admin-only folder, checked against -Sha256 there and
+        unpacked there.
     core_install.ps1 -Restart
         the task stopped and started again; exit 0 once the TUN is up and the proxy port listens.
     core_install.ps1 -Client
@@ -34,7 +36,7 @@ param(
     # it has them (the core would download them on its first start otherwise).
     [string]$UserAppData = $env:APPDATA,
     [switch]$Update,
-    # -Update: the SHA-256 the new core must have (ExitLock checked the download against GitHub's).
+    # -Update: the SHA-256 the new core (or its zip) must have: one of the builds ExitLock was tested with.
     [string]$Sha256 = '',
     [switch]$Client,
     [switch]$Restart,
@@ -270,8 +272,30 @@ if ($Update) {
     # Named .new.exe: PowerShell runs only an .exe as a program (an .exe.new opens as a document).
     $new = [IO.Path]::ChangeExtension($exe, '.new.exe')
     Remove-Item -LiteralPath ($exe + '.new') -Force -ErrorAction SilentlyContinue  # left by 0.12.0's update
-    Copy-Item -LiteralPath $CoreSource -Destination $new -Force
-    if ($Sha256) {
+    if ($CoreSource.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) {
+        if (-not $Sha256) { Fail 'a core zip needs -Sha256' }
+        $zipCopy = [IO.Path]::ChangeExtension($exe, '.new.zip')
+        $unpack = [IO.Path]::ChangeExtension($exe, '.new-unpack')
+        Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue
+        Copy-Item -LiteralPath $CoreSource -Destination $zipCopy -Force
+        $got = (Get-FileHash -LiteralPath $zipCopy -Algorithm SHA256).Hash
+        if ($got -ne $Sha256) { Remove-Item -LiteralPath $zipCopy -Force; Fail ('the core zip is not a tested build (SHA-256 ' + $got + ')') }
+        try {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zipCopy, $unpack)
+            $found = @(Get-ChildItem -LiteralPath $unpack -Recurse -File -Filter '*.exe')
+            if ($found.Count -ne 1) { throw ('the zip holds ' + $found.Count + ' programs, not one') }
+            Move-Item -LiteralPath $found[0].FullName -Destination $new -Force
+        } catch {
+            Fail ('cannot unpack the new core: ' + $_)
+        } finally {
+            Remove-Item -LiteralPath $zipCopy -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } else {
+        Copy-Item -LiteralPath $CoreSource -Destination $new -Force
+    }
+    if ($Sha256 -and -not $CoreSource.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) {
         $got = (Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash
         if ($got -ne $Sha256) { Remove-Item -LiteralPath $new -Force; Fail ('the new core is not the one downloaded (SHA-256 ' + $got + ')') }
     }

@@ -1114,18 +1114,26 @@ namespace ExitLock
         static void MarkStartedAfterUpdate()
         {
             var t = new System.Windows.Forms.Timer { Interval = 2000 };
+            int tries = 0;
             t.Tick += (s, e) =>
             {
-                t.Stop();
-                t.Dispose();
                 string marker = _afterUpdate;
+                if (marker == null) { t.Stop(); t.Dispose(); return; }
                 try
                 {
                     File.WriteAllText(marker, App.Version, new UTF8Encoding(false));
                     App.Log("update: started " + App.Version + " (" + marker + ")");
                     _afterUpdate = null;
+                    t.Stop();
+                    t.Dispose();
                 }
-                catch (Exception x) { App.Log("update: could not write " + marker + ": " + x.Message); }
+                catch (Exception x)
+                {
+                    App.Log("update: could not write " + marker + ": " + x.Message);
+                    // tried again a few times (a scanner holding the file); then crashes show their dialog
+                    // again, as apply.ps1 will have given up and put the old version back by then
+                    if (++tries >= 5) { _afterUpdate = null; t.Stop(); t.Dispose(); }
+                }
             };
             t.Start();
         }
