@@ -321,10 +321,9 @@ try {
     Check (-not $probe.StartsWith('blocked')) 'a connection around the TUN gets out now' $probe
 
     Step 'the browser lock has no direct fallback: core down, protection off, browsers still offline'
-    foreach ($t in 'ExitLock', 'ExitLockRepair', 'ExitLockCore') {
-        Disable-ScheduledTask -TaskName $t | Out-Null
-        Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
-    }
+    # off.ps1 removed the watchdog's tasks; only the core's own task could start it again.
+    Disable-ScheduledTask -TaskName 'ExitLockCore' | Out-Null
+    Stop-ScheduledTask -TaskName 'ExitLockCore' -ErrorAction SilentlyContinue
     Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
     Check (Wait-Until { (Get-Nic 'ExitLock') -ne 'Up' } 20) 'TUN gone'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 30) 'this PC is online directly'
@@ -333,7 +332,7 @@ try {
     $page = Get-ChromePage 'http://example.com/'
     if ($page) { Check ($page -notmatch 'Example Domain') 'Chrome loads nothing, rather than go direct' $page.Substring(0, [Math]::Min(200, $page.Length)) }
     else { Write-Host 'SKIP Chrome is not installed here' }
-    foreach ($t in 'ExitLock', 'ExitLockRepair', 'ExitLockCore') { Enable-ScheduledTask -TaskName $t | Out-Null }
+    Enable-ScheduledTask -TaskName 'ExitLockCore' | Out-Null
 
     Step 'stop_core.ps1 (turn off and quit) lifts the lock and keeps its record'
     $code = Invoke-Script (Join-Path $scripts 'stop_core.ps1') @()
