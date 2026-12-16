@@ -579,6 +579,14 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     if ($braveIn) { $quicOk = $quicOk -and ($null -ne $braveQuic) -and ([string]$braveQuic -eq '0') }
     $policyOk = $chrome -eq 'disable_non_proxied_udp' -and $edge -eq 'disable_non_proxied_udp' -and $ffSet -eq $ffProfiles.Count -and $quicOk
     if ($braveIn) { $policyOk = $policyOk -and $brave -eq 'disable_non_proxied_udp' }
+    # The browser lock (browser_proxy.ps1 -On, the tray's 浏览器 row): when it is wanted, every
+    # browser's proxy policy must still point at the core, with no direct fallback.
+    $lock12 = 'off'
+    if ((Get-Command Read-BrowserProxyLock -ErrorAction SilentlyContinue) -and (Read-BrowserProxyLock)) {
+        $lockRec = Read-BrowserProxyLock
+        $lockProblems = @(Test-BrowserProxy ([int]$lockRec.port))
+        if ($lockProblems.Count -gt 0) { $policyOk = $false; $lock12 = 'BROKEN(' + ($lockProblems -join '; ') + ')' } else { $lock12 = 'on:' + [string]$lockRec.port }
+    }
     $leaks12 = @($probes12 | Where-Object { $_.Mapped -and (($_.Mapped -in $real12) -or ($res12 -and $_.Mapped -ne $res12)) })
     $control12 = @($dom12 | Where-Object { $_.Mapped }).Count
     $answered12 = @($probes12 | Where-Object { $_.Mapped }).Count
@@ -587,7 +595,7 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     })
     if ($bypass12 -ne 'n/a') { $seen += "bypass=$bypass12" }
     $detail12 = "domestic=$control12/" + $dom12.Count + ' ' + ($seen -join ' ') + " ipv6=$v6 chromePolicy=" + $(if ($chrome) { $chrome } else { 'none' }) + " edgePolicy=" + $(if ($edge) { $edge } else { 'none' }) + " firefoxRelayOnly=$ffSet/" + $ffProfiles.Count +
-        " chromeQuicAllowed=" + $(if ($null -ne $chromeQuic) { [string]$chromeQuic } else { 'none' }) + " edgeQuicAllowed=" + $(if ($null -ne $edgeQuic) { [string]$edgeQuic } else { 'none' })
+        " chromeQuicAllowed=" + $(if ($null -ne $chromeQuic) { [string]$chromeQuic } else { 'none' }) + " edgeQuicAllowed=" + $(if ($null -ne $edgeQuic) { [string]$edgeQuic } else { 'none' }) + " browserLock=$lock12"
     if ($braveIn) {
         $detail12 += " bravePolicy=" + $(if ($brave) { $brave } else { 'none' }) + " braveQuicAllowed=" + $(if ($null -ne $braveQuic) { [string]$braveQuic } else { 'none' })
     }

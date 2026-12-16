@@ -61,6 +61,42 @@ function Get-Code([string]$Url, [int]$Max = 10) {
     return ([string]$out).Trim()
 }
 
+# The HTTP code of one request through the core's proxy port (as a locked browser connects).
+function Get-ProxyCode([string]$Url, [int]$Max = 10) {
+    $ErrorActionPreference = 'Continue'
+    $out = & (Join-Path $env:SystemRoot 'System32\curl.exe') -x 'http://127.0.0.1:7897' -s -o NUL -w '%{http_code}' --max-time $Max $Url 2>$null
+    return ([string]$out).Trim()
+}
+
+# What headless Chrome loads from a page ('' when Chrome is not installed): its own proxy settings
+# are the machine policies, so this shows what a locked browser gets.
+$chromeExe = Join-Path ${env:ProgramFiles} 'Google\Chrome\Application\chrome.exe'
+function Get-ChromePage([string]$Url) {
+    if (-not (Test-Path -LiteralPath $chromeExe)) { return '' }
+    $id = [guid]::NewGuid().ToString('N')
+    $out = Join-Path $work ('chrome-dom-' + $id + '.txt')
+    $profileDir = Join-Path $work ('chrome-' + $id)
+    $p = Start-Process -FilePath $chromeExe -PassThru -RedirectStandardOutput $out -ArgumentList @(
+        '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', ('--user-data-dir=' + $profileDir),
+        '--timeout=20000', '--dump-dom', $Url)
+    if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { } }
+    # Chrome's helper processes keep the output file open a while: end them, then read it shared.
+    Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if (-not (Test-Path -LiteralPath $out)) { return 'no output' }
+    $dom = ''
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            $fs = [IO.File]::Open($out, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $dom = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+            break
+        } catch { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $dom) { return 'no output' }
+    return $dom
+}
+
 function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
@@ -243,6 +279,26 @@ try {
     Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 180) 'core back within 3 minutes'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
 
+    Step 'the browser lock: the browsers only through the core'
+    $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    if (-not (Test-Path -LiteralPath $edgeKey)) { New-Item -Path $edgeKey -Force | Out-Null }
+    Set-ItemProperty -Path $edgeKey -Name ProxySettings -Value '{"ProxyMode":"system"}' -Type String
+    $code = Invoke-Script (Join-Path $scripts 'browser_proxy.ps1') @('-On')
+    Check ($code -eq 0) 'browser_proxy.ps1 -On' ('exit ' + $code)
+    . (Join-Path $scripts 'browsers.ps1')
+    $bad = @(Test-BrowserProxy 7897)
+    Check ($bad.Count -eq 0) 'every browser policy points at 127.0.0.1:7897' ($bad -join '; ')
+    $lockRec = Read-BrowserProxyLock
+    Check ($lockRec -and [int]$lockRec.port -eq 7897 -and [string]$lockRec.before.edge -eq '{"ProxyMode":"system"}') 'the record keeps Edge''s setting from before' ([string]$lockRec.before.edge)
+    Check (Test-Path -LiteralPath (Join-Path $guard 'browsers.ps1')) 'the watchdog''s copy of browsers.ps1'
+    Check ((Get-ProxyCode 'https://www.google.com/generate_204') -eq '204') 'online through the core''s proxy port'
+    $page = Get-ChromePage 'http://example.com/'
+    if ($page) { Check ($page -match 'Example Domain') 'Chrome loads a page through the lock' $page.Substring(0, [Math]::Min(200, $page.Length)) }
+    else { Write-Host 'SKIP Chrome is not installed here' }
+    Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome' -Name ProxySettings
+    Start-ScheduledTask -TaskName 'ExitLock'
+    Check (Wait-Until { @(Test-BrowserProxy 7897).Count -eq 0 } 90) 'the watchdog puts a removed policy back' ((@(Test-BrowserProxy 7897)) -join '; ')
+
     Step 'pause.ps1: the network opens, the sublayer and the boot-time copies stay'
     $code = Invoke-Script (Join-Path $scripts 'pause.ps1') @('-Minutes', '5')
     Check ($code -eq 0) 'pause.ps1 -Minutes 5' ('exit ' + $code)
@@ -283,6 +339,30 @@ try {
     $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
     Check (-not $probe.StartsWith('blocked')) 'a connection around the TUN gets out now' $probe
 
+    Step 'the browser lock has no direct fallback: core down, protection off, browsers still offline'
+    # off.ps1 removed the watchdog's tasks; only the core's own task could start it again.
+    Disable-ScheduledTask -TaskName 'ExitLockCore' | Out-Null
+    Stop-ScheduledTask -TaskName 'ExitLockCore' -ErrorAction SilentlyContinue
+    Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Check (Wait-Until { (Get-Nic 'ExitLock') -ne 'Up' } 20) 'TUN gone'
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 30) 'this PC is online directly'
+    Check ((Get-ProxyCode 'https://www.google.com/generate_204' 5) -eq '000') 'nothing on the core''s proxy port'
+    Check (@(Test-BrowserProxy 7897).Count -eq 0) 'the lock still on'
+    $page = Get-ChromePage 'http://example.com/'
+    if ($page) { Check ($page -notmatch 'Example Domain') 'Chrome loads nothing, rather than go direct' $page.Substring(0, [Math]::Min(200, $page.Length)) }
+    else { Write-Host 'SKIP Chrome is not installed here' }
+    Enable-ScheduledTask -TaskName 'ExitLockCore' | Out-Null
+
+    Step 'stop_core.ps1 (turn off and quit) lifts the lock and keeps its record'
+    $code = Invoke-Script (Join-Path $scripts 'stop_core.ps1') @()
+    Check ($code -eq 0) 'stop_core.ps1' ('exit ' + $code)
+    Check ([string](Get-Item -LiteralPath $edgeKey).GetValue('ProxySettings', $null) -eq '{"ProxyMode":"system"}') 'Edge has its setting from before'
+    Check ($null -eq (Get-Item -LiteralPath 'HKLM:\SOFTWARE\Policies\Google\Chrome').GetValue('ProxySettings', $null)) 'Chrome''s policy removed (none before)'
+    Check (-not (Test-Path -LiteralPath $script:FirefoxProxyKey)) 'Firefox''s policy removed (none before)'
+    Check (Test-Path -LiteralPath (Join-Path $guard 'browser-proxy.json')) 'the record kept for the next start'
+    $page = Get-ChromePage 'http://example.com/'
+    if ($page) { Check ($page -match 'Example Domain') 'Chrome online directly again' $page.Substring(0, [Math]::Min(200, $page.Length)) }
+
     Step 'restore.ps1: back to the pre-install state'
     $code = Invoke-Script (Join-Path $guard 'restore.ps1') @()
     Check ($code -eq 0) 'restore.ps1' ('exit ' + $code)
@@ -290,6 +370,8 @@ try {
     Check ($tasks -eq '') 'no task left' $tasks
     Check (-not (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core stopped'
     Check (-not (Test-Path -LiteralPath (Join-Path $guard 'core'))) 'core removed'
+    Check (-not (Test-Path -LiteralPath (Join-Path $guard 'browser-proxy.json'))) 'the browser lock''s record removed'
+    Check ([string](Get-Item -LiteralPath $edgeKey).GetValue('ProxySettings', $null) -eq '{"ProxyMode":"system"}') 'Edge still has its own setting'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 30) 'online directly'
     $tzNow = ([string]((& tzutil.exe /g) -join '')).Trim()
     Check ($tzNow -eq $tzWas) 'time zone as before' ($tzNow + ' (before: ' + $tzWas + ')')

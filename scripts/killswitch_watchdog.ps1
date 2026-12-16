@@ -452,6 +452,31 @@ try {
         Remove-Item -LiteralPath $noTunFile -Force -ErrorAction SilentlyContinue
     }
 
+    # 2c. The browser lock (browser_proxy.ps1; browser-proxy.json says it is on): Chrome, Edge, Brave
+    #     and Firefox only through the core's proxy port. A policy gone or changed (another program,
+    #     the user in regedit), or the core's port changed: put back. On its own: a failure is logged.
+    $lockFile = Join-Path $guard 'browser-proxy.json'
+    if (Test-Path -LiteralPath $lockFile) {
+        try {
+            $lockLib = Join-Path $guard 'browsers.ps1'
+            if (-not (Test-Path -LiteralPath $lockLib)) { throw 'browsers.ps1 missing in the guard dir' }
+            . $lockLib
+            if (-not (Get-Command Test-BrowserProxy -ErrorAction SilentlyContinue)) { throw 'the guard dir''s browsers.ps1 has no browser lock' }
+            $lock = Read-BrowserProxyLock $lockFile
+            if (-not $lock) { throw 'browser-proxy.json unreadable' }
+            $lockPort = if ($coreHost.port) { [int]$coreHost.port } else { 7897 }
+            if ([int]$lock.port -ne $lockPort) { Write-BrowserProxyLock $lockPort $lock.before $lockFile }
+            $lockBad = @(Test-BrowserProxy $lockPort)
+            if ($lockBad.Count -gt 0) {
+                Stop-IfOff
+                [void](Set-BrowserProxy $lockPort)
+                Log ('browser lock repaired (' + ($lockBad -join '; ') + ')')
+            }
+        } catch {
+            Log ('browser lock not checked: ' + $_.Exception.Message)
+        }
+    }
+
     # 3. Self-heal both watchdog tasks: ExitLock every minute, ExitLockRepair every 5. The task
     #    objects to register are made only when one needs it (they cost time every minute).
     foreach ($t in @(@{ Name = 'ExitLock'; Every = 1 }, @{ Name = 'ExitLockRepair'; Every = 5 })) {

@@ -215,6 +215,51 @@ namespace ExitLock
             }
         }
 
+        /// <summary>
+        /// 浏览器: the browser lock (off by default). Read with the local state, off the UI thread;
+        /// previews use their sample. The button offers what the row's state calls for.
+        /// </summary>
+        void SetBrowserLockRow(LocalState l)
+        {
+            BrowserLock.Result r = BrowserLock.Preview != null ? BrowserLock.Now(true, true) : l != null ? l.BrowserLockResult : null;
+            if (r == null) r = new BrowserLock.Result { Mark = Mark.Wait, Text = L.T("检查中…", "Checking…") };
+            _lockLine.Set(r.Mark, r.Text);
+            if (_lockOffer == r.Offer) return;
+            _lockOffer = r.Offer;
+            switch (r.Offer)
+            {
+                case BrowserLock.Offer.On: _lockBtn.Text = L.T("固定浏览器只走代理…", "Lock browsers to the proxy…"); break;
+                case BrowserLock.Offer.Off: _lockBtn.Text = L.T("取消固定…", "Unlock browsers…"); break;
+                case BrowserLock.Offer.Again: _lockBtn.Text = L.T("重新固定…", "Lock them again…"); break;
+            }
+            _lockBtn.Visible = r.Offer != BrowserLock.Offer.None;
+        }
+
+        /// <summary>Turns the browser lock on or off (scripts\browser_proxy.ps1, elevated), after a word on what it does.</summary>
+        void BrowserLockClicked()
+        {
+            if (_app == null) return;
+            if (_lockOffer == BrowserLock.Offer.Off)
+            {
+                if (Dialog.Show(this, L.T("取消固定后，浏览器恢复开启前的代理设置。内核停止时，浏览器重新只靠断网保护挡住真实 IP。浏览器的改动在重启浏览器后生效。接下来将弹出管理员确认（UAC）。",
+                                          "Unlocked, the browsers get back the proxy settings they had before. With the core stopped, only protection keeps them off the real IP again. The browsers apply it after a restart. Windows asks for administrator approval (UAC) next."),
+                        L.T("ExitLock · 取消固定浏览器？", "ExitLock · Unlock the browsers?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button1, L.T("取消固定", "Unlock"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+                _app.RunAction(ScriptAction.BrowserLock(false), this);
+                return;
+            }
+            if (_lockOffer == BrowserLock.Offer.None) return;
+            if (Dialog.Show(this, L.T("让浏览器只经本机内核联网：\n\n", "Let the browsers connect only through the core here:\n\n") +
+                                  L.T("• Chrome、Edge、Brave、Firefox：设置策略，代理固定为本机内核，网页里的代理设置和代理扩展改不了\n", "• Chrome, Edge, Brave and Firefox: a policy pins the proxy to the core here; their own proxy settings and proxy extensions cannot change it\n") +
+                                  L.T("• 没有直连的退路：内核停止或卡住时浏览器打不开网页，不会改用真实 IP\n", "• No direct fallback: with the core stopped or stuck the browsers open no pages, rather than use the real IP\n") +
+                                  L.T("• 局域网页面（路由器后台、NAS 等）照常直连\n\n", "• LAN pages (the router's page, a NAS and so on) go direct as before\n\n") +
+                                  L.T("关闭并退出时自动放开，开启断网保护时重新固定；设置中的「恢复到部署前」会还原浏览器原来的设置。浏览器的改动在重启浏览器后生效。接下来将弹出管理员确认（UAC）。",
+                                      "Turn off and quit lifts it, and turning protection on locks them again; Restore the pre-install state (Settings) puts the browsers' own settings back. The browsers apply it after a restart. Windows asks for administrator approval (UAC) next."),
+                    L.T("ExitLock · 固定浏览器只走代理？", "ExitLock · Lock the browsers to the proxy?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button1, L.T("固定", "Lock"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+            _app.RunAction(ScriptAction.BrowserLock(true), this);
+        }
+
         /// <summary>Turns location off for Windows and the browsers (scripts\location_off.ps1, elevated).</summary>
         void FixLocation()
         {

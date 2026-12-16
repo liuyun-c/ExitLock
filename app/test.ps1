@@ -791,6 +791,82 @@ $tzOk = $tz.StartsWith('#Requires -RunAsAdministrator') -and $iTzRecord -gt 0 -a
 $roTz = $ro -match 'timezone-before\.json' -and $ro -match '\$tzBefore\.autoStart' -and $ro -match '\$tzNow -eq ''Taipei Standard Time'''
 if ($tzOk -and $roTz) { Write-Host 'PASS timezone_fix.ps1 records first and turns automatic time zone off; restore.ps1 puts it back' } else { Write-Host "FAIL timezone_fix.ps1 / restore.ps1 : record=$iTzRecord change=$iTzChange zone=$iTzZone tz=$tzOk ro=$roTz"; $fail++ }
 
+# The browser lock (scripts\browsers.ps1, set by browser_proxy.ps1, lifted by stop_core.ps1, put back by
+# deploy.ps1 and the watchdog, removed by restore.ps1), on test keys under HKCU: the policy value is the
+# exact JSON with the LAN ranges, the record keeps what was there before, Set-BrowserProxy keeps a key's
+# other policies, Test-BrowserProxy finds a missing or extra value, and Restore-BrowserProxy (from the
+# record read back as JSON) puts each browser back as it was, removing what was not there.
+$lockCheck = Join-Path $work 'browser-lock-check.ps1'
+Set-Content -LiteralPath $lockCheck -Encoding ASCII -Value @'
+param([string]$Src, [string]$Dir)
+$ErrorActionPreference = 'Stop'
+. $Src
+$root = 'HKCU:\Software\ExitLockTest\BrowserLock'
+if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+$script:ProxyChromium = @(
+    @{ Key = "$root\Chrome"; Browser = 'Chrome'; Field = 'chrome' },
+    @{ Key = "$root\Edge"; Browser = 'Edge'; Field = 'edge' },
+    @{ Key = "$root\Brave"; Browser = 'Brave'; Field = 'brave' })
+$script:FirefoxProxyKey = "$root\Firefox\Proxy"
+New-Item -Path "$root\Edge" -Force | Out-Null
+Set-ItemProperty -Path "$root\Edge" -Name ProxySettings -Value '{"ProxyMode":"system"}' -Type String
+Set-ItemProperty -Path "$root\Edge" -Name QuicAllowed -Value 0 -Type DWord
+New-Item -Path $script:FirefoxProxyKey -Force | Out-Null
+Set-ItemProperty -Path $script:FirefoxProxyKey -Name Mode -Value 'system' -Type String
+'value=' + ((Get-ChromiumProxyValue 7897) -eq '{"ProxyMode":"fixed_servers","ProxyServer":"127.0.0.1:7897","ProxyBypassList":"<local>;10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;169.254.0.0/16;100.64.0.0/10"}')
+'empty=' + @(Test-BrowserProxy 7897).Count + ',' + ($null -eq (Read-BrowserProxyLock (Join-Path $Dir 'none.json')))
+$rec = Join-Path $Dir 'browser-proxy.json'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+Write-BrowserProxyLock 7897 (Get-BrowserProxyBefore) $rec
+$null = Set-BrowserProxy 7897
+'set=' + @(Test-BrowserProxy 7897).Count + ',' + @(Test-BrowserProxy 7890).Count + ',' + ((Get-Item "$root\Edge").GetValue('QuicAllowed') -eq 0)
+Remove-ItemProperty -Path "$root\Chrome" -Name ProxySettings
+Set-ItemProperty -Path $script:FirefoxProxyKey -Name AutoConfigURL -Value 'http://x/' -Type String
+'broken=' + @(Test-BrowserProxy 7897).Count
+$null = Set-BrowserProxy 7897
+'again=' + @(Test-BrowserProxy 7897).Count
+$r = Read-BrowserProxyLock $rec
+'record=' + $r.port + ',' + ($null -eq $r.before.chrome) + ',' + $r.before.edge + ',' + @($r.before.firefox).Count
+$null = Restore-BrowserProxy $r.before
+$ff = Get-Item -LiteralPath $script:FirefoxProxyKey
+'restored=' + ($null -eq (Get-Item "$root\Chrome").GetValue('ProxySettings', $null)) + ',' + (Get-Item "$root\Edge").GetValue('ProxySettings') + ',' +
+    ((Get-Item "$root\Edge").GetValue('QuicAllowed') -eq 0) + ',' + ($null -eq (Get-Item "$root\Brave").GetValue('ProxySettings', $null)) + ',' +
+    $ff.GetValue('Mode') + ',' + @($ff.GetValueNames()).Count
+Remove-Item -LiteralPath $script:FirefoxProxyKey -Recurse -Force
+$noneObj = ([pscustomobject]@{ firefox = $null })
+$null = Restore-BrowserProxy $noneObj
+'noFirefox=' + (Test-Path -LiteralPath $script:FirefoxProxyKey)
+Remove-Item -LiteralPath $root -Recurse -Force
+'@
+$lockDir = Join-Path $work 'browser-lock'
+if (Test-Path -LiteralPath $lockDir) { Remove-Item -LiteralPath $lockDir -Recurse -Force }
+$got = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $lockCheck -Src (Join-Path (Split-Path $app -Parent) 'scripts\browsers.ps1') -Dir $lockDir 2>&1 | Out-String).Trim() -replace '\s+', ' '
+$want = 'value=True empty=8,True set=0,4,True broken=2 again=0 record=7897,True,{"ProxyMode":"system"},1 restored=True,{"ProxyMode":"system"},True,True,system,1 noFirefox=False'
+if ($got -eq $want) { Write-Host 'PASS browsers.ps1 browser lock' } else { Write-Host "FAIL browsers.ps1 browser lock : $got"; $fail++ }
+
+# The browser lock's hooks: browser_proxy.ps1 refuses without the core listening and records before it
+# changes anything; stop_core.ps1 lifts it (keeping the record) once the core is stopped; deploy.ps1 and
+# the watchdog put it back; restore.ps1 removes it; the watchdog's copy of browsers.ps1 is a helper.
+$scr = Join-Path (Split-Path $app -Parent) 'scripts'
+$bp = [IO.File]::ReadAllText((Join-Path $scr 'browser_proxy.ps1'))
+$sc = [IO.File]::ReadAllText((Join-Path $scr 'stop_core.ps1'), [Text.Encoding]::UTF8)
+$dp = [IO.File]::ReadAllText((Join-Path $scr 'deploy.ps1'), [Text.Encoding]::UTF8)
+$wd = [IO.File]::ReadAllText((Join-Path $scr 'killswitch_watchdog.ps1'), [Text.Encoding]::UTF8)
+$rs = [IO.File]::ReadAllText((Join-Path $scr 'restore.ps1'), [Text.Encoding]::UTF8)
+$ki = [IO.File]::ReadAllText((Join-Path $scr 'killswitch_install.ps1'), [Text.Encoding]::UTF8)
+$iListen = $bp.IndexOf('Get-NetTCPConnection')
+$iWrite = $bp.IndexOf('Write-BrowserProxyLock $port')
+$iSet = $bp.IndexOf('Set-BrowserProxy $port')
+$bpOk = $iListen -gt 0 -and $iWrite -gt $iListen -and $iSet -gt $iWrite -and $bp -match 'Test-BrowserProxy \$port'
+$iLift = $sc.IndexOf('Clear-BrowserLock }')
+$iStop = $sc.IndexOf('Stop-ScheduledTask')
+$scOk = $iStop -gt 0 -and $iLift -gt $iStop -and $sc -match 'Restore-BrowserProxy' -and $sc -notmatch 'Remove-Item[^\r\n]*browser-proxy'
+$dpOk = $dp -match 'Read-BrowserProxyLock' -and $dp -match 'Set-BrowserProxy'
+$wdOk = $wd -match 'Test-BrowserProxy' -and $wd -match 'Set-BrowserProxy' -and $wd.IndexOf('Stop-IfOff', $wd.IndexOf('Test-BrowserProxy')) -gt 0
+$rsOk = $rs -match 'browser-proxy\.json' -and $rs -match 'Restore-BrowserProxy'
+$kiOk = $ki -match "'browsers\.ps1', 'browsers\.ps1'"
+if ($bpOk -and $scOk -and $dpOk -and $wdOk -and $rsOk -and $kiOk) { Write-Host 'PASS browser lock hooks' } else { Write-Host "FAIL browser lock hooks : on=$bpOk stop=$scOk deploy=$dpOk watchdog=$wdOk restore=$rsOk install=$kiOk"; $fail++ }
+
 function Invoke-Exe([string]$arguments) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, $arguments)
     $psi.UseShellExecute = $false

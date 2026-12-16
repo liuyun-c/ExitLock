@@ -208,6 +208,7 @@ WFP 的事务让开和关都是原子的，不存在旧方案那种“顺序错�
 1. 有 `off.flag` → 什么都不做（用户主动关闭了）；`pause-until.txt` 未到期 → 规则保持删除（暂停中）。暂停只删除持久规则，ExitLock 子层和开机副本保留：开机副本只在开机时、BFE 启动之前生效，Windows 运行中不拦截任何连接；在暂停中重启电脑，从 TCP/IP 启动到 BFE 接手这段仍有保护，之后由自愈任务的第一次运行决定是否放行。关闭保护（`off.ps1`）和恢复到部署前才删除全部规则和子层。
 2. 按这台电脑重新生成计划（内核换了路径、TUN 地址变了都会反映进来），和已装的规则逐条比较；有缺失、被禁用或不一致的，在一个事务里整体重写，并在 `watchdog.log` 记一行 `WFP filters repaired`。0.15.0 及以前「退出 Clash Verge 后直接联网」留下的状态文件（`verge-closed.txt` 等）在这里删除，规则随即写回。
 3. 内核进程不在就立即启动计划任务 `ExitLockCore`（`core_install.ps1` 或 `deploy.ps1` 运行中除外）；连续退出时前 3 次立即启动，之后每 5 分钟一次（`Get-CoreCrashStep`，记在 `core-crash.txt`），第 3 次时在本机直接运行一次内核，把它的错误输出记入日志，并写 `core-crashing.txt`（时间和内核输出）让托盘提醒；内核持续运行 5 分钟后两个文件删除。内核在运行却没有虚拟网卡时（例如开机时网卡驱动还没就绪）重新启动它，记在 `core-notun.txt`。Clash Verge 的内核和内置内核同时运行时（它的服务开机自己启动了内核，或用户又打开了 Clash Verge），停掉 Clash Verge 的内核并让内置内核重新拿到虚拟网卡；10 分钟内已经这样做过两次就先不再动，并在日志中说明。暂停保护期间这一步照常进行（暂停只针对过滤规则）；`pause.ps1` 开始暂停时，若自愈任务正在重新启动内核，会等它完成再结束正在运行的自愈任务。
+3c. 浏览器锁定开着（有 `browser-proxy.json`）时，检查 Chrome、Edge、Brave、Firefox 的代理策略是否仍指向内核的代理端口，被删或被改就写回（`browser lock repaired`），内核端口变了一并更新记录。见第 8 节的「浏览器锁定」。
 4. 两个计划任务互相检查，被删就重建。
 5. 拦截记录（最后一步，单独 try/catch，失败只记日志、不影响前面各步）：从 WFP 的网络事件中读取上次运行之后、由 ExitLock 自己的 block 过滤规则造成的丢弃（classify drop，按过滤规则的运行时 ID 匹配，Windows 防火墙和其他过滤规则的丢弃不计），按程序汇总后追加到 `blocked.log`（UTC 时间、程序、次数、一个目标地址、最后一次的时间、程序的设备路径，由 `Format-Blocked` 生成，`app\test.ps1` 测试它与「记录」页的读取是否一致）；读到的位置记在 `blocked-since.txt`。引擎的网络事件收集若被关闭，就将其开启并写 `netevents-on.txt`，`restore.ps1` 据此再关闭。两个任务用命名互斥锁 `Global\ExitLockBlockedLog` 避免重复写入。
 
@@ -231,6 +232,7 @@ deploy.ps1（管理员）
  ├─ 2b. 浏览器 WebRTC   browsers.ps1：Chrome 策略 WebRtcIPHandling、Edge 策略 WebRtcLocalhostIpHandling
  │                      = disable_non_proxied_udp，两者 QuicAllowed=0（关闭 QUIC，免得先等被拒的 UDP 失败）；
  │                      当前用户每个 Firefox 配置文件的 user.js 写 relay_only
+ │                      浏览器锁定开着时（有 browser-proxy.json），按内核现在的端口重新固定，见下
  ├─ 3. killswitch_install.ps1   见第 6 节
  ├─ 3b. 桌面快捷方式    「ExitLock 恢复网络」：以管理员身份运行 off.ps1
  └─ 4. acceptance.ps1   验收 1-8、12（界面上的普通验收 1-9）；带 -SkipAcceptance 时跳过
@@ -242,6 +244,26 @@ deploy.ps1（管理员）
 - 验收约占整个部署四分之三的时间，而且只检查、不改动任何东西，放到后台不影响保护本身。
 - 部署向导第一次部署时，仍在部署里跑完验收。
 
+### 浏览器锁定（`scripts/browser_proxy.ps1`，可选，默认关闭）
+
+托盘「防泄漏」下的「浏览器」一行开启。开启后浏览器只能经本机内核的代理端口联网，没有直连的退路：
+
+- Chrome、Edge、Brave：机器策略 `ProxySettings` = `{"ProxyMode":"fixed_servers","ProxyServer":"127.0.0.1:<端口>","ProxyBypassList":"<local>;10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;169.254.0.0/16;100.64.0.0/10"}`。
+- Firefox：机器策略 `HKLM\SOFTWARE\Policies\Mozilla\Firefox\Proxy`（`Mode=manual`、`Locked=1`、`HTTPProxy`、`UseHTTPProxyForAllProtocols=1`、`Passthrough` 同上）。
+- 绕过名单和断网保护放行的局域网范围相同，路由器后台、NAS 照常直连。域名交给内核解析，浏览器不再自己查 DNS。
+- 内核停止或卡住时浏览器打不开网页；即使 TUN、路由或过滤规则失效，浏览器也不会用真实 IP 连出去。它只护浏览器，其他程序仍靠 TUN 和断网保护。
+
+开启时要求内核正在监听端口（否则浏览器会立即断网），并把各浏览器原来的值记入 `C:\Program Files\ExitLock\browser-proxy.json`（只记一次），复制一份 `browsers.ps1` 给自愈任务用。之后：
+
+| 时机 | 做什么 |
+|---|---|
+| 关闭保护并退出（`stop_core.ps1`） | 内核停掉后还原原来的值，记录保留，浏览器恢复直连 |
+| 开启保护（`deploy.ps1` 2b） | 按记录重新固定，端口以 `core-host.txt` 为准 |
+| 自愈任务（3c） | 保护开着时，策略缺失或被改就写回 |
+| 托盘「取消固定」（`-Off`）、恢复到部署前（`restore.ps1` 0a） | 还原原来的值并删除记录 |
+
+浏览器重启后才读到策略的变化。验收 12 在锁定开着时一并检查策略。
+
 任何一步失败都会 `exit 1` 并在 `deploy.log` 写 `FAIL:` 原因；断网保护自己的失败会自动撤掉已写入的规则。托盘程序的部署向导和「断网保护」开关调用的都是这同一套脚本。
 
 ## 9. 回滚与状态文件
@@ -250,6 +272,7 @@ deploy.ps1（管理员）
 |---|---|---|
 | `C:\Program Files\ExitLock\backup-path.txt` | deploy（只写一次） | 部署前的记录，`restore.ps1` 用它还原浏览器的 QUIC 策略 |
 | `...\off.flag` | off | 存在时 watchdog 不工作 |
+| `...\browser-proxy.json` | browser_proxy -On | 浏览器锁定开着；端口和各浏览器原来的代理策略，`-Off` 和 `restore.ps1` 据此还原并删除 |
 | `...\core-host.txt` | core_install | 内置内核的程序路径、TUN 网卡名、代理端口、计划任务 |
 | `...\verge-autostart.txt` | core_install | 装有 Clash Verge 时，它原来的开机自启；`restore.ps1` 据此还原 |
 | `...\watchdog.log`、`killswitch-install.log`、`killswitch-off.log`、`core-install.log` | 各脚本 | 运行记录；诊断包会带上 |

@@ -107,12 +107,13 @@ $allowFile = Join-Path $guard 'firewall-allow-original.json'
 # the filters go in: if this run is cut short after that, off.ps1 is there to take them off, and
 # the app sees ExitLock as set up. Those new here are removed again if this first install fails.
 $helpers = @(@('wfp.cs', 'wfp.cs'), @('killswitch_watchdog.ps1', 'watchdog.ps1'), @('killswitch_off.ps1', 'off.ps1'),
-             @('acceptance.ps1', 'acceptance.ps1'), @('corehost.ps1', 'corehost.ps1'), @('restore.ps1', 'restore.ps1'))
+             @('acceptance.ps1', 'acceptance.ps1'), @('corehost.ps1', 'corehost.ps1'), @('restore.ps1', 'restore.ps1'),
+             @('browsers.ps1', 'browsers.ps1'))
 $newHelpers = @()
 foreach ($h in $helpers) {
     $from = Join-Path $PSScriptRoot $h[0]
     $to = Join-Path $guard $h[1]
-    if ($h[0] -eq 'restore.ps1' -and -not (Test-Path -LiteralPath $from)) { continue }
+    if (($h[0] -eq 'restore.ps1' -or $h[0] -eq 'browsers.ps1') -and -not (Test-Path -LiteralPath $from)) { continue }
     if (-not (Test-Path -LiteralPath $to)) { $newHelpers += $to }
     try { Copy-Item -LiteralPath $from -Destination $to -Force } catch { Fail ('could not copy ' + $h[0] + ' to the guard dir: ' + $_) }
 }

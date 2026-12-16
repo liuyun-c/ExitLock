@@ -288,6 +288,8 @@ namespace ExitLock
                 case "direct": return L.T("设置直连程序", "Set direct programs");
                 case "location": return L.T("关闭定位", "Turn off location");
                 case "browsers": return L.T("补全浏览器设置", "Fix browser settings");
+                case "browserlock": return L.T("固定浏览器只走代理", "Lock the browsers to the proxy");
+                case "browserunlock": return L.T("取消固定浏览器", "Unlock the browsers");
                 case "after-update": return L.T("更新后补齐设置", "Finish the update");
                 default: return key;
             }

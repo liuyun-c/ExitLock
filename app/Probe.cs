@@ -57,6 +57,7 @@ namespace ExitLock
         public bool CoreConflict;         // the watchdog found Clash Verge's core beside the built-in core lately (verge-core-conflict.txt)
         public string CoreCrashing;       // ExitLock's own core keeps ending, the watchdog starts it again: what it said ("" for nothing); null when not lately (core-crashing.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
+        public BrowserLock.Result BrowserLockResult; // 浏览器锁定 (registry and the guard dir's record); null when not read
         public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
         public bool BuiltinMtuMissing;    // the built-in core's config was composed without the TUN mtu (before 0.14.0); read by the tray only
         public bool TaipeiAutoZone;       // on Taipei time while Windows' 自动设置时区 is on (it may put Beijing time back): 一键补齐 turns it off
@@ -438,6 +439,8 @@ namespace ExitLock
             s.Unhardened = Browsers.Unhardened();
             try { s.Location = LocationCheck.Now(); }
             catch (Exception e) { App.Log("location check: " + e.Message); }
+            try { s.BrowserLockResult = BrowserLock.Now(s.ServiceInstalled, s.ServiceRunning); }
+            catch (Exception e) { App.Log("browser lock check: " + e.Message); }
             s.DirectApps = DirectApps.Read();
             try { s.Folder = FolderAcl.Cached(); }
             catch (Exception e) { App.Log("folder acl: " + e.Message); }
@@ -464,6 +467,7 @@ namespace ExitLock
             {
                 { "killswitch_watchdog.ps1", "watchdog.ps1" }, { "wfp.cs", "wfp.cs" }, { "killswitch_off.ps1", "off.ps1" },
                 { "acceptance.ps1", "acceptance.ps1" }, { "restore.ps1", "restore.ps1" }, { "corehost.ps1", "corehost.ps1" },
+                { "browsers.ps1", "browsers.ps1" },
             };
             try
             {

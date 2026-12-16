@@ -306,6 +306,10 @@ namespace ExitLock
             LocationCheck.Preview = state == "location"
                 ? new LocationCheck.Sample { WindowsOn = true, ChromeOn = true, EdgeOn = false, FirefoxProfiles = 1, FirefoxOff = 1 }
                 : new LocationCheck.Sample { WindowsOn = false, ChromeOn = false, EdgeOn = false, FirefoxProfiles = 1, FirefoxOff = 1 };
+            // 浏览器锁定: off by default; browserlock has it on
+            BrowserLock.Preview = state == "browserlock"
+                ? new BrowserLock.Sample { Wanted = true, Port = 7897, InPlace = true, CoreRunning = true, CoreInstalled = true }
+                : new BrowserLock.Sample { Wanted = false, Port = 7897, CoreRunning = true, CoreInstalled = true };
             string gatePending = null;
             int streak = 0;
             switch (state)
