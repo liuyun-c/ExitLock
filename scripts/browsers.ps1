@@ -233,7 +233,8 @@ function Get-BrowserProxyBefore {
     $before = [ordered]@{ recorded = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
     foreach ($b in $script:ProxyChromium) {
         $v = $null
-        if (Test-Path -LiteralPath $b.Key) { $v = (Get-Item -LiteralPath $b.Key).GetValue('ProxySettings', $null) }
+        # (read, not tested first: the watchdog may be writing the key at the same moment)
+        try { $v = (Get-Item -LiteralPath $b.Key -ErrorAction Stop).GetValue('ProxySettings', $null) } catch { $v = $null }
         $before[$b.Field] = $v
     }
     $ff = $null
@@ -288,13 +289,15 @@ function Test-BrowserProxy([int]$Port) {
     $want = Get-ChromiumProxyValue $Port
     foreach ($b in $script:ProxyChromium) {
         $v = $null
-        if (Test-Path -LiteralPath $b.Key) { $v = (Get-Item -LiteralPath $b.Key).GetValue('ProxySettings', $null) }
+        # (read, not tested first: the watchdog may be writing the key at the same moment)
+        try { $v = (Get-Item -LiteralPath $b.Key -ErrorAction Stop).GetValue('ProxySettings', $null) } catch { $v = $null }
         if ([string]$v -ne $want) { $bad += ($b.Browser + ' ProxySettings is ' + $(if ($null -eq $v) { 'not set' } else { [string]$v })) }
     }
-    if (-not (Test-Path -LiteralPath $script:FirefoxProxyKey)) {
+    $k = $null
+    try { $k = Get-Item -LiteralPath $script:FirefoxProxyKey -ErrorAction Stop } catch { }
+    if ($null -eq $k) {
         $bad += 'Firefox Proxy policy not set'
     } else {
-        $k = Get-Item -LiteralPath $script:FirefoxProxyKey
         $wanted = @(Get-FirefoxProxyValues $Port)
         foreach ($v in $wanted) {
             $now = $k.GetValue($v.Name, $null)
