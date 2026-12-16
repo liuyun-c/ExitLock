@@ -699,13 +699,24 @@ namespace ExitLock
             {
                 var fetched = new Dictionary<SubscriptionEntry, List<JumpNode>>();
                 var failed = new List<string>();
-                foreach (SubscriptionEntry s in subs)
+                // all downloaded at once (each may wait up to 40 s), then taken in order
+                var gets = subs.Select(sub => System.Threading.Tasks.Task.Run(() =>
                 {
+                    SubscriptionUsage u;
+                    string body = Subscription.Fetch(sub.Url, out u);
+                    return Tuple.Create(body, u);
+                })).ToList();
+                for (int i = 0; i < subs.Count; i++)
+                {
+                    SubscriptionEntry s = subs[i];
                     try
                     {
                         int unknown;
-                        SubscriptionUsage usage;
-                        List<JumpNode> nodes = Subscription.Parse(Subscription.Fetch(s.Url, out usage), out unknown);
+                        Tuple<string, SubscriptionUsage> got;
+                        try { got = gets[i].Result; }
+                        catch (AggregateException ae) { throw ae.InnerException ?? ae; }
+                        SubscriptionUsage usage = got.Item2;
+                        List<JumpNode> nodes = Subscription.Parse(got.Item1, out unknown);
                         SubscriptionSync.SaveUsage(s.Url, usage);
                         if (usage != null) { s.Usage = usage; s.UsageAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
                         // an empty answer (an expired token, a provider's error page) removes nothing

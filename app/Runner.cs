@@ -949,8 +949,40 @@ namespace ExitLock
             return r;
         }
 
+        bool _abandoned;
+
+        /// <summary>
+        /// Stops the run (another task takes over, e.g. 关闭保护 or 暂停, which would make its tests fail):
+        /// its whole process tree ends and its callback never comes.
+        /// </summary>
+        public void Abandon()
+        {
+            if (_abandoned) return;
+            _abandoned = true;
+            App.Log("quiet run " + _action.Key + ": stopped for another task");
+            try { _timer.Stop(); _timer.Dispose(); } catch { }
+            KillTree();
+            try { if (_proc != null) _proc.Dispose(); } catch { }
+        }
+
+        // the whole tree: the wrapper's inner powershell would keep running after Kill()
+        void KillTree()
+        {
+            if (_proc == null) return;
+            try
+            {
+                if (_proc.HasExited) return;
+                var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + _proc.Id)
+                { UseShellExecute = false, CreateNoWindow = true };
+                using (var k = System.Diagnostics.Process.Start(psi)) k.WaitForExit(5000);
+            }
+            catch { }
+            try { if (!_proc.HasExited) _proc.Kill(); } catch { }
+        }
+
         void Poll()
         {
+            if (_abandoned) return;
             bool over = (DateTime.Now - _started).TotalMinutes > LimitMinutes;
             if (_proc != null && !_proc.HasExited && !over) return;
             _timer.Stop();
@@ -958,15 +990,7 @@ namespace ExitLock
             if (over && _proc != null && !_proc.HasExited)
             {
                 App.Log("quiet run " + _action.Key + ": still running after " + LimitMinutes + " min, stopped");
-                // the whole tree: the wrapper's inner powershell would keep running after Kill()
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + _proc.Id)
-                    { UseShellExecute = false, CreateNoWindow = true };
-                    using (var k = System.Diagnostics.Process.Start(psi)) k.WaitForExit(5000);
-                }
-                catch { }
-                try { if (!_proc.HasExited) _proc.Kill(); } catch { }
+                KillTree();
             }
             else
             {

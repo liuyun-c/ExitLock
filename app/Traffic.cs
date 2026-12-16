@@ -147,6 +147,8 @@ namespace ExitLock
     sealed class TrafficMeter : IDisposable
     {
         const int TickMs = 1000;           // the timer; a read when IntervalFor says it is due
+        const int IdleTickMs = 5000;       // the timer while there is nothing to count
+        int _period = TickMs;
         public const int FastMs = 2000, SlowMs = 5000;
         readonly Timer _timer;
         readonly Func<bool> _windowShown;  // the main window is on screen (null: taken as shown)
@@ -243,6 +245,9 @@ namespace ExitLock
                 bool shown;
                 try { shown = _windowShown == null || _windowShown(); } catch { shown = true; }
                 int every = Backoff(IntervalFor(_keys.Count > 0, shown), _fails);
+                // nothing to count (no residential): the timer wakes every 5 s, not every second, until there is
+                int period = every == 0 ? IdleTickMs : TickMs;
+                if (period != _period) { _period = period; try { _timer.Change(period, period); } catch (ObjectDisposedException) { } }
                 DateTime now = DateTime.Now;
                 // (half a tick early is on time: the timer does not fire to the millisecond)
                 if (every > 0 && _readAt <= now && (now - _readAt).TotalMilliseconds < every - TickMs / 2) return;

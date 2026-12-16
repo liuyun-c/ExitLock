@@ -110,6 +110,34 @@ namespace ExitLock
             return new IPAddress(b).ToString();
         }
 
+        static readonly object NamesLock = new object();
+        static Dictionary<int, string> _names;
+        static DateTime _namesAt = DateTime.MinValue;
+        [ThreadStatic] static bool _listedNow; // this Fill listed the processes already
+
+        /// <summary>
+        /// Process id to program name: listed again when <paramref name="fresh"/> or older than 30 s (the
+        /// connections page refreshes every 2 s; listing every process each time costs more than the rest).
+        /// </summary>
+        static Dictionary<int, string> ProcessNames(bool fresh)
+        {
+            lock (NamesLock)
+            {
+                if (!fresh && _names != null && (DateTime.UtcNow - _namesAt).TotalSeconds < 30) return _names;
+                var names = new Dictionary<int, string>();
+                foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcesses())
+                    using (p)
+                    {
+                        try { names[p.Id] = p.Id == 4 ? "System" : p.ProcessName + ".exe"; }
+                        catch { }
+                    }
+                _names = names;
+                _namesAt = DateTime.UtcNow;
+                _listedNow = true;
+                return names;
+            }
+        }
+
         public static void Fill(List<Conn> list)
         {
             // "tcp|address|port" -> pid; UDP sockets are often bound to any address: "udp||port" too
@@ -122,6 +150,7 @@ namespace ExitLock
                 int port = Port(r, 4), pid = Marshal.ReadInt32(r, 8);
                 owner["udp|" + (a == "0.0.0.0" ? "" : a) + "|" + port] = pid;
             });
+            _listedNow = false;
             Dictionary<int, string> names = null;
             foreach (Conn c in list)
             {
@@ -131,18 +160,11 @@ namespace ExitLock
                 if (!owner.TryGetValue(net + "|" + c.SourceIp + "|" + c.SourcePort, out pid) &&
                     !(net == "udp" && owner.TryGetValue("udp||" + c.SourcePort, out pid))) continue;
                 if (pid <= 0) continue;
-                if (names == null)
-                {
-                    names = new Dictionary<int, string>();
-                    foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcesses())
-                        using (p)
-                        {
-                            try { names[p.Id] = p.Id == 4 ? "System" : p.ProcessName + ".exe"; }
-                            catch { }
-                        }
-                }
+                if (names == null) names = ProcessNames(false);
                 string name;
-                if (names.TryGetValue(pid, out name)) c.Process = name;
+                // a program started since the last list: list them once more (not on every refresh)
+                if (!names.TryGetValue(pid, out name) && !_listedNow) { names = ProcessNames(true); names.TryGetValue(pid, out name); }
+                if (name != null) c.Process = name;
             }
         }
     }

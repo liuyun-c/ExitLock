@@ -393,8 +393,15 @@ namespace ExitLock
         /// <summary>Builds the page again (the state it shows changed).</summary>
         public void Rebuild()
         {
+            // where the reader was: a page built again (a test result, the hourly update check) stays there
+            int y = -AutoScrollPosition.Y;
             _w = -1;
             Relayout();
+            if (y > 0 && _col != null)
+            {
+                AutoScrollPosition = new Point(0, y); // (held to the new height by WinForms)
+                Center();
+            }
         }
 
         /// <summary>Scrolls to the bottom (where a result just added is).</summary>

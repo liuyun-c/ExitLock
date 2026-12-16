@@ -835,6 +835,13 @@ namespace ExitLock
             Controls.Add(bar);
             AcceptButton = null;
             CancelButton = null;
+            // Escape cancels, Enter adds what is ticked (as the buttons; Space still ticks a row)
+            KeyPreview = true;
+            KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; DialogResult = DialogResult.Cancel; Close(); }
+                else if (e.KeyCode == Keys.Enter && ok.Enabled) { e.Handled = e.SuppressKeyPress = true; DialogResult = DialogResult.OK; Close(); }
+            };
         }
 
         /// <summary>For --preview-dialog subscription: made-up nodes, two of them ticked.</summary>

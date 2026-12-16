@@ -1566,6 +1566,13 @@ namespace ExitLock
         public void RunAcceptance(IWin32Window owner)
         {
             if (MoveFirst(owner)) return;
+            if (_quiet != null)
+            {
+                // the same tests already run in the background: a second run beside it would only disturb both
+                Balloon(6000, L.T("普通验收正在后台运行", "The acceptance tests are running in the background"),
+                    L.T("通常不到 1 分钟，结果出来后会提示。", "Usually under a minute; you are told the result."), ToolTipIcon.Info);
+                return;
+            }
             RunAction(ScriptAction.Acceptance(), owner);
         }
 
@@ -1877,9 +1884,11 @@ namespace ExitLock
             {
                 if (_runner.Busy)
                 {
+                    // its page comes to the front and says what runs; a balloon says why nothing new started
                     ShowStatus();
                     _form.OpenRunner(_runner);
-                    Dialog.Show(_form, L.T("上一个操作（", "The previous task (") + _runner.Action.Title + L.T("）尚未结束，请等待完成后重试。", ") has not finished yet. Wait for it, then try again."), "ExitLock");
+                    Balloon(6000, L.T("上一个操作尚未结束", "The previous task has not finished"),
+                        _runner.Action.Title + L.T("：请等待完成后重试。", ": wait for it, then try again."), ToolTipIcon.Info);
                     return false;
                 }
                 _runner.Close(); // finished: its page makes way for the new run
@@ -1893,6 +1902,12 @@ namespace ExitLock
                     RestrictedText + L.T("\n\n此时执行「", "\n\nRunning \"") + a.Title + L.T("」很可能被拦截或仅部分完成。", "\" now will likely be blocked, or only partly done.") + extra + L.T("\n\n仍要继续吗？", "\n\nGo on anyway?"),
                     "ExitLock", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, L.T("仍要继续", "Go on"), L.T("取消", "Cancel"));
                 if (r != DialogResult.Yes) return false;
+            }
+            // 关闭保护 / 暂停 take the network away from the background acceptance: it would only fail
+            if (_quiet != null && (a.Key == "off" || a.Key == "pause"))
+            {
+                _quiet.Abandon();
+                _quiet = null;
             }
             _runner = new RunnerForm(a);
             _runner.ExportDiagnostics = () => ExportDiagnostics(_form);
@@ -1910,6 +1925,16 @@ namespace ExitLock
             _runner.Finished += r =>
             {
                 _runnerDoneAt = DateTime.UtcNow;
+                // the window was closed (hidden) or minimized meanwhile: nothing on screen says it ended
+                if (_form == null || _form.IsDisposed || !_form.Visible || _form.WindowState == FormWindowState.Minimized)
+                {
+                    bool ok = r.ExitCode == 0;
+                    RunnerForm page = r;
+                    Balloon(8000, L.T("ExitLock：", "ExitLock: ") + a.Title + (ok ? L.T(" 已完成", " done") : L.T(" 未全部完成", " did not all finish")),
+                        ok ? L.T("点击查看执行记录。", "Click to see the run.") : L.T("点击查看原因。", "Click to see why."),
+                        ok ? ToolTipIcon.Info : ToolTipIcon.Warning,
+                        () => { if (page != null && !page.IsDisposed) { ShowStatus(); _form.OpenRunner(page); } });
+                }
                 if (a.Key == "harden" || a.Key == "on" || a.Key == "setup-builtin") FolderAcl.Forget(); // deploy.ps1 tightens the folder too
                 RefreshNow();
                 if (done != null)
@@ -2041,7 +2066,7 @@ namespace ExitLock
                     if (!CoreUpdate.IsNewer(b, now))
                     {
                         _coreChecking = false;
-                        Dialog.Show(owner, CoreUpdate.UpToDateText(b, now), "ExitLock");
+                        Balloon(6000, L.T("内核已是最新版本", "The core is up to date"), CoreUpdate.UpToDateText(b, now), ToolTipIcon.Info);
                         return;
                     }
                     DialogResult r = Dialog.Show(owner,
@@ -2181,8 +2206,16 @@ namespace ExitLock
         /// Asks GitHub for the latest release. <paramref name="asked"/> (检查更新): says what it
         /// found, and offers the update; otherwise a balloon, once per new version.
         /// </summary>
+        bool _updateChecking; // a 检查更新 the user asked for is under way (one at a time: two would offer the update twice)
+
         public void CheckForUpdate(bool asked, IWin32Window owner)
         {
+            if (asked)
+            {
+                if (_updateChecking) return;
+                _updateChecking = true;
+                Balloon(4000, L.T("正在检查 ExitLock 更新…", "Checking for an ExitLock update…"), L.T("结果出来后会提示。", "You are told what it finds."), ToolTipIcon.Info);
+            }
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Release r = null;
@@ -2195,6 +2228,7 @@ namespace ExitLock
 
         void OnUpdateChecked(Release r, Exception err, bool asked, IWin32Window owner)
         {
+            if (asked) _updateChecking = false;
             if (r != null)
             {
                 _update = Updater.IsNewer(r) ? r : null;
@@ -2216,8 +2250,8 @@ namespace ExitLock
                 return;
             }
             if (_update == null)
-                Dialog.Show(owner, L.T("当前版本 ", "This version, ") + App.Version + L.T(" 已是 GitHub 上的最新版本。", ", is the latest on GitHub."), L.T("ExitLock · 已是最新版本", "ExitLock · Up to date"),
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Balloon(6000, L.T("ExitLock 已是最新版本", "ExitLock is up to date"),
+                    L.T("当前版本 ", "This version, ") + App.Version + L.T(" 已是 GitHub 上的最新版本。", ", is the latest on GitHub."), ToolTipIcon.Info);
             else StartUpdate(owner);
         }
 

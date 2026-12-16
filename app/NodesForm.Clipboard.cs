@@ -117,16 +117,15 @@ namespace ExitLock
             if (!_ed.Dirty) { ApplySwitches(); return; }
             if (_ed.ChangedOnDisk())
             {
-                Dialog.Show(this,
-                    L.T("配置文件刚被其他程序修改过，本次未保存。\n\n请点击「撤销改动」重新读取后再修改。", "The profile was just changed by another program, so nothing was saved.\n\nClick Undo changes to read it again, then make your changes once more."),
-                    "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                // said on the page, where the Undo button it names is
+                Status(L.T("配置文件刚被其他程序修改过，本次未保存。请点击「撤销改动」重新读取后再修改。", "The profile was just changed by another program, so nothing was saved. Click Undo changes to read it again, then make your changes once more."), false);
                 return;
             }
             // one profile writer at a time (订阅更新 may be applying a subscription on its own, or 一键补齐 its profile step)
             _applyTicket = ProfileApply.TryEnter("nodes");
             if (_applyTicket == 0)
             {
-                Dialog.Show(this, ProfileApply.BusyText, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Status(ProfileApply.BusyText, false); // as for a switch (ApplySwitches): on the page, no dialog
                 return;
             }
             if (_app != null) _app.ExpectExitChange();
