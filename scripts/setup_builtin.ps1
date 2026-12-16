@@ -163,7 +163,7 @@ while ($true) {
         Write-Host ('setup: still waiting for the core to be ready (' + [int](($now - $installedAt).TotalSeconds) + ' s of at most ' + $limit + ' s); the setup wizard shows which check is not passing yet')
         $nextNote = $now.AddSeconds(30)
     }
-    Start-Sleep -Seconds 2
+    Start-Sleep -Milliseconds 500 # reading the word file is cheap: turn protection on as soon as the wizard says go
 }
 if ($word -eq 'cancel') {
     Write-Host 'FAIL: setup: protection not turned on: the setup wizard was closed, or its wait was stopped. The built-in core is installed; turn protection on from ExitLock (exit code 20).'

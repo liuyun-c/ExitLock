@@ -45,6 +45,7 @@ namespace ExitLock
         readonly Panel _host;
         readonly FlatButton _back, _next, _cancel;
         readonly Timer _poll;
+        readonly Timer _clipPoll = new Timer { Interval = 1000 }; // 节点信息 open: a link copied now still fills the box
         readonly List<Control> _pages = new List<Control>();
         readonly int _cw; // content width
         int _page;
@@ -305,6 +306,7 @@ namespace ExitLock
 
             _poll = new Timer { Interval = 3000 };
             _poll.Tick += (s, e) => Poll();
+            _clipPoll.Tick += (s, e) => { if (_page == 2 && ContainsFocus) FillFromClipboard(); };
             ShowSteps();
             AutoPickMode(); // the mode follows from the boxes
             if (!_preview)
@@ -541,7 +543,8 @@ namespace ExitLock
             int num = ExpressStep(_page) + 1, of = ExpressSteps.Length;
             _subtitle.Text = sub.Length > 0 ? L.T("第 ", "Step ") + num + L.T(" 步，共 ", " of ") + of + L.T(" 步 · ", " · ") + sub : "";
             ShowSteps();
-            if (_page == 2) { ShowNodeBoxes(); RenderModeLine(); FillFromClipboard(); }
+            if (_page == 2) { ShowNodeBoxes(); RenderModeLine(); FillFromClipboard(); _clipPoll.Start(); }
+            else _clipPoll.Stop();
             if (_page == 3) { RenderSummary(); RenderPhases(); }
             if (_page == 6) _p6Jump.Visible = _mode == Mode.Jump;
             if (_page == 4) RenderTunTexts();
@@ -643,6 +646,7 @@ namespace ExitLock
             SetupCancel(); // the setup run, if waiting for the word to go on, ends after the install
             _poll.Stop();
             _poll.Dispose();
+            _clipPoll.Dispose();
             _subTimer.Stop();
             _subTimer.Dispose();
             _subGen++; // a download still running is dropped
@@ -1378,6 +1382,8 @@ namespace ExitLock
                 Phase(2, Mark.Ok, PhaseNames[2]);
                 UpdateButtons();
                 Go(6);
+                // all passed: the wizard's last page in front again (the run's page has nothing red to show)
+                if (_app != null) _app.BringForward(false);
                 OfferImportedDirectApps();
                 return;
             }

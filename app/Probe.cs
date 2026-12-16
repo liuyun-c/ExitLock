@@ -757,12 +757,7 @@ namespace ExitLock
             Task<TraceResult> gemini = outward && AiGate.ServiceOn(AiService.Gemini) ? Task.Run(() => (TraceResult)timed("gemini", () => Conns.Trace(AiService.Gemini.RouteHost))()) : null;
             // the two ways out at the same time (they do not depend on each other)
             Task<ExitInfo> domestic = Task.Run(() => (ExitInfo)timed("domestic", () => CheckDomestic())());
-            st.Overseas = CheckOverseas(OverseasUrl);
-            if (!st.Overseas.Ok)
-            {
-                ExitInfo fb = CheckOverseas(OverseasFallbackUrl);
-                if (fb.Ok) st.Overseas = fb;
-            }
+            st.Overseas = OverseasHedged();
             done["overseas"] = clock.ElapsedMilliseconds;
             try { st.Domestic = domestic.Result; }
             catch (Exception e) { st.Domestic = new ExitInfo { Ok = false, Error = e.GetBaseException().Message }; }
@@ -1017,6 +1012,30 @@ namespace ExitLock
             catch (Exception ex) { e.Error = Short(ex); }
             return e;
         }
+
+        /// <summary>
+        /// The overseas exit from the primary address, with the fallback started once the primary has
+        /// not answered within <see cref="HedgeMs"/> (or failed): the first good answer counts, so a
+        /// stalled primary no longer holds the verdict for its whole 8 s timeout before the fallback
+        /// even starts. With both failing, the primary's error is kept, as before.
+        /// </summary>
+        static ExitInfo OverseasHedged()
+        {
+            Task<ExitInfo> primary = Task.Run(() => CheckOverseas(OverseasUrl));
+            if (primary.Wait(HedgeMs) && primary.Result.Ok) return primary.Result;
+            Task<ExitInfo> fallback = Task.Run(() => CheckOverseas(OverseasFallbackUrl));
+            var left = new List<Task<ExitInfo>> { primary, fallback };
+            while (left.Count > 0)
+            {
+                int i = Task.WaitAny(left.ToArray());
+                Task<ExitInfo> t = left[i];
+                left.RemoveAt(i);
+                if (t.Status == TaskStatus.RanToCompletion && t.Result.Ok) return t.Result;
+            }
+            return primary.Status == TaskStatus.RanToCompletion ? primary.Result : new ExitInfo { Ok = false, Error = "overseas check failed" };
+        }
+
+        const int HedgeMs = 2500;
 
         static ExitInfo CheckOverseas(string url)
         {

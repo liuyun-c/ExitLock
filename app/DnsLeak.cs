@@ -56,11 +56,20 @@ namespace ExitLock
         public static DnsState Check(string forIp, bool guarded)
         {
             var d = new DnsState { Time = DateTime.Now, ForIp = forIp ?? "", Guarded = guarded };
-            CheckFakeIp(d);
+            // the fake-ip lookup (up to 5 s) beside the bash.ws test, not before it (they set different fields)
+            Task fake = Task.Run(() => CheckFakeIp(d));
+            CheckServers(d);
+            try { fake.Wait(7000); } catch { }
+            return d;
+        }
+
+        /// <summary>The DNS servers that bash.ws saw resolve this PC's lookups.</summary>
+        static void CheckServers(DnsState d)
+        {
             try
             {
                 string id = Probe.HttpGet(IdUrl, 8000).Trim();
-                if (!Regex.IsMatch(id, "^[0-9a-zA-Z]{6,64}$")) { d.Error = L.T("返回内容无法识别", "Unrecognized response"); return d; }
+                if (!Regex.IsMatch(id, "^[0-9a-zA-Z]{6,64}$")) { d.Error = L.T("返回内容无法识别", "Unrecognized response"); return; }
                 // The names only have to be looked up: the answers do not matter.
                 Task[] asks = Enumerable.Range(1, 3).Select(i => Task.Run(() =>
                 {
@@ -70,7 +79,7 @@ namespace ExitLock
                 System.Threading.Thread.Sleep(1000); // its name servers report shortly after the lookups
                 string json = Probe.HttpGet(ResultUrl + id + "?json", 10000);
                 var list = new JavaScriptSerializer().DeserializeObject(json) as object[];
-                if (list == null) { d.Error = L.T("返回内容无法识别", "Unrecognized response"); return d; }
+                if (list == null) { d.Error = L.T("返回内容无法识别", "Unrecognized response"); return; }
                 foreach (object o in list)
                 {
                     var e = o as Dictionary<string, object>;
@@ -88,7 +97,6 @@ namespace ExitLock
                 d.Ok = true;
             }
             catch (Exception ex) { d.Error = Probe.Short(ex); }
-            return d;
         }
 
         /// <summary>

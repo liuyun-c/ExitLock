@@ -445,7 +445,7 @@ namespace ExitLock
                 string note = ""; // (the built-in core keeps the choice itself, across restarts)
 
                 ExitState xs = null;
-                try { xs = Probe.Exits(); } catch { }
+                try { xs = Probe.Exits(slow: false, lookups: false); } catch { } // the IP and its country are all this message shows; the overview's own check does the rest
                 bool good = xs != null && xs.Overseas != null && xs.Overseas.Ok && !Probe.IsLeak(xs);
                 string ip = xs != null && xs.Overseas != null && xs.Overseas.Ok
                     ? L.T("海外出口：", "Overseas exit: ") + xs.Overseas.Country + " " + xs.Overseas.Ip + (Probe.IsLeak(xs) ? L.T("  ✗ 疑似国内 IP，请检查", "  ✗ looks like a domestic IP: check it!") : "")
