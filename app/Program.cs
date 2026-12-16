@@ -1052,25 +1052,25 @@ namespace ExitLock
 
             // LogTail: a log read again gives only the lines added since; a rewritten one is read from the top
             {
-                string tf = Path.Combine(Path.GetTempPath(), "exitlock-tail-" + Guid.NewGuid().ToString("N") + ".log");
+                string ltFile = Path.Combine(Path.GetTempPath(), "exitlock-tail-" + Guid.NewGuid().ToString("N") + ".log");
                 try
                 {
-                    var tail = new LogTail(tf);
-                    bool all;
-                    File.WriteAllText(tf, "2026-01-01 a\r\n2026-01-01 b\n2026-01-01 c", new UTF8Encoding(true));
-                    var r1 = tail.Read(out all);
-                    bool first = all && r1.Count == 2 && r1[0] == "2026-01-01 a" && r1[1] == "2026-01-01 b";
-                    File.AppendAllText(tf, "\n2026-01-02 d\n", new UTF8Encoding(false));
-                    var r2 = tail.Read(out all);
-                    bool grown = !all && r2.Count == 2 && r2[0] == "2026-01-01 c" && r2[1] == "2026-01-02 d";
-                    var r3 = tail.Read(out all);
-                    bool none = !all && r3.Count == 0;
-                    File.WriteAllText(tf, "2026-01-02 d\n2026-01-02 e and some more to be longer than before\n", new UTF8Encoding(false));
-                    var r4 = tail.Read(out all);
-                    bool rewritten = all && r4.Count == 2 && r4[0] == "2026-01-02 d";
-                    check(first && grown && none && rewritten, "log tail: new lines only, a rewritten log from the top (" + first + grown + none + rewritten + ")");
+                    var ltTail = new LogTail(ltFile);
+                    bool ltAll;
+                    File.WriteAllText(ltFile, "2026-01-01 a\r\n2026-01-01 b\n2026-01-01 c", new UTF8Encoding(true));
+                    var ltR1 = ltTail.Read(out ltAll);
+                    bool ltFirst = ltAll && ltR1.Count == 2 && ltR1[0] == "2026-01-01 a" && ltR1[1] == "2026-01-01 b";
+                    File.AppendAllText(ltFile, "\n2026-01-02 d\n", new UTF8Encoding(false));
+                    var ltR2 = ltTail.Read(out ltAll);
+                    bool ltGrown = !ltAll && ltR2.Count == 2 && ltR2[0] == "2026-01-01 c" && ltR2[1] == "2026-01-02 d";
+                    var ltR3 = ltTail.Read(out ltAll);
+                    bool ltNone = !ltAll && ltR3.Count == 0;
+                    File.WriteAllText(ltFile, "2026-01-02 d\n2026-01-02 e and some more to be longer than before\n", new UTF8Encoding(false));
+                    var ltR4 = ltTail.Read(out ltAll);
+                    bool ltRewritten = ltAll && ltR4.Count == 2 && ltR4[0] == "2026-01-02 d";
+                    check(ltFirst && ltGrown && ltNone && ltRewritten, "log tail: new lines only, a rewritten log from the top (" + ltFirst + ltGrown + ltNone + ltRewritten + ")");
                 }
-                finally { try { File.Delete(tf); } catch { } }
+                finally { try { File.Delete(ltFile); } catch { } }
             }
 
             ExitChecks(check); // Program.ExitChecks.cs
