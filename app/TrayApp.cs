@@ -262,6 +262,7 @@ namespace ExitLock
             if (e.Mode == PowerModes.Resume)
             {
                 Interlocked.Exchange(ref _resumedAt, DateTime.UtcNow.Ticks);
+                Probe.MarkResumed();
                 Post(() =>
                 {
                     // the exits as seen before the sleep no longer hold (nor does a check started then)
@@ -1494,7 +1495,7 @@ namespace ExitLock
 
         // ------------------------------------------------------------ styling
 
-        static void StyleFor(Verdict v, out Color color, out Glyph glyph)
+        internal static void StyleFor(Verdict v, out Color color, out Glyph glyph)
         {
             switch (v.Severity)
             {

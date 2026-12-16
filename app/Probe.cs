@@ -330,7 +330,7 @@ namespace ExitLock
             string err;
             string path = ProfileEditor.CurrentProfilePath(out err);
             if (path == null || !File.Exists(path)) return null;
-            ProfileEditor ed = ProfileEditor.Load(path);
+            ProfileEditor ed = ProfileEditor.LoadForReading(path);
             if (ed.Problem != null || string.IsNullOrEmpty(ed.ExitGroup)) return null;
             List<string> all;
             string now = CoreApi.GroupNow(ed.ExitGroup, out all);
@@ -1240,8 +1240,17 @@ namespace ExitLock
             return x != null && x.Route != null && x.Route.Jump != null && x.Route.Residential == null;
         }
 
+        static long _resumedTicks; // UTC ticks of the last wake from sleep (0: none)
+
+        /// <summary>Called on a wake from sleep: the watchdog's last run is from before the sleep for a minute or so.</summary>
+        public static void MarkResumed() { System.Threading.Interlocked.Exchange(ref _resumedTicks, DateTime.UtcNow.Ticks); }
+
         public static bool WatchdogStale(LocalState l)
         {
+            // just woken from sleep: the watchdog's next run (every minute) has not come yet, so its last
+            // line is from before the sleep; no warning for the first 3 minutes
+            long t = System.Threading.Interlocked.Read(ref _resumedTicks);
+            if (t != 0 && (DateTime.UtcNow - new DateTime(t, DateTimeKind.Utc)).TotalMinutes < 3) return false;
             return !l.WatchdogLast.HasValue ||
                    (DateTime.Now - l.WatchdogLast.Value).TotalMinutes > WatchdogStaleMinutes;
         }

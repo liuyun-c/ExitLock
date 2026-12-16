@@ -196,7 +196,7 @@ namespace ExitLock
                 string err;
                 string path = ProfileEditor.CurrentProfilePath(out err);
                 if (path == null || !File.Exists(path)) { _keys = new Dictionary<string, string>(StringComparer.Ordinal); return; }
-                ProfileEditor ed = ProfileEditor.Load(path);
+                ProfileEditor ed = ProfileEditor.LoadForReading(path);
                 var keys = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (ed.Problem == null) foreach (ExitEntry x in ed.Exits) keys[x.Name] = Traffic.Key(x);
                 _keys = keys;

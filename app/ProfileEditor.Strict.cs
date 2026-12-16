@@ -22,14 +22,34 @@ namespace ExitLock
         /// domestic STUN servers for ExitLock itself only (any program may not use them, or a page's
         /// WebRTC would learn the real IP from them). LAN, the time servers, the subscription and
         /// residential addresses, and the rules above stay as they are.
+        /// TCP's rule comes before the STUN rule: that rule only ever matches UDP, and it is the one rule
+        /// that needs the program behind a connection, which the core finds by reading the system's
+        /// whole connection table. In this order a TCP connection never asks for it.
         /// </summary>
         public List<string> StrictRules()
         {
-            string stun = string.Join(",", Stun.DomesticServers.Select(s => "(DOMAIN," + s.Split(':')[0] + ")"));
             return new List<string>
             {
                 "DOMAIN," + new Uri(Probe.DomesticUrl).Host + ",DIRECT",
-                "AND,((NETWORK,UDP),(PROCESS-NAME,ExitLock.exe),(OR,(" + stun + "))),DIRECT",
+                "NETWORK,TCP," + ExitGroup,
+                StunRule(),
+                UdpRejectRule,
+            };
+        }
+
+        static string StunRule()
+        {
+            string stun = string.Join(",", Stun.DomesticServers.Select(s => "(DOMAIN," + s.Split(':')[0] + ")"));
+            return "AND,((NETWORK,UDP),(PROCESS-NAME,ExitLock.exe),(OR,(" + stun + "))),DIRECT";
+        }
+
+        /// <summary>The same rules in the order earlier versions wrote them (TCP last): still read as 严格模式.</summary>
+        List<string> StrictRulesBefore()
+        {
+            return new List<string>
+            {
+                "DOMAIN," + new Uri(Probe.DomesticUrl).Host + ",DIRECT",
+                StunRule(),
                 UdpRejectRule,
                 "NETWORK,TCP," + ExitGroup,
             };
@@ -50,14 +70,23 @@ namespace ExitLock
             {
                 if (!IsStrictMark(_lines[i])) continue;
                 lines.Add(i);
-                List<string> want = StrictRules();
-                int k = _ruleLines.IndexOf(i + 1);
-                for (int w = 0; w < want.Count && k >= 0 && k < _rules.Count && _ruleLines[k] == i + 1 + w; w++, k++)
-                {
-                    if (!string.Equals(_rules[k].Trim(), want[w], StringComparison.OrdinalIgnoreCase)) break;
-                    lines.Add(_ruleLines[k]);
-                }
+                // this version's order, or the one before it (TCP last): whichever matches more of the rules
+                List<int> now = StrictMatch(i, StrictRules()), before = StrictMatch(i, StrictRulesBefore());
+                lines.AddRange(before.Count > now.Count ? before : now);
                 break;
+            }
+            return lines;
+        }
+
+        /// <summary>The lines of the rules right after the comment at <paramref name="mark"/> that are <paramref name="want"/>, in order.</summary>
+        List<int> StrictMatch(int mark, List<string> want)
+        {
+            var lines = new List<int>();
+            int k = _ruleLines.IndexOf(mark + 1);
+            for (int w = 0; w < want.Count && k >= 0 && k < _rules.Count && _ruleLines[k] == mark + 1 + w; w++, k++)
+            {
+                if (!string.Equals(_rules[k].Trim(), want[w], StringComparison.OrdinalIgnoreCase)) break;
+                lines.Add(_ruleLines[k]);
             }
             return lines;
         }

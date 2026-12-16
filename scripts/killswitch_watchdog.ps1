@@ -542,10 +542,28 @@ try {
             if ($drops.Count -gt 0) {
                 $lines = @(Format-Blocked $drops)
                 [System.IO.File]::AppendAllText($blockedLog, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
-                # Kept to about the last 30 days of lines (the app shows 30 days).
+                # Kept to about the last 30 days of lines (the app shows 30 days): past 2 MB, the last 1 MB
+                # from the first whole line on, read as bytes (no 15000 lines through Get-Content) and
+                # swapped in whole, so the app's Records page never reads half a file.
                 if ((Get-Item -LiteralPath $blockedLog).Length -gt 2MB) {
-                    $keep = @(Get-Content -LiteralPath $blockedLog -Encoding UTF8 | Select-Object -Last 15000)
-                    [System.IO.File]::WriteAllLines($blockedLog, [string[]]$keep, (New-Object System.Text.UTF8Encoding($false)))
+                    $keepBytes = 1MB
+                    $buf = New-Object byte[] $keepBytes
+                    $got = 0
+                    $fs = [System.IO.File]::Open($blockedLog, 'Open', 'Read', 'ReadWrite')
+                    try {
+                        [void]$fs.Seek(-$keepBytes, 'End')
+                        while ($got -lt $keepBytes) { $r = $fs.Read($buf, $got, $keepBytes - $got); if ($r -le 0) { break }; $got += $r }
+                    } finally { $fs.Dispose() }
+                    $start = [Array]::IndexOf($buf, [byte]10) + 1
+                    if ($start -gt 0 -and $start -lt $got) {
+                        $tmpLog = $blockedLog + '.new'
+                        $out = [System.IO.File]::Create($tmpLog)
+                        try { $out.Write($buf, $start, $got - $start) } finally { $out.Dispose() }
+                        try { [System.IO.File]::Replace($tmpLog, $blockedLog, $null) } catch {
+                            Remove-Item -LiteralPath $tmpLog -Force -ErrorAction SilentlyContinue
+                            Log ('blocked.log not trimmed: ' + $_.Exception.Message)
+                        }
+                    }
                 }
                 # the newest event read, so the next run starts after it
                 $until = ($drops | Sort-Object Time | Select-Object -Last 1).Time.AddTicks(1)

@@ -296,8 +296,27 @@ namespace ExitLock
         /// The stops and the links between them (one fewer). <paramref name="linkMarks"/> colors a cut
         /// (Warn: blocked on purpose; Fail: broken); <paramref name="leak"/>, when set, is the leak's label.
         /// </summary>
+        string _setKey; // what the last Set showed: the window sets the map every 10 s, mostly unchanged
+
+        static string KeyOf(Stop[] stops, Link[] links, Mark[] linkMarks, string[] linkNotes, string leak)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (Stop s in stops ?? new Stop[0])
+                sb.Append((int)s.Glyph).Append('\u0001').Append(s.Title).Append('\u0001').Append(s.Line1).Append('\u0001').Append(s.Line2).Append('\u0001').Append((int)s.Mark).Append('\u0002');
+            foreach (Link l in links ?? new Link[0]) sb.Append((int)l).Append(',');
+            sb.Append('\u0002');
+            foreach (Mark m in linkMarks ?? new Mark[0]) sb.Append((int)m).Append(',');
+            sb.Append('\u0002');
+            foreach (string t in linkNotes ?? new string[0]) sb.Append(t).Append('\u0001');
+            sb.Append('\u0002').Append(leak);
+            return sb.ToString();
+        }
+
         public void Set(Stop[] stops, Link[] links, Mark[] linkMarks, string[] linkNotes, string leak)
         {
+            string key = KeyOf(stops, links, linkMarks, linkNotes, leak);
+            if (key == _setKey && Height == HeightNeeded()) { UpdateTimer(); return; }
+            _setKey = key;
             _stops = stops;
             _links = links;
             _linkMarks = linkMarks;
@@ -343,7 +362,36 @@ namespace ExitLock
 
         int TopRoom { get { return _leak != null ? Ui.Px(40) : Ui.Px(6); } }
         int D { get { return Ui.Px(46); } }
-        static int LineH(Font f) { return TextRenderer.MeasureText("中", f).Height; }
+        // a line's height per font (and scale), measured once: OnPaint asks 25 times a second
+        static readonly Dictionary<string, int> _lineH = new Dictionary<string, int>();
+        static int LineH(Font f)
+        {
+            string key = f.Name + "|" + f.Size + "|" + (int)f.Unit + "|" + (int)f.Style + "|" + Ui.Px(1000);
+            int h;
+            lock (_lineH)
+            {
+                if (_lineH.TryGetValue(key, out h)) return h;
+                h = TextRenderer.MeasureText("中", f).Height;
+                if (_lineH.Count > 64) _lineH.Clear();
+                _lineH[key] = h;
+                return h;
+            }
+        }
+
+        // the stops' icon font, made once per scale (not one per stop per frame)
+        Font _iconFont;
+        int _iconScale = -1;
+        Font IconFont14()
+        {
+            int k = Ui.Px(1000);
+            if (k != _iconScale)
+            {
+                if (_iconFont != null) _iconFont.Dispose();
+                _iconFont = Theme.IconFont(14f);
+                _iconScale = k;
+            }
+            return _iconFont;
+        }
 
         int HeightNeeded()
         {
@@ -380,7 +428,11 @@ namespace ExitLock
                 }
             }
 
-            if (_leak != null) DrawLeak(g, cx[0], cx[n - 1], cy - d / 2f);
+            // a frame of the moving dots repaints only their band: what lies wholly above or below it
+            // (the leak's arc, the texts, the strip of nodes) is left as it is
+            Rectangle clip = e.ClipRectangle;
+            bool textsToo = clip.Bottom > (int)(cy + d / 2f) + Ui.Px(12) - 1;
+            if (_leak != null && clip.Top <= (int)Math.Ceiling(cy - d / 2f)) DrawLeak(g, cx[0], cx[n - 1], cy - d / 2f);
 
             // the stops
             const TextFormatFlags one = TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
@@ -395,9 +447,9 @@ namespace ExitLock
                         g.FillEllipse(halo, r.X - Ui.Px(6), r.Y - Ui.Px(6), r.Width + Ui.Px(12), r.Height + Ui.Px(12));
                 using (var b = new SolidBrush(wait ? Theme.Hover : Theme.Tint(c, 0.8f))) g.FillEllipse(b, r);
                 using (var pen = new Pen(wait ? Theme.BorderStrong : c, 1.5f)) g.DrawEllipse(pen, r);
-                using (Font f = Theme.IconFont(14f))
-                    Theme.DrawGlyph(g, s.Glyph, f, c, Rectangle.Round(r));
+                Theme.DrawGlyph(g, s.Glyph, IconFont14(), c, Rectangle.Round(r));
 
+                if (!textsToo) continue;
                 int tw = (int)col - Ui.Px(12), tx = (int)(cx[i] - tw / 2f);
                 int y = (int)r.Bottom + Ui.Px(12);
                 int th = LineH(Theme.Strong), bh = LineH(Theme.Body), sh = LineH(Theme.Small);
@@ -408,7 +460,7 @@ namespace ExitLock
                 y += bh;
                 TextRenderer.DrawText(g, s.Line2, Theme.Small, new Rectangle(tx, y, tw, sh), Theme.Muted, one);
             }
-            if (HasHops) DrawNodes(g);
+            if (HasHops && textsToo) DrawNodes(g);
         }
 
         /// <summary>One column of the strip under the map.</summary>
@@ -581,6 +633,7 @@ namespace ExitLock
             if (disposing)
             {
                 _timer.Dispose();
+                if (_iconFont != null) { _iconFont.Dispose(); _iconFont = null; }
                 // the window outlives this map (the overview is built again on a resize)
                 if (_form != null) { _form.Resize -= OnFormResize; _form = null; }
             }

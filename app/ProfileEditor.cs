@@ -212,6 +212,32 @@ namespace ExitLock
 
         public static ProfileEditor Load(string path) { return new ProfileEditor(path, File.ReadAllBytes(path)); }
 
+        static readonly object ReadLock = new object();
+        static string _readKey;
+        static ProfileEditor _read;
+
+        /// <summary>
+        /// The profile at <paramref name="path"/> for reading only (the exit check's route, the traffic
+        /// counts): parsed again only when the file changed (time or size). Never edit what it returns:
+        /// other readers share it. Everything it shows is set while parsing, so sharing it is safe.
+        /// </summary>
+        public static ProfileEditor LoadForReading(string path)
+        {
+            var fi = new FileInfo(path);
+            string key = fi.FullName + "|" + fi.LastWriteTimeUtc.Ticks + "|" + fi.Length;
+            lock (ReadLock)
+            {
+                if (key == _readKey && _read != null) return _read;
+            }
+            ProfileEditor ed = Load(path);
+            lock (ReadLock)
+            {
+                _read = ed;
+                _readKey = key;
+            }
+            return ed;
+        }
+
         public string ToText() { return string.Join(_newline, _lines); }
 
         public byte[] ToBytes()

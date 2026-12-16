@@ -10,21 +10,26 @@ namespace ExitLock
     /// keeps the file's attributes and permissions), as the built-in core's config and the traffic counts
     /// always were. A crash, a full disk or a power cut mid-write leaves the old file, not half a new one.
     /// Where the swap is refused twice (a program holds the file open without letting it be replaced), the
-    /// file is written in place as before.
+    /// file is written in place as before. The new file is flushed to the disk before the swap, so a power
+    /// cut just after it cannot leave an empty or zeroed file in the old one's place.
     /// </summary>
     static class AtomicFile
     {
         public static void WriteAllBytes(string path, byte[] bytes)
         {
             string tmp = path + ".new";
-            File.WriteAllBytes(tmp, bytes);
+            WriteFlushed(tmp, bytes);
             Swap(tmp, path);
         }
 
         public static void WriteAllText(string path, string text, Encoding encoding)
         {
             string tmp = path + ".new";
-            File.WriteAllText(tmp, text, encoding);
+            byte[] pre = encoding.GetPreamble(), body = encoding.GetBytes(text ?? "");
+            var bytes = new byte[pre.Length + body.Length];
+            Buffer.BlockCopy(pre, 0, bytes, 0, pre.Length);
+            Buffer.BlockCopy(body, 0, bytes, pre.Length, body.Length);
+            WriteFlushed(tmp, bytes);
             Swap(tmp, path);
         }
 
@@ -33,7 +38,17 @@ namespace ExitLock
         {
             string tmp = to + ".new";
             File.Copy(from, tmp, true);
+            try { using (var fs = new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) fs.Flush(true); } catch (IOException) { }
             Swap(tmp, to);
+        }
+
+        static void WriteFlushed(string tmp, byte[] bytes)
+        {
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
         }
 
         static void Swap(string tmp, string path)

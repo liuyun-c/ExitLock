@@ -73,7 +73,17 @@ function ConvertTo-CoreHost($H) {
 
 function Write-CoreHost($H, [string]$Path = $CoreHostFile) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
-    [IO.File]::WriteAllLines($Path, (ConvertTo-CoreHost $H), (New-Object System.Text.UTF8Encoding($false)))
+    # Written whole: to <file>.new, then swapped in, so the app never reads half a file.
+    $lines = ConvertTo-CoreHost $H
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    $tmp = $Path + '.new'
+    try {
+        [IO.File]::WriteAllLines($tmp, $lines, $enc)
+        if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, $null) } else { [IO.File]::Move($tmp, $Path) }
+    } catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllLines($Path, $lines, $enc)
+    }
 }
 
 # ExitLock's own core (scripts\core_install.ps1 puts it in place).

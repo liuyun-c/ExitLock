@@ -49,6 +49,8 @@ function Wait-Until([scriptblock]$Done, [int]$Seconds) {
 }
 
 function Test-TunUp {
+    # corehost.ps1's quick check (no CIM module to load while the user waits), Get-NetAdapter without it
+    if (Get-Command Test-AdapterUp -ErrorAction SilentlyContinue) { return (Test-AdapterUp ([string]$coreHost.tun)) }
     $a = Get-NetAdapter -Name ([string]$coreHost.tun) -ErrorAction SilentlyContinue
     return [bool]($a -and $a.Status -eq 'Up')
 }

@@ -115,6 +115,7 @@ namespace ExitLock
 
             // the verdict, with 隐藏 IP / 立即检查 and when it was checked (laid out in LayoutHero once the text is known)
             _hero = new HeroCard { Width = w, Height = Ui.Px(100), Margin = new Padding(0, 0, 0, Gap) };
+            _heroLook = _heroAll = null; // a new card: drawn and laid out whole on the next render
             _icon = new PictureBox { Size = Ui.Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
             _headline = new WrapLabel { AutoSize = true, Font = Theme.Display, BackColor = Color.Transparent, UseMnemonic = false };
             _route = new RouteMap { Width = w - Ui.Px(48) };
@@ -680,13 +681,22 @@ namespace ExitLock
                 case Severity.Bad: soft = Theme.BadSoft2; edge = Theme.Mix(Theme.BadSoft2, Theme.Bad, 0.3f); break;
                 default: soft = Theme.Hover; edge = Theme.Border; break;
             }
-            _hero.Tint = soft;
-            _hero.BorderColor = edge;
-            Image old = _icon.Image;
-            _icon.Image = TrayApp.BitmapFor(v, Ui.Px(52));
-            if (old != null) old.Dispose();
-            _headline.Text = v.Headline;
             Color hc = TrayApp.ColorFor(v);
+            Color ic; Glyph ig;
+            TrayApp.StyleFor(v, out ic, out ig);
+            // the card's own look (the route map under it is set on its own): drawn again only when it changed,
+            // not on every check (the window renders every 10 s)
+            string look = (int)v.Severity + "|" + ic.ToArgb() + "|" + (int)ig + "|" + Ui.Px(52) + "|" + soft.ToArgb() + "|" + edge.ToArgb();
+            if (look != _heroLook || _icon.Image == null)
+            {
+                _heroLook = look;
+                _hero.Tint = soft;
+                _hero.BorderColor = edge;
+                Image old = _icon.Image;
+                _icon.Image = TrayApp.BitmapFor(v, Ui.Px(52));
+                if (old != null) old.Dispose();
+            }
+            _headline.Text = v.Headline;
             // the tray's state colors, as text on the dark card
             _headline.ForeColor = hc == Icons.Green ? Theme.GoodText : hc == Icons.Amber ? Theme.WarnText : hc == Icons.Red ? Theme.BadText :
                                   hc == Icons.Brand ? Theme.Info : Theme.Text;
@@ -702,9 +712,14 @@ namespace ExitLock
             if (v.UpdateHelpers && !bannerHelpers) _heroShown.Add(_heroHelpers);
             foreach (FlatButton b in new[] { _heroMove, _heroHelpers, _heroGate }) b.Visible = _heroShown.Contains(b);
             DrawRoute(_l, _x);
+            string all = look + "|" + v.Headline + "|" + _headline.ForeColor.ToArgb() + "|" + _advice.Text + "|" +
+                         string.Join(",", _heroShown.Select(b => b.Text)) + "|" + _hero.Width;
+            if (all == _heroAll) return;
+            _heroAll = all;
             LayoutHero();
             _hero.Invalidate(true);
         }
+        string _heroLook, _heroAll; // what DrawHero last drew
 
         void LayoutHero()
         {

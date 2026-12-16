@@ -66,6 +66,14 @@ namespace ExitLock
 
         // ------------------------------------------------------------ core API
 
+        /// <summary>Where the header ends: the index of the first CR LF CR LF, or -1.</summary>
+        static int HeaderEnd(byte[] b, int len)
+        {
+            for (int i = 0; i + 3 < len; i++)
+                if (b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10) return i;
+            return -1;
+        }
+
         /// <summary>One request to the core API. Returns the response body ("" when empty), or null (status in <paramref name="status"/>).</summary>
         static string Call(string method, string path, string json, int timeoutMs, out int status)
         {
@@ -87,12 +95,14 @@ namespace ExitLock
                     c.Flush();
                     var ms = new MemoryStream();
                     if (!c.CopyToAsync(ms).Wait(timeoutMs)) return null;
-                    string resp = Encoding.UTF8.GetString(ms.ToArray());
-                    Match m = Regex.Match(resp, @"^HTTP/\d\.\d (\d{3})");
+                    // decoded from the stream's own buffer, the body only (no copies of a large /connections)
+                    byte[] buf = ms.GetBuffer();
+                    int len = (int)ms.Length;
+                    int head = HeaderEnd(buf, len);
+                    Match m = Regex.Match(Encoding.ASCII.GetString(buf, 0, Math.Min(len, head < 0 ? 64 : head)), @"^HTTP/\d\.\d (\d{3})");
                     if (m.Success) status = int.Parse(m.Groups[1].Value);
                     CallWorked();
-                    int body = resp.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-                    return body < 0 ? null : resp.Substring(body + 4);
+                    return head < 0 ? null : Encoding.UTF8.GetString(buf, head + 4, len - head - 4);
                 }
             }
             catch (Exception e)

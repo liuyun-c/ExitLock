@@ -629,13 +629,30 @@ namespace ExitLock
         /// <summary>ok: true ✓, false ✗, null no mark (gray text).</summary>
         public void Set(bool? ok, string text) { Set(ok == null ? Mark.None : Marks.Of(ok), text); }
 
+        // what the last Set drew with: the window sets every line every 10 s, most of them unchanged
+        Mark _setMark = (Mark)(-1);
+        string _setText;
+        Color? _setColor;
+        Font _setFont, _setTail;
+        bool _setIndent, _setQuiet;
+        int _setMin;
+
         public void Set(Mark mark, string text)
         {
+            text = text ?? "";
+            if (mark == _setMark && text == _setText && Text == text && TextColor == _setColor && Font == _setFont &&
+                TailFont == _setTail && Indent == _setIndent && QuietTail == _setQuiet && MinHeight == _setMin)
+            {
+                if (AutoHide) Visible = text.Length > 0;
+                return;
+            }
             _mark = mark;
-            Text = text ?? "";
+            Text = text;
             if (AutoHide) Visible = Text.Length > 0;
             Fit();
             Invalidate();
+            _setMark = mark; _setText = text; _setColor = TextColor; _setFont = Font; _setTail = TailFont;
+            _setIndent = Indent; _setQuiet = QuietTail; _setMin = MinHeight;
         }
 
         int MarkSize { get { return Ui.Px(16); } }

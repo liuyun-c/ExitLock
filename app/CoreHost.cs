@@ -69,7 +69,14 @@ namespace ExitLock
                     if (stamp != DateTime.MinValue)
                     {
                         try { h = Parse(File.ReadAllLines(FilePath, Encoding.UTF8)); }
-                        catch (Exception e) { App.Log("core-host.txt: " + e.Message); }
+                        catch (Exception e)
+                        {
+                            // a script writing the file right now, say: read it again next time, and keep
+                            // what was read before rather than taking the core for not installed
+                            App.Log("core-host.txt: " + e.Message);
+                            _stamp = DateTime.MinValue;
+                            if (_cached != null) return _cached;
+                        }
                     }
                     _cached = h ?? NotInstalled();
                     return _cached;
@@ -186,7 +193,13 @@ namespace ExitLock
         {
             foreach (string n in CoreProcs)
             {
-                try { if (System.Diagnostics.Process.GetProcessesByName(n).Length > 0) return true; } catch { }
+                try
+                {
+                    var ps = System.Diagnostics.Process.GetProcessesByName(n);
+                    foreach (var p in ps) p.Dispose();
+                    if (ps.Length > 0) return true;
+                }
+                catch { }
             }
             return false;
         }

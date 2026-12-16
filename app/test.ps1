@@ -477,9 +477,20 @@ if ($r.Code -ne 0 -or (Get-Content ($r.Out + '.summary.txt') -Raw -Encoding UTF8
     Write-Host 'FAIL edit-strict-on-off : turning strict mode on and off left a change'; $fail++
 } else { Write-Host 'PASS edit-strict-on-off (byte-identical to the generated profile)' }
 $r = Invoke-Edit 'edit-strict-order' $chainYaml @('strict=1')
-if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - GEOSITE,geolocation-!cn,Overseas\r?\n  # ExitLock strict[^\r\n]*\r?\n  - DOMAIN,myip\.ipip\.net,DIRECT\r?\n  - AND,\(\(NETWORK,UDP\),\(PROCESS-NAME,ExitLock\.exe\),\(OR,[^\r\n]*\)\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - NETWORK,TCP,Overseas\r?\n  - RULE-SET,loyalsoldier-direct,DIRECT') {
+if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - GEOSITE,geolocation-!cn,Overseas\r?\n  # ExitLock strict[^\r\n]*\r?\n  - DOMAIN,myip\.ipip\.net,DIRECT\r?\n  - NETWORK,TCP,Overseas\r?\n  - AND,\(\(NETWORK,UDP\),\(PROCESS-NAME,ExitLock\.exe\),\(OR,[^\r\n]*\)\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - RULE-SET,loyalsoldier-direct,DIRECT') {
     Write-Host 'FAIL edit-strict-order : the strict rules are not right after the overseas rule'; $fail++
 } else { Write-Host 'PASS edit-strict-order' }
+# Strict mode as earlier versions wrote it (TCP last, after the STUN rule that needs the process):
+# still read as on, and turned off whole.
+$strictNew = [IO.File]::ReadAllText($r.Out, [Text.Encoding]::UTF8)
+$strictOld = [regex]::Replace($strictNew, '(?m)^(  - NETWORK,TCP,Overseas\r?\n)(  - AND,[^\r\n]*\r?\n  - NETWORK,UDP,REJECT\r?\n)', '$2$1')
+$legacyYaml = Join-Path $work 'strict-earlier.yaml'
+[IO.File]::WriteAllText($legacyYaml, $strictOld, (New-Object Text.UTF8Encoding($false)))
+$r = Invoke-Edit 'edit-strict-legacy-off' $legacyYaml @('strict=0')
+$legacyOut = if ($r.Code -eq 0) { [IO.File]::ReadAllText($r.Out, [Text.Encoding]::UTF8) } else { '' }
+if ($strictOld -eq $strictNew -or $r.Code -ne 0 -or $legacyOut -match 'ExitLock strict|PROCESS-NAME|NETWORK,TCP,') {
+    Write-Host "FAIL edit-strict-legacy-off : code=$($r.Code) swapped=$($strictOld -ne $strictNew)"; $fail++
+} else { Write-Host 'PASS edit-strict-legacy-off (the old order is still strict mode, and goes whole)' }
 # Narrowing the NTP rule of a 0.14 profile gives exactly what the template generates.
 $r = Invoke-Edit 'edit-narrow-ntp-matches-template' $wideNtpYaml @('narrow-ntp=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {

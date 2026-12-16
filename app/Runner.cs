@@ -958,7 +958,15 @@ namespace ExitLock
             if (over && _proc != null && !_proc.HasExited)
             {
                 App.Log("quiet run " + _action.Key + ": still running after " + LimitMinutes + " min, stopped");
-                try { _proc.Kill(); } catch { }
+                // the whole tree: the wrapper's inner powershell would keep running after Kill()
+                try
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + _proc.Id)
+                    { UseShellExecute = false, CreateNoWindow = true };
+                    using (var k = System.Diagnostics.Process.Start(psi)) k.WaitForExit(5000);
+                }
+                catch { }
+                try { if (!_proc.HasExited) _proc.Kill(); } catch { }
             }
             else
             {
