@@ -98,10 +98,6 @@ function Test-CoreInstalling {
     return [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue |
         Where-Object { [string]$_.CommandLine -match '(core_install|deploy)\.ps1' })
 }
-# ExitLock's own core running without its TUN (it gave up creating the adapter, at startup
-# say: it keeps running, with only its proxy port). Started again once that has lasted 50 s (two
-# runs agree), then after 2, 4, 8, 16 and from then on 30 minutes. $Since: when first seen
-# (UTC), $Tries: starts so far, $Last: the last start (UTC). Returns note, wait or start.
 # Step 3's question for one watchdog task, read through the Task Scheduler's COM object: $true when it
 # must be registered again (missing, disabled, stops on battery, not SYSTEM at the highest level),
 # $false when it is fine, $null when COM could not tell (the caller asks Get-ScheduledTask then).
@@ -121,6 +117,10 @@ function Test-TaskNeedsRepair([string]$Name) {
         return $null
     }
 }
+# ExitLock's own core running without its TUN (it gave up creating the adapter, at startup
+# say: it keeps running, with only its proxy port). Started again once that has lasted 50 s (two
+# runs agree), then after 2, 4, 8, 16 and from then on 30 minutes. $Since: when first seen
+# (UTC), $Tries: starts so far, $Last: the last start (UTC). Returns note, wait or start.
 function Get-NoTunStep($Since, [int]$Tries, $Last, [datetime]$Now) {
     if (-not $Since -or $Since -gt $Now) { return 'note' }
     if (($Now - $Since).TotalSeconds -lt 50) { return 'wait' }

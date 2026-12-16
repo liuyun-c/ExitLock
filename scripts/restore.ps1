@@ -1,8 +1,9 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  Back to the state before ExitLock: the browsers' proxy (the browser lock), location and QUIC settings, Windows'
-  time zone settings, the watchdog and its tasks, the WFP filters, the helper scripts and the built-in core (its profile stays in
+  Back to the state before ExitLock: the browsers' proxy (the browser lock), location and QUIC
+  settings, Windows' time zone settings, the watchdog and its tasks, the WFP filters, the helper
+  scripts and the built-in core (its profile stays in
   C:\ProgramData\ExitLock\core). Clash Verge's start at login and its service come back as they were
   if installing the built-in core turned them off (core_install.ps1).
 #>
@@ -142,7 +143,7 @@ if (Test-Path -LiteralPath $locFile) {
     }
 }
 
-# 0a. Time zone (timezone_fix.ps1: the tray's time zone button, and its one-click finish after an
+# 0c. Time zone (timezone_fix.ps1: the tray's time zone button, and its one-click finish after an
 #     update): Windows' "Set time zone automatically" goes back to what it was (tzautoupdate's
 #     Start), and the zone too, but only while it is still the Taipei time ExitLock set: a zone the
 #     user picked since then stays. Only warnings here, as for the location above. The record goes
