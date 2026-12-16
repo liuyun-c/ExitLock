@@ -17,18 +17,19 @@ namespace ExitLock
     {
         public bool Helpers;     // pause.ps1 -Helpers (elevated)
         public bool Browsers;    // browsers_fix.ps1 (elevated)
+        public bool TimeZone;    // timezone_fix.ps1 -AutoOnly (elevated): on Taipei time with 自动设置时区 on
         public List<string> Profile = new List<string>(); // the profile's pending changes, as 管理节点 lists them
         public bool Mtu;         // the built-in core's config composed without the TUN mtu: composed again
 
         /// <summary>The profile is written or the core's config composed again: the network drops for a few seconds.</summary>
         public bool ProfileStep { get { return Profile.Count > 0 || Mtu; } }
-        public bool NeedsAdmin { get { return Helpers || Browsers; } }
-        public int Count { get { return (Helpers ? 1 : 0) + (Browsers ? 1 : 0) + (ProfileStep ? 1 : 0); } }
+        public bool NeedsAdmin { get { return Helpers || Browsers || TimeZone; } }
+        public int Count { get { return (Helpers ? 1 : 0) + (Browsers ? 1 : 0) + (TimeZone ? 1 : 0) + (ProfileStep ? 1 : 0); } }
 
         /// <summary>Which items, and the profile's changes: the same key means the same offer (told once, hidden by 稍后).</summary>
         public string Key
         {
-            get { return (Helpers ? "h" : "") + (Browsers ? "b" : "") + (Mtu ? "m" : "") + "|" + string.Join("|", Profile); }
+            get { return (Helpers ? "h" : "") + (Browsers ? "b" : "") + (TimeZone ? "t" : "") + (Mtu ? "m" : "") + "|" + string.Join("|", Profile); }
         }
 
         /// <summary>One line per item, for the overview's banner.</summary>
@@ -37,6 +38,7 @@ namespace ExitLock
             var lines = new List<string>();
             if (Helpers) lines.Add(L.T("更新自愈任务：系统计划任务改用本版本的脚本", "Update the watchdog: the scheduled tasks run this version's scripts"));
             if (Browsers) lines.Add(L.T("补全浏览器设置：Chrome、Edge 的新策略（关闭 QUIC 等）", "Fix the browser settings: the new Chrome and Edge policies (QUIC off and others)"));
+            if (TimeZone) lines.Add(L.T("关闭 Windows 的自动设置时区：以免自动改回北京时间", "Turn off Windows' automatic time zone, so Beijing time does not come back by itself"));
             if (ProfileStep)
             {
                 var items = new List<string>(Profile.Take(2));
@@ -104,6 +106,7 @@ namespace ExitLock
             {
                 Helpers = scripts && l.HelpersOutdated,
                 Browsers = scripts && BrowsersIncomplete(l),
+                TimeZone = scripts && l.TaipeiAutoZone,
             };
             if (canEditProfile && l.TunUp && l.ServiceRunning)
             {

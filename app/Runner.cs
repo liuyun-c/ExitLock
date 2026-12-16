@@ -318,6 +318,26 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// 时区 → 改为台北时区 while Windows sets the zone by itself, or 关闭自动设置时区 (<paramref name="autoOnly"/>):
+        /// 自动设置时区 off (tzautoupdate) and, unless <paramref name="autoOnly"/>, the zone set to Taipei time
+        /// (scripts\timezone_fix.ps1, elevated). 自动设置时间 (the clock's sync) stays on.
+        /// </summary>
+        public static ScriptAction TimeZoneFix(bool autoOnly)
+        {
+            return new ScriptAction
+            {
+                Key = "timezone", Title = autoOnly ? L.T("关闭自动设置时区", "Turn off automatic time zone") : L.T("改为台北时区", "Use Taipei time"),
+                Script = RepoScript("timezone_fix.ps1"), Args = autoOnly ? "-AutoOnly" : "", Elevated = true,
+                Running = autoOnly ? L.T("正在关闭 Windows 的自动设置时区…", "Turning off Windows' automatic time zone…")
+                                   : L.T("正在关闭 Windows 的自动设置时区，并改为台北时区…", "Turning off Windows' automatic time zone and setting Taipei time…"),
+                Success = (autoOnly ? L.T("已关闭自动设置时区：Windows 不会再自动改回北京时间。", "Automatic time zone is off: Windows will not put Beijing time back by itself.")
+                                    : L.T("已改为台北时区，并关闭了自动设置时区。", "Windows now uses Taipei time, and automatic time zone is off.")) +
+                          L.T("自动设置时间保持开启。已打开的网页需要刷新后才会读到新的时区。", " Set time automatically stays on. Pages already open read the new zone once reloaded."),
+                Failure = L.T("未完成，请查看日志中的 FAIL 行。", "It did not finish; see the FAIL lines in the log."),
+            };
+        }
+
+        /// <summary>
         /// WebRTC → 补全浏览器设置: the browser step of 开启保护 alone (scripts\browsers.ps1's
         /// Set-BrowserWebRtc): the Chrome and Edge policies (QuicAllowed too), and user.js of each Firefox profile of the
         /// user in <paramref name="appData"/>.
@@ -335,21 +355,22 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// 一键补齐 after an update: 更新自愈任务 and/or 补全浏览器设置 in one administrator run
-        /// (scripts\post_update.ps1 runs pause.ps1 -Helpers and browsers_fix.ps1 one after the other).
+        /// 一键补齐 after an update: 更新自愈任务, 补全浏览器设置 and/or 关闭自动设置时区 in one administrator run
+        /// (scripts\post_update.ps1 runs pause.ps1 -Helpers, browsers_fix.ps1 and timezone_fix.ps1 -AutoOnly one after the other).
         /// <paramref name="profileNext"/>: the tray applies the profile after it (no administrator needed).
         /// </summary>
-        public static ScriptAction FinishUpdate(bool helpers, bool browsers, string appData, bool profileNext)
+        public static ScriptAction FinishUpdate(bool helpers, bool browsers, bool timeZone, string appData, bool profileNext)
         {
             var what = new List<string>();
             if (helpers) what.Add(L.T("更新自愈任务", "updating the watchdog"));
             if (browsers) what.Add(L.T("补全浏览器设置", "fixing the browser settings"));
+            if (timeZone) what.Add(L.T("关闭自动设置时区", "turning off automatic time zone"));
             string list = string.Join(L.T("、", " and "), what);
             string cap = list.Length > 0 ? char.ToUpperInvariant(list[0]) + list.Substring(1) : list;
             return new ScriptAction
             {
                 Key = "after-update", Title = L.T("更新后补齐设置", "Finish the update"), Script = RepoScript("post_update.ps1"),
-                Args = (helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + "-AppData " + Quote(appData),
+                Args = (helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + (timeZone ? "-TimeZone " : "") + "-AppData " + Quote(appData),
                 Elevated = true, MustNotInterrupt = true,
                 Running = L.T("正在" + list + "，约需 10-30 秒，断网保护不中断…", cap + "; about 10-30 seconds, protection stays on…"),
                 Success = L.T("已完成：" + list + "。", "Done: " + list + ".") +

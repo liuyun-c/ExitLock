@@ -59,6 +59,7 @@ namespace ExitLock
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
         public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
         public bool BuiltinMtuMissing;    // the built-in core's config was composed without the TUN mtu (before 0.14.0); read by the tray only
+        public bool TaipeiAutoZone;       // on Taipei time while Windows' 自动设置时区 is on (it may put Beijing time back): 一键补齐 turns it off
 
         /// <summary>
         /// Paused (暂停保护): a pause is set and the filters are off. Once the time has come the
@@ -443,6 +444,8 @@ namespace ExitLock
             s.PauseUntil = ReadPause();
             ReadWatchdogFlags(s);
             s.HelpersOutdated = s.Deployed && HelpersOutdated();
+            try { s.TaipeiAutoZone = s.Deployed && TimeZoneCheck.AutoZone() && TimeZoneCheck.IsTaipei(); }
+            catch (Exception e) { App.Log("time zone: " + e.Message); }
             return s;
         }
 

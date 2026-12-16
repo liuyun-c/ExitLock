@@ -1,8 +1,8 @@
 ﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  Back to the state before ExitLock: the browsers' location and QUIC settings, the watchdog and its
-  tasks, the WFP filters, the helper scripts and the built-in core (its profile stays in
+  Back to the state before ExitLock: the browsers' location and QUIC settings, Windows' time zone
+  settings, the watchdog and its tasks, the WFP filters, the helper scripts and the built-in core (its profile stays in
   C:\ProgramData\ExitLock\core). Clash Verge's start at login and its service come back as they were
   if installing the built-in core turned them off (core_install.ps1).
 #>
@@ -117,6 +117,45 @@ if (Test-Path -LiteralPath $locFile) {
         Log 'location settings from before put back; location-before.json removed'
     } else {
         Log 'WARN: location-before.json kept, so a later restore can try again'
+    }
+}
+
+# 0a. Time zone (timezone_fix.ps1: the tray's time zone button, and its one-click finish after an
+#     update): Windows' "Set time zone automatically" goes back to what it was (tzautoupdate's
+#     Start), and the zone too, but only while it is still the Taipei time ExitLock set: a zone the
+#     user picked since then stays. Only warnings here, as for the location above. The record goes
+#     once both are back.
+$tzFile = Join-Path $guardDir 'timezone-before.json'
+if (Test-Path -LiteralPath $tzFile) {
+    $tzOk = $true
+    $tzBefore = $null
+    try { $tzBefore = [IO.File]::ReadAllText($tzFile) | ConvertFrom-Json } catch { $tzOk = $false; Log ('WARN: timezone-before.json unreadable: ' + $_.Exception.Message) }
+    if ($tzBefore) {
+        $tzKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'
+        try {
+            if ($null -ne $tzBefore.autoStart -and (Test-Path -LiteralPath $tzKey)) {
+                Set-ItemProperty -Path $tzKey -Name 'Start' -Value ([int]$tzBefore.autoStart) -Type DWord
+                Log ('set time zone automatically as before (tzautoupdate Start=' + [int]$tzBefore.autoStart + ')')
+            }
+        } catch { $tzOk = $false; Log ('WARN: set time zone automatically not put back: ' + $_.Exception.Message) }
+        try {
+            $tzutil = Join-Path $env:SystemRoot 'System32\tzutil.exe'
+            $tzNow = ([string]((& $tzutil /g) -join '')).Trim()
+            $tzWas = [string]$tzBefore.zone
+            if ($tzWas -and $tzNow -eq 'Taipei Standard Time' -and $tzWas -ne $tzNow) {
+                & $tzutil /s $tzWas
+                if ($LASTEXITCODE -ne 0) { throw ('tzutil /s exit ' + $LASTEXITCODE) }
+                Log ('time zone ' + $tzWas + ' again')
+            } else {
+                Log ('time zone left as it is: ' + $tzNow)
+            }
+        } catch { $tzOk = $false; Log ('WARN: time zone not put back: ' + $_.Exception.Message) }
+    }
+    if ($tzOk) {
+        Remove-Item -LiteralPath $tzFile -Force -ErrorAction SilentlyContinue
+        Log 'time zone settings from before put back; timezone-before.json removed'
+    } else {
+        Log 'WARN: timezone-before.json kept, so a later restore can try again'
     }
 }
 

@@ -931,14 +931,24 @@ namespace ExitLock
 
             // 时区: Taipei is fine whatever the exit; Beijing time offers Taipei; else the exit's own offset is fine
             TimeSpan eight = TimeSpan.FromHours(8), minus5 = TimeSpan.FromHours(-5);
-            check(TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, -18000, "America/New_York").Kind == TimeZoneCheck.Kind.Taipei, "tz taipei with a US exit");
-            check(TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, null, null).Mark == Mark.Ok, "tz taipei with no exit");
-            TimeZoneCheck.Result bj = TimeZoneCheck.Evaluate(TimeZoneCheck.Beijing, "Beijing", eight, 28800, "Asia/Shanghai");
+            check(TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, -18000, "America/New_York", false).Kind == TimeZoneCheck.Kind.Taipei, "tz taipei with a US exit");
+            check(TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, null, null, false).Mark == Mark.Ok, "tz taipei with no exit");
+            TimeZoneCheck.Result bj = TimeZoneCheck.Evaluate(TimeZoneCheck.Beijing, "Beijing", eight, 28800, "Asia/Shanghai", false);
             check(bj.Kind == TimeZoneCheck.Kind.Beijing && bj.OfferTaipei, "tz beijing offers taipei");
-            check(TimeZoneCheck.Evaluate("Eastern Standard Time", "Eastern", minus5, -18000, "America/New_York").Kind == TimeZoneCheck.Kind.Matches, "tz matches the exit");
-            TimeZoneCheck.Result diff = TimeZoneCheck.Evaluate("Tokyo Standard Time", "Tokyo", TimeSpan.FromHours(9), -18000, "America/New_York");
+            check(TimeZoneCheck.Evaluate("Eastern Standard Time", "Eastern", minus5, -18000, "America/New_York", false).Kind == TimeZoneCheck.Kind.Matches, "tz matches the exit");
+            TimeZoneCheck.Result diff = TimeZoneCheck.Evaluate("Tokyo Standard Time", "Tokyo", TimeSpan.FromHours(9), -18000, "America/New_York", false);
             check(diff.Kind == TimeZoneCheck.Kind.Differs && diff.OfferTaipei, "tz differs offers taipei");
-            check(TimeZoneCheck.Evaluate("Tokyo Standard Time", "Tokyo", TimeSpan.FromHours(9), null, null).Kind == TimeZoneCheck.Kind.Unknown, "tz exit unknown");
+            check(TimeZoneCheck.Evaluate("Tokyo Standard Time", "Tokyo", TimeSpan.FromHours(9), null, null, false).Kind == TimeZoneCheck.Kind.Unknown, "tz exit unknown");
+            // 自动设置时区 on: a zone that is fine now warns (Windows may put Beijing time back) and offers to turn it off;
+            // a zone that is not fine offers Taipei, and the fix turns it off too (AutoOn)
+            TimeZoneCheck.Result ta = TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, -18000, "America/New_York", true);
+            check(ta.Kind == TimeZoneCheck.Kind.Taipei && ta.Mark == Mark.Warn && ta.OfferAutoOff && !ta.OfferTaipei && ta.AutoOn && ta.OfferFix && ta.Text.Split('\n').Length == 2, "tz taipei with automatic time zone on");
+            check(!TimeZoneCheck.Evaluate(TimeZoneCheck.Taipei, "Taipei", eight, null, null, false).OfferFix, "tz taipei, automatic time zone off: nothing to do");
+            TimeZoneCheck.Result ma = TimeZoneCheck.Evaluate("Eastern Standard Time", "Eastern", minus5, -18000, "America/New_York", true);
+            check(ma.Kind == TimeZoneCheck.Kind.Matches && ma.Mark == Mark.Warn && ma.OfferAutoOff, "tz matches with automatic time zone on");
+            TimeZoneCheck.Result ba = TimeZoneCheck.Evaluate(TimeZoneCheck.Beijing, "Beijing", eight, 28800, "Asia/Shanghai", true);
+            check(ba.OfferTaipei && !ba.OfferAutoOff && ba.AutoOn && ba.Mark == Mark.Warn, "tz beijing with automatic time zone on offers taipei");
+            check(TimeZoneCheck.Evaluate("Tokyo Standard Time", "Tokyo", TimeSpan.FromHours(9), null, null, true).OfferAutoOff, "tz exit unknown, automatic time zone on");
 
             // 定位: all off is fine; Windows or any browser on offers to turn it off
             LocationCheck.Result lo = LocationCheck.Evaluate(false, false, false, 2, 2);
