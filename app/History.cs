@@ -100,8 +100,21 @@ namespace ExitLock
         /// <summary>start, stop or sleep: the timeline has a gap until the next state.</summary>
         public static bool IsBreak(string kind) { return kind == "start" || kind == "stop" || kind == "sleep"; }
 
+        static DateTime _trimmedFor; // the day the events in memory were last cut to KeepDays
+
         static void Append(HistoryEvent e)
         {
+            // running for weeks: drop what is older than KeepDays once a day (Load does it only at start)
+            if (_trimmedFor != DateTime.Today && _events.Count > 0)
+            {
+                _trimmedFor = DateTime.Today;
+                DateTime keep = DateTime.Today.AddDays(-KeepDays);
+                if (_events[0].Time < keep)
+                {
+                    _events.RemoveAll(x => x.Time < keep);
+                    Rewrite();
+                }
+            }
             _events.Add(e);
             try
             {
@@ -128,13 +141,24 @@ namespace ExitLock
                         if (t < keep) { dropped++; continue; }
                         _events.Add(new HistoryEvent { Time = t, Kind = p[1], Arg = p.Length > 2 ? p[2] : "" });
                     }
-                if (dropped > 0)
-                    File.WriteAllLines(FilePath, _events.Select(e => e.Time.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "\t" + e.Kind +
-                        (e.Arg.Length > 0 ? "\t" + e.Arg : "")), new UTF8Encoding(false));
+                if (dropped > 0) Rewrite();
             }
             catch (Exception ex) { App.Log("history: " + ex.Message); }
             // stable: a start and the state checked right after it are often in one second
             _events = _events.OrderBy(e => e.Time).ToList();
+            _trimmedFor = DateTime.Today;
+        }
+
+        /// <summary>history.log as the events kept (after old ones were dropped).</summary>
+        static void Rewrite()
+        {
+            try
+            {
+                // all or nothing: a crash halfway leaves the old file, not half of it
+                AtomicFile.WriteAllText(FilePath, string.Concat(_events.Select(e => e.Time.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "\t" + e.Kind +
+                    (e.Arg.Length > 0 ? "\t" + e.Arg : "") + "\n")), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { App.Log("history: " + ex.Message); }
         }
 
         /// <summary>Every event kept (31 days), oldest first.</summary>
@@ -154,11 +178,17 @@ namespace ExitLock
         /// </summary>
         public static List<HistorySpan> Spans(DateTime from, DateTime to, out List<HistoryEvent> exits)
         {
+            return Spans(Events(), from, to, out exits);
+        }
+
+        /// <summary>The same, from events read once (the overview's 30 days share one copy).</summary>
+        public static List<HistorySpan> Spans(List<HistoryEvent> events, DateTime from, DateTime to, out List<HistoryEvent> exits)
+        {
             var spans = new List<HistorySpan>();
             exits = new List<HistoryEvent>();
             string kind = Gap;
             DateTime at = from;
-            foreach (HistoryEvent e in Events())
+            foreach (HistoryEvent e in events)
             {
                 if (e.Kind == "exit") { if (e.Time >= from && e.Time <= to) exits.Add(e); continue; }
                 if (!IsState(e.Kind) && !IsBreak(e.Kind)) continue; // verge, and kinds of later versions
@@ -307,12 +337,13 @@ namespace ExitLock
         {
             _now = DateTime.Now;
             DateTime today = _now.Date;
+            List<HistoryEvent> events = History.Events(); // one copy for the 30 days, not one each
             for (int i = 0; i < Days; i++)
             {
                 DateTime from = today.AddDays(i - (Days - 1));
                 DateTime to = i == Days - 1 ? _now : from.AddDays(1);
                 var d = new HistoryDay { From = from, To = to };
-                d.Spans = History.Spans(from, to, out d.Exits);
+                d.Spans = History.Spans(events, from, to, out d.Exits);
                 _days[i] = d;
             }
             int rows = (4 + Per - 1) / Per;

@@ -46,9 +46,15 @@ namespace ExitLock
                 L.T("内核当前的连接：每个程序访问的网站、命中的规则和经过的节点。仅在此页面显示时每 2 秒刷新。",
                     "The core's open connections: the sites each program reaches, the rule each matched and the nodes it passes. Refreshed every 2 seconds while this page is shown."))
             { Fill = Fill };
-            _timer.Tick += (s, e) => Tick();
+            _timer.Tick += (s, e) => { if (!Page.IsDisposed && !Page.Visible) _timer.Stop(); else Tick(); };
             _timer.Start();
-            Page.VisibleChanged += (s, e) => { if (Page.Visible) Tick(); };
+            // the timer runs only while the page is on screen (it is a page among others, the window often hidden)
+            Page.VisibleChanged += (s, e) =>
+            {
+                if (Page.IsDisposed) return;
+                _timer.Enabled = Page.Visible;
+                if (Page.Visible) Tick();
+            };
             Page.Disposed += (s, e) => _timer.Dispose();
             if (Conns.Preview != null) _snap = Conns.Preview;
         }

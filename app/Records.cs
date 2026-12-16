@@ -449,6 +449,7 @@ namespace ExitLock
 
         static string _blKey;
         static List<BlockedLine> _bl;
+        static LogTail _blTail;
 
         /// <summary>
         /// blocked.log, which the watchdog writes once a minute: per program, how many connections
@@ -460,16 +461,30 @@ namespace ExitLock
             var fi = new FileInfo(BlockedLog);
             if (!fi.Exists) return new List<BlockedLine>();
             string key = fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
-            lock (RunCache) if (key == _blKey && _bl != null) return _bl;
-            List<BlockedLine> list;
-            using (var r = new StreamReader(new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8))
-                list = ParseBlocked(r);
             lock (RunCache)
             {
+                if (key == _blKey && _bl != null) return _bl;
+                // the watchdog adds a few lines a minute: only those are read, not the whole file again
+                if (_blTail == null) _blTail = new LogTail(BlockedLog);
+                bool all;
+                List<string> lines;
+                try { lines = _blTail.Read(out all); }
+                catch { _blTail.Reset(); throw; }
+                List<BlockedLine> added = ParseBlocked(new StringReader(string.Join("\n", lines)));
+                List<BlockedLine> list;
+                if (all || _bl == null) list = added;
+                else
+                {
+                    // a new list: the one handed out earlier stays as it was
+                    list = new List<BlockedLine>(_bl.Count + added.Count);
+                    list.AddRange(_bl);
+                    list.AddRange(added);
+                    if (_bl.Count > 0 && added.Count > 0 && added[0].From < _bl[_bl.Count - 1].From) list = list.OrderBy(x => x.From).ToList();
+                }
                 _blKey = key;
                 _bl = list;
+                return list;
             }
-            return list;
         }
 
         /// <summary>blocked.log's lines (see killswitch_watchdog.ps1's Format-Blocked), oldest first, in local time.</summary>

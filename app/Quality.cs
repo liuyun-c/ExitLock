@@ -52,7 +52,7 @@ namespace ExitLock
                     {
                         string cut = DateTime.Today.AddDays(-31).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                         string[] keep = File.ReadAllLines(LogPath, Encoding.UTF8).Where(x => string.CompareOrdinal(x, cut) >= 0).ToArray();
-                        File.WriteAllLines(LogPath, keep, new UTF8Encoding(false));
+                        AtomicFile.WriteAllText(LogPath, string.Concat(keep.Select(x => x + "\r\n")), new UTF8Encoding(false));
                     }
                 }
             }
@@ -75,6 +75,11 @@ namespace ExitLock
             return list;
         }
 
+        // per day: checks, fails and the times of the good ones (sorted), added to as the log grows
+        sealed class DayTally { public int Checks, Fails; public readonly List<int> Ms = new List<int>(); }
+        static readonly Dictionary<DateTime, DayTally> _tally = new Dictionary<DateTime, DayTally>();
+        static LogTail _tail;
+
         static Dictionary<DateTime, QualityDay> Read()
         {
             try
@@ -82,40 +87,53 @@ namespace ExitLock
                 var fi = new FileInfo(LogPath);
                 if (!fi.Exists) return null;
                 string key = fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
-                lock (Lock) if (key == _key && _days != null) return _days;
-                var ms = new Dictionary<DateTime, List<int>>();
-                var days = new Dictionary<DateTime, QualityDay>();
-                using (var r = new StreamReader(new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8))
+                lock (Lock)
                 {
-                    string line;
-                    while ((line = r.ReadLine()) != null)
+                    if (key == _key && _days != null) return _days;
+                    // only the checks added since the last read (once a minute: one line, not the whole month again)
+                    if (_tail == null) _tail = new LogTail(LogPath);
+                    bool all;
+                    List<string> lines;
+                    try { lines = _tail.Read(out all); }
+                    catch { _tail.Reset(); throw; }
+                    if (all) _tally.Clear();
+                    foreach (string line in lines)
                     {
                         string[] f = line.Split('\t');
                         DateTime t;
                         int v;
                         if (f.Length < 3 || !DateTime.TryParseExact(f[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ||
                             !int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) continue;
-                        QualityDay q;
-                        if (!days.TryGetValue(t.Date, out q)) { days[t.Date] = q = new QualityDay { Day = t.Date }; ms[t.Date] = new List<int>(); }
-                        q.Checks++;
-                        if (f[1] == "1") ms[t.Date].Add(v);
-                        else q.Fails++;
+                        DayTally d;
+                        if (!_tally.TryGetValue(t.Date, out d)) _tally[t.Date] = d = new DayTally();
+                        d.Checks++;
+                        if (f[1] == "1")
+                        {
+                            int at = d.Ms.BinarySearch(v);
+                            d.Ms.Insert(at < 0 ? ~at : at, v);
+                        }
+                        else d.Fails++;
                     }
-                }
-                foreach (KeyValuePair<DateTime, List<int>> p in ms)
-                {
-                    List<int> l = p.Value;
-                    if (l.Count == 0) continue;
-                    l.Sort();
-                    days[p.Key].Median = l[(l.Count - 1) / 2];
-                    days[p.Key].P90 = l[Math.Min(l.Count - 1, (int)Math.Ceiling(l.Count * 0.9) - 1)];
-                }
-                lock (Lock)
-                {
+                    // 记录 shows 30 days: older ones are not kept in memory (the file keeps them until it is trimmed)
+                    DateTime old = DateTime.Today.AddDays(-31);
+                    foreach (DateTime gone in _tally.Keys.Where(x => x < old).ToList()) _tally.Remove(gone);
+                    // new objects each time: the ones handed out earlier stay as they were
+                    var days = new Dictionary<DateTime, QualityDay>();
+                    foreach (KeyValuePair<DateTime, DayTally> p in _tally)
+                    {
+                        var q = new QualityDay { Day = p.Key, Checks = p.Value.Checks, Fails = p.Value.Fails };
+                        List<int> l = p.Value.Ms;
+                        if (l.Count > 0)
+                        {
+                            q.Median = l[(l.Count - 1) / 2];
+                            q.P90 = l[Math.Min(l.Count - 1, (int)Math.Ceiling(l.Count * 0.9) - 1)];
+                        }
+                        days[p.Key] = q;
+                    }
                     _key = key;
                     _days = days;
+                    return days;
                 }
-                return days;
             }
             catch (Exception e)
             {
