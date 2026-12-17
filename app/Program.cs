@@ -1073,6 +1073,21 @@ namespace ExitLock
                 finally { try { File.Delete(ltFile); } catch { } }
             }
 
+            // the watchdog's log parsed a few lines at a time: a repeat joins the event before it, without changing the one handed out
+            {
+                var wp = new Records.WatchdogParse();
+                wp.Line("2026-01-01 10:00:01 WFP filters repaired (3 missing)");
+                wp.Line("2026-01-01 10:01:01 WFP filters repaired (3 missing)");
+                wp.Line("2026-01-01 10:01:30 all is well");
+                List<RecordEvent> wpShown = wp.Events;
+                string wpDetail = wpShown.Count == 1 ? wpShown[0].Detail : "";
+                Records.WatchdogParse wp2 = wp.Continue();
+                wp2.Line("2026-01-01 10:02:01 WFP filters repaired (3 missing)");
+                wp2.Line("2026-01-01 10:20:00 FAIL: something");
+                check(wpShown.Count == 1 && wpShown[0].Detail == wpDetail && wpDetail.Contains("2") &&
+                      wp2.Events.Count == 2 && wp2.Events[0].Detail.Contains("3") && wp2.Events[1].Kind == "wd:fail", "watchdog log: repeats joined, parsed on without changing what was shown");
+            }
+
             ExitChecks(check); // Program.ExitChecks.cs
             UpdateChecks(check); // Program.UpdateChecks.cs
             AcceptanceChecks(check); // Program.AcceptanceChecks.cs

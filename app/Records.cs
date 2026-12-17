@@ -351,96 +351,141 @@ namespace ExitLock
 
         // ------------------------------------------------------------ the watchdog's log
 
-        static string _wdKey;
-        static List<RecordEvent> _wd;
+        static string _wdKey;             // both files as last read (nothing changed: nothing to read)
+        static string _wdOldKey;          // watchdog.log.old as last read (it changes only when the log moves there)
+        static WatchdogParse _wdParse;    // the events so far, and where the parse stands
+        static LogTail _wdTail;
+        static string _wdTailPath;
 
         public static string WatchdogLog { get { return Path.Combine(Paths.GuardDir, "watchdog.log"); } }
 
         /// <summary>What the watchdog did besides "all is well": repairs, the end of a pause, errors. Repeats a minute apart are one event.</summary>
         static List<RecordEvent> WatchdogEvents()
         {
-            FileInfo[] files = new[] { WatchdogLog + ".old", WatchdogLog }.Where(File.Exists).Select(x => new FileInfo(x)).ToArray();
-            string key = string.Join("|", files.Select(x => x.Name + ":" + x.Length + ":" + x.LastWriteTimeUtc.Ticks));
-            lock (RunCache) if (key == _wdKey && _wd != null) return _wd;
-            var events = new List<RecordEvent>();
-            RecordEvent last = null;
-            string lastMsg = null, lastBase = "";
-            DateTime lastAt = DateTime.MinValue;
-            int count = 0;
-            foreach (FileInfo f in files)
-                using (var r = new StreamReader(new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8))
-                {
-                    string line;
-                    while ((line = r.ReadLine()) != null)
-                    {
-                        if (line.Length < 21) continue;
-                        string msg = line.Substring(20);
-                        bool repaired = msg.StartsWith("WFP filters repaired", StringComparison.Ordinal),
-                             back = msg.StartsWith("WFP filters back after the pause", StringComparison.Ordinal),
-                             quit = msg.StartsWith("Clash Verge was quit: WFP filters removed", StringComparison.Ordinal),
-                             vback = msg.StartsWith("WFP filters back (", StringComparison.Ordinal),
-                             task = msg.StartsWith("task registered/repaired: ", StringComparison.Ordinal),
-                             failed = msg.StartsWith("FAIL: ", StringComparison.Ordinal);
-                        if (!repaired && !back && !quit && !vback && !task && !failed) continue;
-                        DateTime t;
-                        if (!DateTime.TryParseExact(line.Substring(0, 19), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) continue;
-                        // the same message every minute (a fault that stays): one event, with how long
-                        string same = repaired ? "repaired" : msg;
-                        if (last != null && same == lastMsg && (t - lastAt).TotalMinutes <= 3)
-                        {
-                            count++;
-                            lastAt = t;
-                            last.Detail = (lastBase.Length > 0 ? lastBase + "\n" : "") +
-                                          L.T("每分钟一次，共 " + count + " 次，到 " + t.ToString("HH:mm"), "Every minute, " + count + " times, until " + t.ToString("HH:mm"));
-                            continue;
-                        }
-                        last = new RecordEvent { Time = t, Kind = repaired ? "wd:repaired" : back ? "wd:back" : quit ? "wd:quit" : vback ? "wd:vback" : task ? "wd:task" : "wd:fail" };
-                        if (repaired)
-                        {
-                            last.Mark = Mark.Warn;
-                            last.Text = L.T("自愈任务补回了断网保护的过滤规则", "The watchdog put the protection filters back");
-                            last.Detail = L.T("发现过滤规则缺失或不完整", "It found them missing or incomplete");
-                        }
-                        else if (back)
-                        {
-                            last.Mark = Mark.Ok;
-                            last.Text = L.T("暂停结束，自愈任务恢复了断网保护", "The pause ended; the watchdog turned protection back on");
-                        }
-                        else if (quit)
-                        {
-                            last.Mark = Mark.Warn;
-                            last.Text = L.T("Clash Verge 已退出，自愈任务放行直连", "Clash Verge was quit; the watchdog let traffic through directly");
-                            last.Detail = L.T("此后所有程序直接使用真实 IP 联网，直到 Clash Verge 重新运行", "From then on every program used the real IP, until Clash Verge ran again");
-                        }
-                        else if (vback)
-                        {
-                            last.Mark = Mark.Ok;
-                            last.Text = L.T("自愈任务恢复了断网保护（直连结束）", "The watchdog turned protection back on (direct access over)");
-                        }
-                        else if (task)
-                        {
-                            last.Mark = Mark.Info;
-                            last.Text = L.T("自愈任务重新注册了计划任务 ", "The watchdog registered its scheduled task again: ") + msg.Substring(26).Trim();
-                        }
-                        else
-                        {
-                            last.Mark = Mark.Fail;
-                            last.Text = L.T("自愈任务出错", "The watchdog failed");
-                            last.Detail = msg.Substring(6).Trim();
-                        }
-                        events.Add(last);
-                        lastBase = last.Detail;
-                        lastMsg = same;
-                        lastAt = t;
-                        count = 1;
-                    }
-                }
             lock (RunCache)
             {
+                // the watchdog adds two or three lines a minute: only those are parsed, not up to 2 MB again;
+                // when the log moved to .old (past 1 MB), both are parsed from the top
+                var old = new FileInfo(WatchdogLog + ".old");
+                var now = new FileInfo(WatchdogLog);
+                string oldKey = old.Exists ? old.Length + ":" + old.LastWriteTimeUtc.Ticks : "";
+                string key = oldKey + "|" + (now.Exists ? now.Length + ":" + now.LastWriteTimeUtc.Ticks : "");
+                if (key == _wdKey && _wdParse != null) return _wdParse.Events;
+                if (_wdTail == null || _wdTailPath != WatchdogLog) { _wdTailPath = WatchdogLog; _wdTail = new LogTail(_wdTailPath); _wdParse = null; }
+                bool all;
+                List<string> lines;
+                try { lines = _wdTail.Read(out all); }
+                catch { _wdTail.Reset(); _wdParse = null; throw; }
+                if (all || oldKey != _wdOldKey || _wdParse == null)
+                {
+                    if (!all) { _wdTail.Reset(); lines = _wdTail.Read(out all); }
+                    var p = new WatchdogParse();
+                    if (old.Exists)
+                        using (var r = new StreamReader(new FileStream(old.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8))
+                        {
+                            string line;
+                            while ((line = r.ReadLine()) != null) p.Line(line);
+                        }
+                    foreach (string line in lines) p.Line(line);
+                    _wdOldKey = oldKey;
+                    _wdParse = p;
+                }
+                else if (lines.Count > 0)
+                {
+                    WatchdogParse p = _wdParse.Continue();
+                    foreach (string line in lines) p.Line(line);
+                    _wdParse = p;
+                }
                 _wdKey = key;
-                _wd = events;
+                return _wdParse.Events;
             }
-            return events;
+        }
+
+        /// <summary>watchdog.log's lines as events, one line at a time (a repeat a minute apart joins the event before).</summary>
+        internal sealed class WatchdogParse
+        {
+            public List<RecordEvent> Events = new List<RecordEvent>();
+            RecordEvent _last;
+            string _lastMsg, _lastBase = "";
+            DateTime _lastAt = DateTime.MinValue;
+            int _count;
+
+            /// <summary>A copy to add lines to: the list and the last event (the one a repeat changes) are new, so what was handed out stays.</summary>
+            public WatchdogParse Continue()
+            {
+                var p = (WatchdogParse)MemberwiseClone();
+                p.Events = new List<RecordEvent>(Events);
+                if (_last != null && p.Events.Count > 0 && ReferenceEquals(p.Events[p.Events.Count - 1], _last))
+                {
+                    p._last = _last.Copy();
+                    p.Events[p.Events.Count - 1] = p._last;
+                }
+                return p;
+            }
+
+            public void Line(string line)
+            {
+            if (line.Length < 21) return;
+            string msg = line.Substring(20);
+            bool repaired = msg.StartsWith("WFP filters repaired", StringComparison.Ordinal),
+                 back = msg.StartsWith("WFP filters back after the pause", StringComparison.Ordinal),
+                 quit = msg.StartsWith("Clash Verge was quit: WFP filters removed", StringComparison.Ordinal),
+                 vback = msg.StartsWith("WFP filters back (", StringComparison.Ordinal),
+                 task = msg.StartsWith("task registered/repaired: ", StringComparison.Ordinal),
+                 failed = msg.StartsWith("FAIL: ", StringComparison.Ordinal);
+            if (!repaired && !back && !quit && !vback && !task && !failed) return;
+            DateTime t;
+            if (!DateTime.TryParseExact(line.Substring(0, 19), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) return;
+            // the same message every minute (a fault that stays): one event, with how long
+            string same = repaired ? "repaired" : msg;
+            if (_last != null && same == _lastMsg && (t - _lastAt).TotalMinutes <= 3)
+            {
+                _count++;
+                _lastAt = t;
+                _last.Detail = (_lastBase.Length > 0 ? _lastBase + "\n" : "") +
+                              L.T("每分钟一次，共 " + _count + " 次，到 " + t.ToString("HH:mm"), "Every minute, " + _count + " times, until " + t.ToString("HH:mm"));
+                return;
+            }
+            _last = new RecordEvent { Time = t, Kind = repaired ? "wd:repaired" : back ? "wd:back" : quit ? "wd:quit" : vback ? "wd:vback" : task ? "wd:task" : "wd:fail" };
+            if (repaired)
+            {
+                _last.Mark = Mark.Warn;
+                _last.Text = L.T("自愈任务补回了断网保护的过滤规则", "The watchdog put the protection filters back");
+                _last.Detail = L.T("发现过滤规则缺失或不完整", "It found them missing or incomplete");
+            }
+            else if (back)
+            {
+                _last.Mark = Mark.Ok;
+                _last.Text = L.T("暂停结束，自愈任务恢复了断网保护", "The pause ended; the watchdog turned protection back on");
+            }
+            else if (quit)
+            {
+                _last.Mark = Mark.Warn;
+                _last.Text = L.T("Clash Verge 已退出，自愈任务放行直连", "Clash Verge was quit; the watchdog let traffic through directly");
+                _last.Detail = L.T("此后所有程序直接使用真实 IP 联网，直到 Clash Verge 重新运行", "From then on every program used the real IP, until Clash Verge ran again");
+            }
+            else if (vback)
+            {
+                _last.Mark = Mark.Ok;
+                _last.Text = L.T("自愈任务恢复了断网保护（直连结束）", "The watchdog turned protection back on (direct access over)");
+            }
+            else if (task)
+            {
+                _last.Mark = Mark.Info;
+                _last.Text = L.T("自愈任务重新注册了计划任务 ", "The watchdog registered its scheduled task again: ") + msg.Substring(26).Trim();
+            }
+            else
+            {
+                _last.Mark = Mark.Fail;
+                _last.Text = L.T("自愈任务出错", "The watchdog failed");
+                _last.Detail = msg.Substring(6).Trim();
+            }
+            Events.Add(_last);
+            _lastBase = _last.Detail;
+            _lastMsg = same;
+            _lastAt = t;
+            _count = 1;
+            }
         }
 
         // ------------------------------------------------------------ what the filters stopped

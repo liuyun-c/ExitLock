@@ -495,6 +495,22 @@ namespace ExitLock
             }
         }
 
+        /// <summary>F5: 立即检查 (as its button, when it is enabled). Ctrl+W: closes the window (it only hides, as the X does).</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F5 && _refresh != null && _refresh.Enabled && _refresh.Visible && _app != null)
+            {
+                _app.RefreshNow();
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.W))
+            {
+                Close();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             SaveBounds();
