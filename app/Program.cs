@@ -1254,6 +1254,7 @@ namespace ExitLock
             SubscriptionChecks(check); // Program.SubscriptionChecks.cs
             LedgerChecks(check); // Program.LedgerChecks.cs
             OneBoxChecks(check); // Program.OneBoxChecks.cs
+            VpsChecks(check); // Program.VpsChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 

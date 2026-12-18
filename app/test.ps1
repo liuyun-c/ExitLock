@@ -1067,6 +1067,18 @@ foreach ($arch in 'amd64', 'arm64') {
 if ($coreBad.Count -eq 0) { Write-Host "PASS the core update's tested cores hold fetch-core.ps1's $fcVer" }
 else { Write-Host ("FAIL CoreUpdate.Tested and fetch-core.ps1 ($fcVer) disagree for " + ($coreBad -join ', ')); $fail++ }
 
+# The self-hosted jump (scripts\vps_jump.sh) installs the same mihomo version on the VPS as the release
+# bundles, for x86-64 and ARM64 (its hashes are checked for real by build.yml's vps-jump job), and the
+# release folder carries the script and Renci.SshNet.dll (SSH for VpsJump.cs).
+$vj = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\vps_jump.sh'))
+$vjVer = [regex]::Match($vj, '(?m)^VERSION=(v\d+\.\d+\.\d+)$').Groups[1].Value
+$vjOk = $fcVer -and $vjVer -eq $fcVer -and $vj -match '(?m)^SHA_AMD64=[0-9a-f]{64}$' -and $vj -match '(?m)^SHA_ARM64=[0-9a-f]{64}$' -and
+    $vj.StartsWith('#!/bin/sh') -and -not ($vj -match '[^\x00-\x7F]')
+$bp = [IO.File]::ReadAllText((Join-Path $app 'build.ps1'))
+$vjOk = $vjOk -and $bp.Contains("'vps_jump.sh'") -and $bp.Contains("'Renci.SshNet.dll'")
+if ($vjOk) { Write-Host "PASS vps_jump.sh pins fetch-core.ps1's $fcVer, and the release carries it with Renci.SshNet.dll" }
+else { Write-Host "FAIL vps_jump.sh ($vjVer) and fetch-core.ps1 ($fcVer), or build.ps1, disagree"; $fail++ }
+
 # Program folder permissions: a release-like folder that Authenticated Users may change. The app's
 # check and harden_appdir.ps1 must agree; the fix runs without admin rights here (we own the folder).
 $aclDir = Join-Path $work 'ExitLock-acl'

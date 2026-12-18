@@ -52,4 +52,14 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
+  <!--
+    一键自建跳板 (VpsJump.cs) logs in to the user's own VPS over SSH with SSH.NET (MIT), the 2020.0.2
+    build whose .NET Framework 4.0 assembly needs nothing else: Renci.SshNet.dll next to the exe.
+    NU1903 there is GHSA-q939-rpr3-3284, ScpClient.Download of a directory, which ExitLock never calls
+    (it only runs one command).
+  -->
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2020.0.2" NoWarn="NU1903" />
+  </ItemGroup>
+
 </Project>

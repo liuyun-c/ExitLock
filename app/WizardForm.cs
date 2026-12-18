@@ -853,6 +853,7 @@ namespace ExitLock
             jump.Add(Para(L.T("跳板 2（可选，留空则只使用一个）", "Jump 2 (optional; leave it empty to use one)"), false, true, jump.ContentWidth));
             _tbJ2 = Input(jump, L.T("可留空", "May stay empty"));
             _lbJ2 = Hint(jump);
+            jump.Add(BuildVpsRow(jump.ContentWidth)); // 一键自建跳板 (WizardForm.Vps.cs)
             _jumpBox = jump;
             p.Controls.Add(jump);
 

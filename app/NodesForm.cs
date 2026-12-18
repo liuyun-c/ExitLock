@@ -198,6 +198,10 @@ namespace ExitLock
             _tbJump = Input(jump, L.T("hysteria2://、vless:// 等分享链接，或 https:// 订阅地址", "hysteria2://, vless:// … link or https:// subscription"), out _inputs[0], _btnAddJump);
             _hintJump = Hint(jw);
             jump.Add(_hintJump);
+            // 一键自建跳板: a jump installed on the user's own VPS, its link put into the box above for 添加
+            FlatButton vps = Btn(L.T("用我的 VPS 装一个跳板…", "Make a jump on my VPS…"), (s, e) => MakeVpsJump(), ButtonKind.Ghost, Theme.GlyphServer);
+            vps.Margin = Ui.Pad(0, 0, 0, 4);
+            jump.Add(vps);
             _body.Controls.Add(jump);
 
             // 3. residential exits (through the jump); one in use

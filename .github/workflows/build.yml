@@ -163,6 +163,71 @@ jobs:
             C:\Users\runneradmin\clash-guard-backup\**\*.log
           if-no-files-found: ignore
 
+  # 一键自建跳板: scripts/vps_jump.sh on a real Linux with systemd, the runner standing in for the user's
+  # VPS. It installs the pinned core (its SHA-256 checked) as a VLESS REALITY server running as its own
+  # user; a client through it reaches the web; connections back into the VPS are refused; a second run
+  # gives the same jump; --remove takes it all off again.
+  vps-jump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the jump, go through it, install again, remove it
+        shell: bash
+        run: |
+          set -u
+          fail() { echo "FAIL $*"; tail -n 20 /tmp/client.log 2>/dev/null; sudo journalctl -u exitlock-jump --no-pager -n 30 2>/dev/null; exit 1; }
+          out=$(sudo sh scripts/vps_jump.sh --sni www.microsoft.com) || fail "vps_jump.sh: $out"
+          echo "$out"
+          line=$(echo "$out" | grep '^EXITLOCK-JUMP ' | tail -n 1)
+          [ -n "$line" ] || fail "no EXITLOCK-JUMP line"
+          get() { echo "$line" | sed -n "s/.* $1=\([^ ]*\).*/\1/p"; }
+          port=$(get port); uuid=$(get uuid); pbk=$(get pbk); sid=$(get sid); sni=$(get sni)
+          systemctl is-active -q exitlock-jump || fail "the service is not running"
+          who=$(ps -o uid= -C mihomo | sort -u | tr -d ' ')
+          [ -n "$who" ] && [ "$who" = "$(id -u exitlock-jump)" ] || fail "the server runs as uid '$who'"
+          echo "PASS installed on port $port, running as exitlock-jump"
+          mkdir -p /tmp/client
+          cat > /tmp/client/config.yaml <<EOF
+          mixed-port: 17891
+          mode: global
+          log-level: info
+          proxies:
+            - name: jump
+              type: vless
+              server: 127.0.0.1
+              port: $port
+              uuid: $uuid
+              network: tcp
+              tls: true
+              udp: true
+              flow: xtls-rprx-vision
+              servername: $sni
+              client-fingerprint: chrome
+              reality-opts:
+                public-key: $pbk
+                short-id: "$sid"
+          proxy-groups:
+            - {name: GLOBAL, type: select, proxies: [jump]}
+          EOF
+          /usr/local/lib/exitlock-jump/mihomo -d /tmp/client -f /tmp/client/config.yaml > /tmp/client.log 2>&1 &
+          sleep 3
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -x socks5h://127.0.0.1:17891 https://www.gstatic.com/generate_204)
+          [ "$code" = 204 ] || fail "through the jump: HTTP $code"
+          echo "PASS a client through the jump reaches the web"
+          python3 -m http.server 18080 --bind 127.0.0.1 > /dev/null 2>&1 &
+          sleep 1
+          curl -s -m 5 -o /dev/null http://127.0.0.1:18080/ || fail "the local test server did not start"
+          if curl -s -m 8 -o /dev/null -x socks5h://127.0.0.1:17891 http://127.0.0.1:18080/; then fail "the jump let a client into the VPS itself"; fi
+          echo "PASS the jump refuses connections back into the VPS"
+          again=$(sudo sh scripts/vps_jump.sh) || fail "second run: $again"
+          echo "$again" | grep -q "^EXITLOCK-JUMP port=$port uuid=$uuid pbk=$pbk " || fail "a second run gave another jump: $again"
+          echo "PASS a second run gives the same jump"
+          sudo sh scripts/vps_jump.sh --remove | grep -q '^EXITLOCK-REMOVED' || fail "--remove"
+          if systemctl is-active -q exitlock-jump || [ -e /etc/exitlock-jump ] || id exitlock-jump > /dev/null 2>&1; then fail "--remove left something behind"; fi
+          echo "PASS --remove takes the jump off"
+
   # A v* tag, once the build and both e2e runs passed: sign the zip on the draft release with the
   # private key in the repository secret EXITLOCK_SIGNING_KEY (the text of the maintainer's
   # release-signing-key.xml), attach the .sig and publish the release as the latest. The key is only

@@ -41,7 +41,8 @@ if (Test-Path -LiteralPath $cfg) { Copy-Item -LiteralPath $cfg -Destination $sta
 
 # WebView2 shows the IPSuper / IPPure / ip.net.coffee pages in the main window: the two
 # managed wrappers next to the exe, and the native loader for each CPU where they look for it.
-foreach ($dll in 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll') {
+# Renci.SshNet.dll: SSH for 一键自建跳板 (VpsJump.cs).
+foreach ($dll in 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'Renci.SshNet.dll') {
     Copy-Item -LiteralPath (Join-Path $bin $dll) -Destination $stage
 }
 foreach ($arch in 'win-x64', 'win-x86', 'win-arm64') {
@@ -55,8 +56,9 @@ foreach ($arch in 'win-x64', 'win-x86', 'win-arm64') {
 # The tray runs these scripts; keep the repo layout so paths in the docs still match.
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'scripts'), (Join-Path $stage 'config') | Out-Null
 # wfp.cs is the kill switch itself: the scripts compile it with Add-Type. guard_service.cs is the
-# guard service, compiled with it into the guard dir (corehost.ps1 Install-GuardService).
-Get-ChildItem (Join-Path $repo 'scripts') -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'wfp.cs' -or $_.Name -eq 'guard_service.cs' } |
+# guard service, compiled with it into the guard dir (corehost.ps1 Install-GuardService). vps_jump.sh runs
+# on the user's own VPS (一键自建跳板).
+Get-ChildItem (Join-Path $repo 'scripts') -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'wfp.cs' -or $_.Name -eq 'guard_service.cs' -or $_.Name -eq 'vps_jump.sh' } |
     Copy-Item -Destination (Join-Path $stage 'scripts')
 Get-ChildItem (Join-Path $repo 'config') -File -Filter '*.example.yaml' | Copy-Item -Destination (Join-Path $stage 'config')
 Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $stage -Recurse

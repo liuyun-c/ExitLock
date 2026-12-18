@@ -14,6 +14,16 @@ namespace ExitLock
     {
         // ------------------------------------------------------------ edits
 
+        /// <summary>一键自建跳板: installs a jump on the user's VPS (VpsForm) and puts its link into the jump box, for 添加.</summary>
+        void MakeVpsJump()
+        {
+            VpsJumpResult r = VpsForm.Ask(this);
+            if (r == null || !r.Ok) return;
+            ShowInput(0, true);
+            _tbJump.Text = r.Link;
+            SetHint(_hintJump, r.PortReachable ? (bool?)true : null, VpsForm.Summary(r) + L.T(" 点击「添加」加入跳板。", " Click Add to add it."));
+        }
+
         void PreviewJump()
         {
             string t = _tbJump.Text.Trim();
