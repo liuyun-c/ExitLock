@@ -350,7 +350,7 @@ namespace ExitLock
 
         /// <summary>
         /// 语言 → 把英语设为首选 / 改回原来的语言: scripts\language_fix.ps1 (-Undo): the Chrome, Edge and Brave
-        /// ForcedLanguages policy, and intl.accept_languages in user.js of each Firefox profile of the user.
+        /// ForcedLanguages policy (Edge: DefinePreferredLanguages), and intl.accept_languages in user.js of each Firefox profile of the user.
         /// </summary>
         public static ScriptAction LanguageEnglish(string appData, bool undo)
         {

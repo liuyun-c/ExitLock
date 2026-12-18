@@ -26,6 +26,7 @@ namespace ExitLock
         public int Changes;            // times it moved to another one
         public string Current = "", Country = "";
         public DateTime Since;         // local: when the current one was first seen in a row
+        public bool Whole;             // the log goes back past the window (else it began inside it)
         public bool Any { get { return Current.Length > 0; } }
     }
 
@@ -155,6 +156,7 @@ namespace ExitLock
             AiExitSeen before = mine.LastOrDefault(l => l.Time < from);
             List<AiExitSeen> win = mine.Where(l => l.Time >= from).ToList();
             if (before != null) win.Insert(0, before);
+            r.Whole = before != null;
             if (win.Count == 0) return r;
             r.Exits = win.Select(l => l.Exit).Distinct().Count();
             DateTime since = win[0].Time;
@@ -173,7 +175,7 @@ namespace ExitLock
             mark = r.Changes == 0 ? Mark.Ok : r.Changes <= 2 ? Mark.Info : Mark.Warn;
             string now = r.Current + (r.Country.Length > 0 ? " · " + r.Country : "") + L.T("，自 ", ", since ") + r.Since.ToString("M-d", CultureInfo.InvariantCulture);
             string head = r.Changes == 0
-                ? L.T("30 天内一直使用同一出口：", "The same exit for 30 days: ") + now
+                ? (r.Whole ? L.T("30 天内一直使用同一出口：", "The same exit for 30 days: ") : L.T("有记录以来一直使用同一出口：", "The same exit since the record began: ")) + now
                 : L.T("30 天内用过 " + r.Exits + " 个出口，换了 " + r.Changes + " 次；当前 ", r.Exits + " exits in 30 days, " + r.Changes + (r.Changes == 1 ? " change" : " changes") + "; now ") + now;
             if (mark == Mark.Warn) head += "\n" + L.T("频繁更换出口容易触发风控，尽量固定使用一个住宅出口", "Changing exits often draws risk checks; keep to one residential exit where you can");
             return head;

@@ -2,8 +2,9 @@
 <#
   Puts English first in the browsers (the tray's English-first button, which the user clicks; never
   run by itself), so sites read English as the preferred language, matching an overseas exit:
-    - Chrome, Edge and Brave: machine policy ForcedLanguages = en-US, en (the browsers' language
-      list shows it as set by the organization while the policy is there).
+    - Chrome and Brave: machine policy ForcedLanguages = en-US, en; Edge: its own policy
+      DefinePreferredLanguages = "en-US,en" (Edge does not read ForcedLanguages). The browsers'
+      language list shows it as set by the organization while the policy is there.
     - Firefox: each profile of the user gets intl.accept_languages "en-US, en" in user.js (browsers.ps1).
   The browsers apply it after they restart. Windows' own display language is left alone.
 
@@ -14,7 +15,8 @@
   Firefox's profiles are found there. -LogFile also appends the log lines to that file.
 
   The first run records the settings from before it in C:\Program Files\ExitLock\language-before.json
-  (admin-only); a later run keeps that record, so it stays the real "before". -Undo puts them back
+  (admin-only); a later run keeps that record, so it stays the real "before", and only adds to it a
+  setting it lacks (one an earlier version did not touch, such as Edge's). -Undo puts them back
   from it and removes it; so does restore.ps1 (restore the pre-install state), with the copy of
   browsers.ps1 this script leaves next to it.
 
@@ -62,23 +64,31 @@ try {
     Log 'English first: start'
     # a. The settings from before, recorded once, before anything changes.
     if (Test-Path -LiteralPath $beforeFile) {
-        Log ('settings from before already recorded, kept: ' + $beforeFile)
+        $kept = [IO.File]::ReadAllText($beforeFile) | ConvertFrom-Json
+        $missing = @($script:LanguagePolicyKeys | Where-Object { -not $kept.PSObject.Properties[$_.Field] })
+        if ($missing.Count -eq 0) {
+            Log ('settings from before already recorded, kept: ' + $beforeFile)
+        } else {
+            foreach ($b in $missing) { $kept | Add-Member -MemberType NoteProperty -Name $b.Field -Value (Get-LanguagePolicy $b) }
+            [IO.File]::WriteAllText($beforeFile, ($kept | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+            Log ('settings from before kept; added ' + (($missing | ForEach-Object { $_.Browser + ' ' + $_.Name }) -join ', ') + ' to ' + $beforeFile)
+        }
     } else {
         $before = [ordered]@{ recorded = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); appData = $AppData }
-        foreach ($b in $script:LanguagePolicyKeys) { $before[$b.Field] = (Get-ForcedLanguages $b.Key) }
+        foreach ($b in $script:LanguagePolicyKeys) { $before[$b.Field] = (Get-LanguagePolicy $b) }
         [IO.File]::WriteAllText($beforeFile, ($before | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
         Log ('settings from before recorded in ' + $beforeFile + ': ' + (($script:LanguagePolicyKeys | ForEach-Object {
-            $v = $before[$_.Field]; $_.Browser + ' ForcedLanguages=' + $(if ($null -eq $v) { 'absent' } else { @($v) -join ',' }) }) -join ', '))
+            $v = $before[$_.Field]; $_.Browser + ' ' + $_.Name + '=' + $(if ($null -eq $v) { 'absent' } else { @($v) -join ',' }) }) -join ', '))
     }
     # restore.ps1 runs from this admin-only folder: it takes the functions from here.
     Copy-Item -LiteralPath $lib -Destination (Join-Path $guard 'browsers.ps1') -Force
 
     # b. Chrome, Edge and Brave: English first.
     foreach ($b in $script:LanguagePolicyKeys) {
-        Set-ForcedLanguages $b.Key $script:EnglishFirst
-        $now = Get-ForcedLanguages $b.Key
-        if ($null -eq $now -or (@($now) -join ',') -ne ($script:EnglishFirst -join ',')) { Fail ($b.Browser + ' policy ForcedLanguages is ' + (@($now) -join ',') + ', not ' + ($script:EnglishFirst -join ',')) }
-        Log ($b.Browser + ' policy ForcedLanguages=' + ($script:EnglishFirst -join ',') + ' (restart ' + $b.Browser + ' to apply)')
+        Set-LanguagePolicy $b $script:EnglishFirst
+        $now = Get-LanguagePolicy $b
+        if ($null -eq $now -or (@($now) -join ',') -ne ($script:EnglishFirst -join ',')) { Fail ($b.Browser + ' policy ' + $b.Name + ' is ' + (@($now) -join ',') + ', not ' + ($script:EnglishFirst -join ',')) }
+        Log ($b.Browser + ' policy ' + $b.Name + '=' + ($script:EnglishFirst -join ',') + ' (restart ' + $b.Browser + ' to apply)')
     }
 
     # c. Firefox: every profile of the user.

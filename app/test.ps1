@@ -814,19 +814,23 @@ $ErrorActionPreference = 'Stop'
 $root = 'HKCU:\Software\ExitLockLangTest'
 if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 $script:LanguagePolicyKeys = @(
-    @{ Key = "$root\Chrome"; Browser = 'Chrome'; Field = 'chrome' },
-    @{ Key = "$root\Edge"; Browser = 'Edge'; Field = 'edge' })
+    @{ Key = "$root\Chrome"; Browser = 'Chrome'; Field = 'chrome'; Name = 'ForcedLanguages' },
+    @{ Key = "$root\Edge"; Browser = 'Edge'; Field = 'edgePreferred'; Name = 'DefinePreferredLanguages' })
+$script:LegacyLanguagePolicyKeys = @(@{ Key = "$root\Edge"; Browser = 'Edge'; Field = 'edge'; Name = 'ForcedLanguages' })
+$ch = $script:LanguagePolicyKeys[0]; $ed = $script:LanguagePolicyKeys[1]
 New-Item -Path "$root\Chrome" -Force | Out-Null
 Set-ItemProperty -Path "$root\Chrome" -Name 'Other' -Value 1 -Type DWord
-Set-ForcedLanguages "$root\Edge" @('zh-CN', 'zh')
-'absent=' + ($null -eq (Get-ForcedLanguages "$root\Chrome")) + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+')
-$before = [ordered]@{ appData = (Join-Path $Dir 'app') }
-foreach ($b in $script:LanguagePolicyKeys) { $before[$b.Field] = (Get-ForcedLanguages $b.Key) }
+Set-LanguagePolicy $ed @('zh-CN', 'zh')
+'absent=' + ($null -eq (Get-LanguagePolicy $ch)) + ',' + ((Get-LanguagePolicy $ed) -join '+') + ',' + (Get-Item "$root\Edge").GetValue('DefinePreferredLanguages')
+# an older version's Edge list (ForcedLanguages, which Edge ignores), recorded as absent: removed on the way back
+Set-ForcedLanguages "$root\Edge" $script:EnglishFirst
+$before = [ordered]@{ appData = (Join-Path $Dir 'app'); edge = $null }
+foreach ($b in $script:LanguagePolicyKeys) { $before[$b.Field] = (Get-LanguagePolicy $b) }
 $bf = Join-Path $Dir 'language-before.json'
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 [IO.File]::WriteAllText($bf, ($before | ConvertTo-Json))
-foreach ($b in $script:LanguagePolicyKeys) { Set-ForcedLanguages $b.Key $script:EnglishFirst }
-'set=' + ((Get-ForcedLanguages "$root\Chrome") -join '+') + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+') + ',' + (Get-Item "$root\Chrome").GetValue('Other')
+foreach ($b in $script:LanguagePolicyKeys) { Set-LanguagePolicy $b $script:EnglishFirst }
+'set=' + ((Get-LanguagePolicy $ch) -join '+') + ',' + (Get-Item "$root\Edge").GetValue('DefinePreferredLanguages') + ',' + (Get-Item "$root\Chrome").GetValue('Other')
 # Firefox: a profile with the user's own line, the location block and the WebRTC block
 $ff = Join-Path $Dir 'app\Mozilla\Firefox'
 $p = Join-Path $ff 'Profiles\a.default'
@@ -846,7 +850,7 @@ $t = [IO.File]::ReadAllText($js)
 'ff=' + (Test-FirefoxLangEn $p) + ',' + ([regex]::Matches($t, 'ExitLock language begin').Count) + ',' + ([regex]::Matches($t, 'accept_languages').Count) + ',' + (Test-FirefoxGeoOff $p) + ',' + (Test-FirefoxRelayOnly $p)
 $ok = Restore-LanguageBefore $bf @() { param($m) }
 $t = [IO.File]::ReadAllText($js)
-'back=' + $ok + ',' + ($null -eq (Get-ForcedLanguages "$root\Chrome")) + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+') + ',' + (Get-Item "$root\Chrome").GetValue('Other') + ',' +
+'back=' + $ok + ',' + ($null -eq (Get-LanguagePolicy $ch)) + ',' + ((Get-LanguagePolicy $ed) -join '+') + ',' + (Get-Item "$root\Chrome").GetValue('Other') + ',' + ($null -eq (Get-ForcedLanguages "$root\Edge")) + ',' +
     (Test-FirefoxLangEn $p) + ',' + (Test-FirefoxGeoOff $p) + ',' + (Test-FirefoxRelayOnly $p) + ',' + ([regex]::Matches($t, 'browser\.startup\.page').Count)
 'removeAgain=' + (Remove-FirefoxLangEn $p)
 Remove-Item $root -Recurse -Force
@@ -854,14 +858,14 @@ Remove-Item $root -Recurse -Force
 $langDir = Join-Path $work 'lang'
 if (Test-Path -LiteralPath $langDir) { Remove-Item -LiteralPath $langDir -Recurse -Force }
 $got = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $langCheck -Src (Join-Path (Split-Path $app -Parent) 'scripts\browsers.ps1') -Dir $langDir 2>&1 | Out-String).Trim() -replace '\s+', ' '
-$want = 'absent=True,zh-CN+zh set=en-US+en,en-US+en,1 ff=True,1,1,True,True back=True,True,zh-CN+zh,1,False,True,True,1 removeAgain=False'
-if ($got -eq $want) { Write-Host 'PASS browsers.ps1 English first: policy list, Firefox block, put back as recorded' } else { Write-Host "FAIL browsers.ps1 English first : $got"; $fail++ }
+$want = 'absent=True,zh-CN+zh,zh-CN,zh set=en-US+en,en-US,en,1 ff=True,1,1,True,True back=True,True,zh-CN+zh,1,True,False,True,True,1 removeAgain=False'
+if ($got -eq $want) { Write-Host 'PASS browsers.ps1 English first: policy list, Edge string policy, Firefox block, put back as recorded' } else { Write-Host "FAIL browsers.ps1 English first : $got"; $fail++ }
 
 # language_fix.ps1 records before its first change and keeps a record that is there; -Undo puts back from it;
 # restore.ps1 does the same before its location step (which keeps the copy of browsers.ps1 while the language
 # record is there); and the tray runs it only from the language button's dialog, never by itself.
 $lf = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\language_fix.ps1'))
-$lfRecord = $lf.IndexOf('WriteAllText($beforeFile'); $lfChange = $lf.IndexOf('Set-ForcedLanguages $b.Key $script:EnglishFirst')
+$lfRecord = $lf.IndexOf('WriteAllText($beforeFile'); $lfChange = $lf.IndexOf('Set-LanguagePolicy $b $script:EnglishFirst')
 $lfOk = $lfRecord -gt 0 -and $lfChange -gt $lfRecord -and $lf -match 'if \(Test-Path -LiteralPath \$beforeFile\)' -and $lf -match 'if \(\$Undo\) \{[\s\S]{0,400}Restore-LanguageBefore' -and
     $lf -match "Copy-Item -LiteralPath \`$lib -Destination \(Join-Path \`$guard 'browsers\.ps1'\)"
 $roLang = $ro.IndexOf('language-before.json'); $roLoc = $ro.IndexOf("location-before.json'")
