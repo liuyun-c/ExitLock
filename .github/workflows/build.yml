@@ -239,6 +239,14 @@ jobs:
   # signed but the release left a draft (to edit its notes and publish by hand).
   # Release notes: docs/releases/<tag>.md when it exists, else the notes GitHub generates from the
   # commits since the previous release.
+  lookback-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The look-back site answers only its token
+        run: node app/testdata/lookback-worker.test.mjs scripts/lookback-worker.js
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, e2e]

@@ -1088,6 +1088,12 @@ $vjOk = $vjOk -and $bp.Contains("'vps_jump.sh'") -and $bp.Contains("'Renci.SshNe
 if ($vjOk) { Write-Host "PASS vps_jump.sh pins fetch-core.ps1's $fcVer, and the release carries it with Renci.SshNet.dll" }
 else { Write-Host "FAIL vps_jump.sh ($vjVer) and fetch-core.ps1 ($fcVer), or build.ps1, disagree"; $fail++ }
 
+# The look-back site (scripts\lookback-worker.js, run under Node by build.yml's lookback-worker job) ships with
+# the release and still carries the placeholder ExitLock replaces with the user's key.
+$lw = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\lookback-worker.js'))
+if ($lw.Contains('const TOKEN = "__EXITLOCK_TOKEN__";') -and $bp.Contains("'lookback-worker.js'")) { Write-Host "PASS lookback-worker.js carries the key placeholder and ships with the release" }
+else { Write-Host "FAIL lookback-worker.js lost its key placeholder, or build.ps1 does not ship it"; $fail++ }
+
 # Program folder permissions: a release-like folder that Authenticated Users may change. The app's
 # check and harden_appdir.ps1 must agree; the fix runs without admin rights here (we own the folder).
 $aclDir = Join-Path $work 'ExitLock-acl'

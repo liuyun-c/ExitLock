@@ -53,6 +53,15 @@ namespace ExitLock
             FillRun(quiet, cw, r, QuietTests, L.T("尚未运行。点击右上角的「运行」开始。", "Not run yet. Click Run at the top right to start."));
             col.Controls.Add(quiet);
 
+            // 外部回看: the user's own look-back site sees each way out of this PC from the outside
+            var look = new Section(w, L.T("外部回看", "Look-back"), null,
+                Btn(L.T("打开", "Open"), ButtonKind.Secondary, Theme.GlyphGlobe, () => LookbackForm.Open(this, _x)));
+            look.Add(Ui.Text(L.T("用你自己的 Cloudflare 免费回看站，从外面检查普通连接、代理端口、直连 IPv6 和绕开 TUN 的直连各自露出什么地址；在浏览器里打开它还能查 WebRTC。",
+                                 "With your own free Cloudflare look-back site, see from the outside what address the normal way, the proxy port, straight IPv6 and a connection around the TUN each show; opened in a browser it checks WebRTC too."),
+                cw, Theme.Muted, Ui.Pad(0, 0, 0, 4)) );
+            look.Add(Ui.Text(Lookback.Site.Length > 0 ? L.T("回看站：", "Look-back site: ") + new Uri(Lookback.Site).Host : L.T("尚未设置回看站。", "No look-back site yet."), cw, Theme.Muted, Ui.Pad(0, 0, 0, 4)));
+            col.Controls.Add(look);
+
             LastRun d = LastRun.ReadDisruptive();
             right.Clear();
             if (d != null)

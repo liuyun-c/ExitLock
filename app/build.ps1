@@ -57,8 +57,8 @@ foreach ($arch in 'win-x64', 'win-x86', 'win-arm64') {
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'scripts'), (Join-Path $stage 'config') | Out-Null
 # wfp.cs is the kill switch itself: the scripts compile it with Add-Type. guard_service.cs is the
 # guard service, compiled with it into the guard dir (corehost.ps1 Install-GuardService). vps_jump.sh runs
-# on the user's own VPS (一键自建跳板).
-Get-ChildItem (Join-Path $repo 'scripts') -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'wfp.cs' -or $_.Name -eq 'guard_service.cs' -or $_.Name -eq 'vps_jump.sh' } |
+# on the user's own VPS (一键自建跳板). lookback-worker.js is the look-back site (外部回看) the user pastes into Cloudflare.
+Get-ChildItem (Join-Path $repo 'scripts') -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Name -eq 'wfp.cs' -or $_.Name -eq 'guard_service.cs' -or $_.Name -eq 'vps_jump.sh' -or $_.Name -eq 'lookback-worker.js' } |
     Copy-Item -Destination (Join-Path $stage 'scripts')
 Get-ChildItem (Join-Path $repo 'config') -File -Filter '*.example.yaml' | Copy-Item -Destination (Join-Path $stage 'config')
 Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $stage -Recurse
