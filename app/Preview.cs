@@ -222,7 +222,7 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|conflict|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|tzauto|location|browsersmissing|quicmissing|afterupdate|builtin|builtindown|legacy|legacyoff]
+        /// ExitLock.exe --preview-status &lt;png&gt; [good|off|bad|new|leak|udpleak|udpunsure|claudeleak|hosting|mixed|checking|failrun|norun|hideip|restricted|ipchange|risky|dnsleak|nopolicy|folder|folderok|directgone|others|othersdown|conflict|helpers|gate|gatemissing|tzbeijing|tzdiff|tzmatch|tzauto|location|language|browsersmissing|quicmissing|afterupdate|builtin|builtindown|legacy|legacyoff]
         /// [WxH] [page] [arg]: the window at that client size in 96-DPI pixels (default 1140x800; narrower than 940
         /// shrinks the side bar to icons, and a narrow overview stacks in one column), showing page:
         /// overview (default), ipsuper|ippure|netcoffee (loads the real site; arg = milliseconds to wait,
@@ -296,6 +296,16 @@ namespace ExitLock
             Records.PreviewExtra = SampleRecords();
             Records.PreviewBlocked = state == "new" || state == "helpers" ? new System.Collections.Generic.List<BlockedLine>() : SampleBlocked();
             Quality.Preview = SampleQuality(state);
+            // AI 出口一致性: Claude on one exit all month, ChatGPT moved twice (documentation addresses only)
+            DateTime aiNow = DateTime.UtcNow;
+            AiExits.Preview = new System.Collections.Generic.List<AiExitSeen>
+            {
+                new AiExitSeen { Time = aiNow.AddDays(-29), Service = "claude", Exit = "203.0.113.*", Country = "US" },
+                new AiExitSeen { Time = aiNow.AddDays(-28), Service = "chatgpt", Exit = "198.51.100.*", Country = "US" },
+                new AiExitSeen { Time = aiNow.AddDays(-12), Service = "chatgpt", Exit = "192.0.2.*", Country = "JP" },
+                new AiExitSeen { Time = aiNow.AddDays(-3), Service = "chatgpt", Exit = "203.0.113.*", Country = "US" },
+                new AiExitSeen { Time = aiNow.AddHours(-2), Service = "claude", Exit = "203.0.113.*", Country = "US" },
+            };
             Traffic.Preview = SampleTraffic(state);
             // 时区: Taipei by default (fine whatever the exit); tzbeijing / tzdiff offer Taipei; tzmatch is the exit's own
             x.Type.TimeZone = "America/New_York";
@@ -306,6 +316,10 @@ namespace ExitLock
             LocationCheck.Preview = state == "location"
                 ? new LocationCheck.Sample { WindowsOn = true, ChromeOn = true, EdgeOn = false, FirefoxProfiles = 1, FirefoxOff = 1 }
                 : new LocationCheck.Sample { WindowsOn = false, ChromeOn = false, EdgeOn = false, FirefoxProfiles = 1, FirefoxOff = 1 };
+            // 语言: English first by default; language has Chrome's in Chinese
+            LanguageCheck.Preview = state == "language"
+                ? new LanguageCheck.Sample { Chrome = "zh-CN", Edge = "en-US", WindowsLanguage = "zh-CN", WindowsRegion = "CN" }
+                : new LanguageCheck.Sample { Chrome = "en-US", Edge = "en-US", WindowsLanguage = "en-US", WindowsRegion = "US" };
             // 浏览器锁定: off by default; browserlock has it on
             BrowserLock.Preview = state == "browserlock"
                 ? new BrowserLock.Sample { Wanted = true, Port = 7897, InPlace = true, CoreRunning = true, CoreInstalled = true }

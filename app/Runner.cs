@@ -348,6 +348,23 @@ namespace ExitLock
             };
         }
 
+        /// <summary>
+        /// 语言 → 把英语设为首选 / 改回原来的语言: scripts\language_fix.ps1 (-Undo): the Chrome, Edge and Brave
+        /// ForcedLanguages policy, and intl.accept_languages in user.js of each Firefox profile of the user.
+        /// </summary>
+        public static ScriptAction LanguageEnglish(string appData, bool undo)
+        {
+            return new ScriptAction
+            {
+                Key = "language", Title = undo ? L.T("改回原来的语言", "Put the languages back") : L.T("把英语设为首选", "Put English first"),
+                Script = RepoScript("language_fix.ps1"), Args = "-AppData " + Quote(appData) + (undo ? " -Undo" : ""), Elevated = true,
+                Running = undo ? L.T("正在把浏览器的首选语言改回原来的设置…", "Putting the browsers' languages back…") : L.T("正在把 Chrome、Edge、Brave 和 Firefox 的首选语言设为英语…", "Putting English first in Chrome, Edge, Brave and Firefox…"),
+                Success = undo ? L.T("浏览器的首选语言已改回。已打开的浏览器需要重启后生效。", "The browsers' languages are back. Browsers already open need a restart first.")
+                               : L.T("英语已设为首选：网站读到的首选语言与海外出口一致。已打开的浏览器需要重启后生效。", "English is first: sites read a first language that fits the overseas exit. Browsers already open need a restart first."),
+                Failure = L.T("未完成，请查看日志中的 FAIL 行。", "It did not finish; see the FAIL lines in the log."),
+            };
+        }
+
         /// <summary>浏览器 → 固定浏览器只走代理 / 取消固定: scripts\browser_proxy.ps1 -On / -Off.</summary>
         public static ScriptAction BrowserLock(bool on)
         {

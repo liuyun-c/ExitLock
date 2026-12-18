@@ -175,6 +175,21 @@ namespace ExitLock
             _pageTips.SetToolTip(_kTrust, L.T("ip.net.coffee 的 Claude 信任评分：0-100，越高越可信，同时检查 VPN、代理、Tor 和滥用记录。点击后在右侧打开其 Claude 检测页", "ip.net.coffee's Claude trust score: 0-100, higher is more trusted; it also checks for VPN, proxy, Tor and abuse records. Click to open its Claude check page on the right"));
             _main.Controls.Add(figures);
 
+            // 防封体检: the checks below as one score, and what to fix first
+            _abCard = new Section(w, L.T("防封体检", "Anti-ban check")) { Margin = new Padding(0, 0, 0, Gap) };
+            _abHead = new StatusLine(_abCard.ContentWidth, Theme.H2) { AutoHide = false, QuietTail = true, TailFont = Theme.Small };
+            _abHead.Set(Mark.Wait, AntiBan.Headline(null));
+            _abCard.Add(_abHead);
+            for (int i = 0; i < _abFix.Length; i++)
+            {
+                _abFix[i] = new StatusLine(_abCard.ContentWidth);
+                _abCard.Add(_abFix[i]);
+            }
+            _abMore = new StatusLine(_abCard.ContentWidth) { TextColor = Theme.Muted, Indent = true };
+            _abCard.Add(_abMore);
+            _pageTips.SetToolTip(_abCard, L.T("综合本页的出口、AI 服务、DNS、WebRTC、IP 类型与纯净度、时区、语言、定位以及 AI 出口一致性记录，满分 100。泄漏扣分最多，有泄漏时最高 49 分。不额外发起任何查询", "From this page's exit, AI services, DNS, WebRTC, IP type and reputation, time zone, language, location and the AI exit record, out of 100. Leaks cost the most: with one the score is 49 at most. It makes no lookups of its own"));
+            _main.Controls.Add(_abCard);
+
             // what each site sees
             int lw = LabelWidth(new[] { L.T("海外网站", "Overseas sites"), L.T("国内网站", "Domestic sites"), L.T("IP 类型", "IP type") }.Concat(AiService.All.Select(a => a.Name)).ToArray(), Theme.Body,
                                 new[] { "IPPure · ip-api", "Cloudflare" }.Concat(AiService.All.Select(a => a.Site)).ToArray(), Theme.Small);
@@ -245,6 +260,12 @@ namespace ExitLock
             _locFix.Click += (s, e) => FixLocation();
             _protCard.Add(_locFix);
             _locFixShown = false; // a new, hidden button: SetLocationRow shows it again
+            _langLine = AddRow(_protCard, L.T("语言", "Language"), llw);
+            _langFix = new FlatButton(L.T("把英语设为首选…", "Put English first…"), ButtonKind.Secondary, Theme.GlyphGlobe) { Margin = Ui.Pad(0, 2, 0, 4), Visible = false };
+            _langFix.Margin = new Padding(llw, _langFix.Margin.Top, 0, _langFix.Margin.Bottom);
+            _langFix.Click += (s, e) => FixLanguage();
+            _protCard.Add(_langFix);
+            _langFixShown = 0; // a new, hidden button: SetLanguageRow shows it again
             _lockLine = AddRow(_protCard, L.T("浏览器", "Browsers"), llw);
             _lockBtn = new FlatButton(L.T("固定浏览器只走代理…", "Lock browsers to the proxy…"), ButtonKind.Secondary, Theme.GlyphLock) { Margin = Ui.Pad(0, 2, 0, 4), Visible = false };
             _lockBtn.Margin = new Padding(llw, _lockBtn.Margin.Top, 0, _lockBtn.Margin.Bottom);
@@ -258,6 +279,8 @@ namespace ExitLock
                                           "Pages can read Windows' time zone through the browser. Beijing time reads as Asia/Shanghai (mainland China); Taipei time is the same clock (UTC+8) but reads as Asia/Taipei, so it counts as fine. A zone matching the exit's place counts as fine too. Windows' Set time zone automatically may put Beijing time back, so it is flagged for turning off (Set time automatically is not affected)."));
             _pageTips.SetToolTip(_locLine, L.T("网站获得定位权限后，可通过浏览器读取 Windows 定位得到的真实位置（依据附近的 Wi-Fi，不依据 IP），代理无法隐藏。检查 Windows 定位服务，以及 Chrome、Edge、Firefox 是否禁止网站获取位置。",
                                            "A site given the location permission can read, through the browser, the real position Windows finds (from the Wi-Fi networks nearby, not the IP), which the proxy does not hide. Checks Windows' location service, and whether Chrome, Edge and Firefox keep the location from sites."));
+            _pageTips.SetToolTip(_langLine, L.T("浏览器在每个请求中告诉网站首选语言（Accept-Language）。出口在海外而首选中文，是代理无法隐藏的不一致。检查 Chrome、Edge、Firefox 的首选语言，以及 Windows 的显示语言（Claude、ChatGPT 等桌面应用跟随它）和区域。只在点击按钮后才修改。",
+                                            "Browsers tell sites their first language in every request (Accept-Language). Chinese first with an overseas exit is a mismatch the proxy cannot hide. Checks the first language of Chrome, Edge and Firefox, and Windows' display language (desktop apps like Claude and ChatGPT follow it) and region. Changes nothing until you click the button."));
             _pageTips.SetToolTip(_dnsLine, L.T("DNS 泄漏测试（bash.ws，每 30 分钟一次）：经代理访问几个一次性域名，查看是哪些 DNS 服务器解析了它们；出现国内 DNS 服务器即为泄漏。", "DNS leak test (bash.ws, every 30 minutes): looks up a few one-off domains through the proxy and sees which DNS servers resolved them; a domestic DNS server means a leak. ") +
                                            L.T("另外通过一个随机域名确认本机 DNS 由内核接管（fake-ip），查询不会直接发给运营商。", "A random domain also confirms that the core handles this PC's DNS (fake-ip), so queries do not go straight to the ISP."));
             _rtcTipShown = RtcTip(null);
@@ -652,6 +675,7 @@ namespace ExitLock
             SetExit(_rDomestic, x == null ? null : x.Domestic, busy, false);
             SetTimeZoneRow(x);
             SetLocationRow(l);
+            SetLanguageRow(l, x);
             SetBrowserLockRow(l);
 
             DrawProtection(l);
@@ -680,6 +704,7 @@ namespace ExitLock
             }
             SetDnsRow(x, busy);
             SetWebRtcRow(x, l, busy);
+            DrawAntiBan(x);
             DrawDirect(l);
             DrawAcceptance();
             _scroll.ResumeLayout(true);

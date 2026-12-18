@@ -54,6 +54,8 @@ namespace ExitLock
         bool? _direct;
         int _exitEpoch;
         ExitState _carry; // the results before the last flip: only their IP lookups are reused
+        /// <summary>The last exit check (or the one before a flip), for 管理节点's check before a switch; null before the first.</summary>
+        public ExitState LastExits { get { return _exits ?? _carry; } }
 
         readonly AiGate _gate = new AiGate();
         TrafficMeter _meter;
@@ -719,6 +721,8 @@ namespace ExitLock
             _exits = x;
             // 出口质量: only while protection is on (otherwise the check may not go through the exit at all)
             if (x.Guarded && x.Overseas != null && !Probe.IsLeak(x)) Quality.Record(x.Time, x.Overseas.Ok, x.Overseas.Ms);
+            // AI 出口一致性: the exit each AI service saw, masked (only while protection is on)
+            if (x.Guarded) AiExits.Record(x);
             ApplyGate(x);
             CheckExitChange(x);
             _pace.Result(x.Overseas != null && x.Overseas.Ok && !Probe.IsLeak(x), x.Overseas != null ? x.Overseas.Ip : null, DateTime.Now);

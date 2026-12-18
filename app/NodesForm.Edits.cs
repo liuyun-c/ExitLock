@@ -393,7 +393,7 @@ namespace ExitLock
         /// profile file does not change; the core keeps the choice across restarts), closes the
         /// connections still on the old path, and reports the new exit IP.
         /// </summary>
-        void ApplySwitches()
+        void ApplySwitches(bool prechecked = false)
         {
             // a subscription update's own check of overseas access would see the switch as its failure
             if (ProfileApply.Busy) { Status(ProfileApply.BusyText, false); return; }
@@ -404,6 +404,50 @@ namespace ExitLock
             string reload = L.T("：内核尚未加载，请稍后重试", ": the core has not loaded it yet; try again in a moment");
             if (jump != null && (_liveJumps == null || !_liveJumps.Contains(jump))) { Status(JumpLabel(jump) + reload, false); return; }
             if (exit != null && !_liveExits.Contains(exit)) { Status(ExitLabel(exit) + reload, false); return; }
+
+            // 换出口前预检: the new residential reached once through the core and looked up, a new jump speed
+            // tested, before anything moves; a problem is put to the user, who may switch anyway
+            if (!prechecked && (jump != null || (exit != null && exit != _liveNow)))
+            {
+                YamlItem res = exit != null && !IsJumpOnly(exit) ? _ed.ExitItems.FirstOrDefault(i => i.Name == exit) : null;
+                string target = exit != null ? ExitLabel(exit) : JumpLabel(jump);
+                string tested = res == null ? (exit ?? jump) : jump; // a jump, or 只用跳板's node: a speed test
+                ExitState before = _app != null ? _app.LastExits : null;
+                int mixed = CoreHost.Current.MixedPort;
+                SetBusy(true);
+                Status(L.T("正在预检新线路…", "Checking the new route first…"));
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    var verdict = new PrecheckVerdict();
+                    if (tested != null)
+                    {
+                        string derr;
+                        int? d = CoreApi.Delay(tested, out derr);
+                        PrecheckVerdict jv = ExitPrecheck.DecideJump(d, derr);
+                        verdict.Problems.AddRange(jv.Problems);
+                        verdict.Notes.AddRange(jv.Notes);
+                    }
+                    if (res != null)
+                    {
+                        // (through the jump in use now: a new jump picked as well is tested on its own above)
+                        PrecheckVerdict rv = ExitPrecheck.Decide(ExitPrecheck.Residential(res, mixed), before, AiExits.Read(), AiService.Watched, DateTime.UtcNow);
+                        verdict.Problems.AddRange(rv.Problems);
+                        verdict.Notes.AddRange(rv.Notes);
+                    }
+                    OnUi(() =>
+                    {
+                        SetBusy(false);
+                        if (verdict.Hold && Dialog.Show(this, ExitPrecheck.Question(target, verdict), L.T("ExitLock · 新线路预检未通过", "ExitLock · The new route did not pass its check"),
+                                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, L.T("仍然切换", "Switch anyway"), L.T("取消", "Cancel")) != DialogResult.Yes)
+                        {
+                            Status(L.T("未切换：", "Not switched: ") + verdict.Problems[0], false);
+                            return;
+                        }
+                        ApplySwitches(true);
+                    });
+                });
+                return;
+            }
 
             var picks = new List<KeyValuePair<string, string>>();
             if (jump != null) picks.Add(new KeyValuePair<string, string>(jumpGroup, jump));

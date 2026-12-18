@@ -58,6 +58,7 @@ namespace ExitLock
         public bool CoreHashBad;          // the built-in core differs from the one installed: core_start.ps1 refuses to start it (core-hash-bad.txt)
         public string CoreCrashing;       // ExitLock's own core keeps ending, the watchdog starts it again: what it said ("" for nothing); null when not lately (core-crashing.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
+        public LanguageCheck.Sample Language; // 语言 (registry, the browsers' preference files); judged with the exit's country on the UI thread; null when not read
         public BrowserLock.Result BrowserLockResult; // 浏览器锁定 (registry and the guard dir's record); null when not read
         public List<string> PendingProfile = new List<string>(); // 管理节点's own pending changes to the profile (AfterUpdate.PendingProfile: subscription rules, UDP rules...); read by the tray only
         public bool BuiltinMtuMissing;    // the built-in core's config was composed without the TUN mtu (before 0.14.0); read by the tray only
@@ -133,6 +134,7 @@ namespace ExitLock
         public ExitInfo Claude; // what claude.ai's edge saw (its own rules, not MATCH); null like Udp
         public ExitInfo ChatGpt;   // what chatgpt.com's edge saw; same schedule
         public TraceResult Gemini; // the rule and chain the core gave a connection to gemini.google.com (no trace there); same schedule
+        public List<StrayConn> AiStray; // programs' connections to the AI services around the exit, from the core's list (AiRouting); same schedule, null when not read
         public IpType Type;     // ip-api.com on the overseas exit; looked up again when that IP changes
         public IpPure Pure;     // IPPure on the overseas exit; same schedule as Type
         public IpTrust Trust;   // ip.net.coffee's Claude trust score for the overseas exit; same schedule
@@ -155,6 +157,7 @@ namespace ExitLock
             if (Claude == null) Claude = from.Claude;
             if (ChatGpt == null) ChatGpt = from.ChatGpt;
             if (Gemini == null) Gemini = from.Gemini;
+            if (AiStray == null) AiStray = from.AiStray;
         }
 
         /// <summary>Drops a service's last check (it was off in 设置 and is on again: shown as 检查中 until checked).</summary>
@@ -442,6 +445,8 @@ namespace ExitLock
             s.Unhardened = Browsers.Unhardened();
             try { s.Location = LocationCheck.Now(); }
             catch (Exception e) { App.Log("location check: " + e.Message); }
+            try { s.Language = LanguageCheck.Read(); }
+            catch (Exception e) { App.Log("language check: " + e.Message); }
             try { s.BrowserLockResult = BrowserLock.Now(s.ServiceInstalled, s.ServiceRunning); }
             catch (Exception e) { App.Log("browser lock check: " + e.Message); }
             s.DirectApps = DirectApps.Read();
@@ -876,6 +881,18 @@ namespace ExitLock
             {
                 try { st.Gemini = gemini.Result; }
                 catch (Exception e) { App.Log("gemini route: " + e.GetBaseException().Message); }
+            }
+            if (slow)
+            {
+                // the core's own list, read here (no request leaves this PC): every program's AI connections
+                try
+                {
+                    st.AiStray = AiRouting.Stray(Conns.Snapshot(), AiService.Watched);
+                    if (st.AiStray != null && st.AiStray.Count > 0)
+                        App.Log("ai routing: " + string.Join("; ", st.AiStray.Select(f => f.Service.Id + " " + f.Process + " " + f.Host + " " + f.Chain)));
+                }
+                catch (Exception e) { App.Log("ai routing: " + e.Message); }
+                done["airoute"] = clock.ElapsedMilliseconds;
             }
             st.Timing = string.Join(" ", done.OrderBy(kv => kv.Value).Select(kv => kv.Key + "=" + kv.Value)) + " total=" + clock.ElapsedMilliseconds +
                         (slow && !safe ? " stun+ai=skipped(unguarded)" : "");

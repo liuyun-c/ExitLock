@@ -803,6 +803,75 @@ $loOk = $iRecord -gt 0 -and $iChange -gt $iRecord -and $lo -match 'if \(Test-Pat
 $roOk = $ro -match 'location-before\.json' -and $ro -match 'Remove-FirefoxGeoOff' -and $ro -notmatch 'ConsentStore'
 if ($loOk -and $roOk) { Write-Host 'PASS location_off.ps1 records first; restore.ps1 puts the browsers back' } else { Write-Host "FAIL location_off.ps1 / restore.ps1 : record=$iRecord change=$iChange lo=$loOk ro=$roOk"; $fail++ }
 
+# English first (scripts\browsers.ps1, written by language_fix.ps1 on the tray's button, taken back by -Undo and
+# restore.ps1): the ForcedLanguages list round trip (here on test keys under HKCU), the Firefox block kept apart
+# from the location and WebRTC blocks, and Restore-LanguageBefore putting back exactly what was recorded.
+$langCheck = Join-Path $work 'lang-check.ps1'
+Set-Content -LiteralPath $langCheck -Encoding ASCII -Value @'
+param([string]$Src, [string]$Dir)
+$ErrorActionPreference = 'Stop'
+. $Src
+$root = 'HKCU:\Software\ExitLockLangTest'
+if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+$script:LanguagePolicyKeys = @(
+    @{ Key = "$root\Chrome"; Browser = 'Chrome'; Field = 'chrome' },
+    @{ Key = "$root\Edge"; Browser = 'Edge'; Field = 'edge' })
+New-Item -Path "$root\Chrome" -Force | Out-Null
+Set-ItemProperty -Path "$root\Chrome" -Name 'Other' -Value 1 -Type DWord
+Set-ForcedLanguages "$root\Edge" @('zh-CN', 'zh')
+'absent=' + ($null -eq (Get-ForcedLanguages "$root\Chrome")) + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+')
+$before = [ordered]@{ appData = (Join-Path $Dir 'app') }
+foreach ($b in $script:LanguagePolicyKeys) { $before[$b.Field] = (Get-ForcedLanguages $b.Key) }
+$bf = Join-Path $Dir 'language-before.json'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+[IO.File]::WriteAllText($bf, ($before | ConvertTo-Json))
+foreach ($b in $script:LanguagePolicyKeys) { Set-ForcedLanguages $b.Key $script:EnglishFirst }
+'set=' + ((Get-ForcedLanguages "$root\Chrome") -join '+') + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+') + ',' + (Get-Item "$root\Chrome").GetValue('Other')
+# Firefox: a profile with the user's own line, the location block and the WebRTC block
+$ff = Join-Path $Dir 'app\Mozilla\Firefox'
+$p = Join-Path $ff 'Profiles\a.default'
+New-Item -ItemType Directory -Force -Path $p | Out-Null
+[IO.File]::WriteAllText((Join-Path $ff 'profiles.ini'), "[Profile0]`r`nName=a`r`nIsRelative=1`r`nPath=Profiles/a.default`r`n")
+$js = Join-Path $p 'user.js'
+Set-Content -LiteralPath $js -Encoding ASCII -Value @('user_pref("browser.startup.page", 3);')
+Set-FirefoxGeoOff $p
+Set-FirefoxRelayOnly $p
+$orig = [IO.File]::ReadAllText($js)
+Set-FirefoxLangEn $p
+$once = [IO.File]::ReadAllText($js)
+Set-FirefoxLangEn $p
+Set-FirefoxRelayOnly $p
+Set-FirefoxGeoOff $p
+$t = [IO.File]::ReadAllText($js)
+'ff=' + (Test-FirefoxLangEn $p) + ',' + ([regex]::Matches($t, 'ExitLock language begin').Count) + ',' + ([regex]::Matches($t, 'accept_languages').Count) + ',' + (Test-FirefoxGeoOff $p) + ',' + (Test-FirefoxRelayOnly $p)
+$ok = Restore-LanguageBefore $bf @() { param($m) }
+$t = [IO.File]::ReadAllText($js)
+'back=' + $ok + ',' + ($null -eq (Get-ForcedLanguages "$root\Chrome")) + ',' + ((Get-ForcedLanguages "$root\Edge") -join '+') + ',' + (Get-Item "$root\Chrome").GetValue('Other') + ',' +
+    (Test-FirefoxLangEn $p) + ',' + (Test-FirefoxGeoOff $p) + ',' + (Test-FirefoxRelayOnly $p) + ',' + ([regex]::Matches($t, 'browser\.startup\.page').Count)
+'removeAgain=' + (Remove-FirefoxLangEn $p)
+Remove-Item $root -Recurse -Force
+'@
+$langDir = Join-Path $work 'lang'
+if (Test-Path -LiteralPath $langDir) { Remove-Item -LiteralPath $langDir -Recurse -Force }
+$got = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $langCheck -Src (Join-Path (Split-Path $app -Parent) 'scripts\browsers.ps1') -Dir $langDir 2>&1 | Out-String).Trim() -replace '\s+', ' '
+$want = 'absent=True,zh-CN+zh set=en-US+en,en-US+en,1 ff=True,1,1,True,True back=True,True,zh-CN+zh,1,False,True,True,1 removeAgain=False'
+if ($got -eq $want) { Write-Host 'PASS browsers.ps1 English first: policy list, Firefox block, put back as recorded' } else { Write-Host "FAIL browsers.ps1 English first : $got"; $fail++ }
+
+# language_fix.ps1 records before its first change and keeps a record that is there; -Undo puts back from it;
+# restore.ps1 does the same before its location step (which keeps the copy of browsers.ps1 while the language
+# record is there); and the tray runs it only from the language button's dialog, never by itself.
+$lf = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\language_fix.ps1'))
+$lfRecord = $lf.IndexOf('WriteAllText($beforeFile'); $lfChange = $lf.IndexOf('Set-ForcedLanguages $b.Key $script:EnglishFirst')
+$lfOk = $lfRecord -gt 0 -and $lfChange -gt $lfRecord -and $lf -match 'if \(Test-Path -LiteralPath \$beforeFile\)' -and $lf -match 'if \(\$Undo\) \{[\s\S]{0,400}Restore-LanguageBefore' -and
+    $lf -match "Copy-Item -LiteralPath \`$lib -Destination \(Join-Path \`$guard 'browsers\.ps1'\)"
+$roLang = $ro.IndexOf('language-before.json'); $roLoc = $ro.IndexOf("location-before.json'")
+$lfRo = $roLang -gt 0 -and $roLoc -gt $roLang -and $ro -match 'Restore-LanguageBefore \$langFile' -and $ro -match "-not \(Test-Path -LiteralPath \`$langFile\)\) \{ Remove-Item -LiteralPath \`$locCopy"
+$appSrc = (Get-ChildItem -LiteralPath $app -Filter *.cs | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+$lfCalls = [regex]::Matches($appSrc, 'ScriptAction\.LanguageEnglish\(').Count
+$rowsLang = [IO.File]::ReadAllText((Join-Path $app 'StatusForm.Rows.cs'))
+$lfTray = $lfCalls -eq 2 -and $rowsLang -match 'void FixLanguage\(\)[\s\S]{0,4000}Dialog\.Show[\s\S]{0,1500}LanguageEnglish\(appData, true\)[\s\S]{0,2500}Dialog\.Show[\s\S]{0,2500}LanguageEnglish\(appData, false\)'
+if ($lfOk -and $lfRo -and $lfTray) { Write-Host 'PASS language_fix.ps1 records first, only on the button; -Undo and restore.ps1 put it back' } else { Write-Host "FAIL language_fix.ps1 : script=$lfOk restore=$lfRo tray=$lfTray calls=$lfCalls"; $fail++ }
+
 # Taipei time kept (scripts\timezone_fix.ps1): it records the zone and Windows' automatic time zone before it
 # changes either, keeps a record that is there, turns automatic time zone off with the value Settings writes
 # (tzautoupdate Start=4) and leaves the clock's sync (W32Time) alone; restore.ps1 puts both back from that record,

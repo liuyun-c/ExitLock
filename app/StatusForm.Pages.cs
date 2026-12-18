@@ -195,6 +195,16 @@ namespace ExitLock
             quality.Add(_recQuality);
             col.Controls.Add(quality);
 
+            // AI 出口一致性: how many exits each AI service saw in 30 days (masked addresses only)
+            var aiExits = new Section(w, L.T("AI 出口一致性", "AI exit consistency"),
+                L.T("每个 AI 服务最近 30 天看到的出口：用过几个、换了几次。只记录打码后的地址（例如 203.0.113.*），仅保存在本机。账号频繁从新地点登录更容易被要求验证或封禁。", "The exit each AI service saw over the last 30 days: how many, and how often it changed. Only masked addresses are kept (203.0.113.*, for one), on this PC only. An account that keeps signing in from new places is more likely to be checked or stopped."));
+            _recAiExits = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
+            aiExits.Add(_recAiExits);
+            col.Controls.Add(aiExits);
+            _recAiExitsWidth = aiExits.ContentWidth;
+            _recAiExitsShown = null;
+            FillAiExits();
+
             // how much went through the residentials (their plans are often by traffic)
             var traffic = new Section(w, L.T("住宅流量", "Residential traffic"),
                 L.T("ExitLock 运行时，每 2 秒统计一次经过住宅出口的连接流量（上传与下载合计），为估算值，以服务商的数据为准。", "While ExitLock runs, the traffic of the connections through the residential exits (up and down together) is counted every 2 seconds: an estimate; the provider's figure is what counts."));
@@ -213,6 +223,7 @@ namespace ExitLock
                 Tuple.Create(L.T("自愈任务日志", "Watchdog log"), Records.WatchdogLog, Theme.GlyphLog),
                 Tuple.Create(L.T("拦截记录", "Blocked log"), Records.BlockedLog, Theme.GlyphLog),
                 Tuple.Create(L.T("出口质量记录", "Exit quality log"), Quality.LogPath, Theme.GlyphLog),
+                Tuple.Create(L.T("AI 出口记录（已打码）", "AI exit log (masked)"), AiExits.LogPath, Theme.GlyphLog),
                 Tuple.Create(L.T("住宅流量记录", "Residential traffic log"), Traffic.FilePath, Theme.GlyphLog),
                 Tuple.Create(L.T("验收和操作记录", "Acceptance and task logs"), Paths.RunsDir, Theme.GlyphFolder),
                 Tuple.Create(L.T("内置内核安装日志", "Built-in core install log"), Path.Combine(Paths.GuardDir, "core-install.log"), Theme.GlyphLog),
@@ -232,6 +243,38 @@ namespace ExitLock
         FlowLayoutPanel _recBlocked;
         string _recBlockedShown;
         QualityView _recQuality;
+        FlowLayoutPanel _recAiExits;
+        int _recAiExitsWidth;
+        string _recAiExitsShown; // what the card shows now: drawn again only when it changes
+
+        /// <summary>记录 → AI 出口一致性: a line per AI service on in 设置.</summary>
+        void FillAiExits()
+        {
+            if (_recAiExits == null || _recAiExits.IsDisposed) return;
+            List<AiExitSeen> lines = AiExits.Read();
+            DateTime now = DateTime.UtcNow;
+            var rows = new List<Tuple<Mark, string>>();
+            foreach (AiService a in AiService.Watched)
+            {
+                Mark m;
+                string t = AiExits.Text(AiExits.Summarize(lines, a, now), out m);
+                rows.Add(Tuple.Create(m, a.Name + L.T("：", ": ") + t));
+            }
+            if (rows.Count == 0) rows.Add(Tuple.Create(Mark.None, L.T("设置中未开启任何 AI 服务", "No AI service is on in Settings")));
+            string key = string.Join("\n", rows.Select(r => r.Item1 + r.Item2));
+            if (key == _recAiExitsShown) return;
+            _recAiExitsShown = key;
+            _recAiExits.SuspendLayout();
+            foreach (Control c in _recAiExits.Controls.Cast<Control>().ToList()) c.Dispose();
+            _recAiExits.Controls.Clear();
+            foreach (var r in rows)
+            {
+                var line = new StatusLine(_recAiExitsWidth) { QuietTail = true, Margin = Ui.Pad(0, 2, 0, 6) };
+                line.Set(r.Item1, r.Item2);
+                _recAiExits.Controls.Add(line);
+            }
+            _recAiExits.ResumeLayout();
+        }
         TrafficView _recTraffic;
         int _recBlockedWidth;
 
@@ -359,6 +402,7 @@ namespace ExitLock
             FillEvents(false);
             FillBlocked(_recBlockedWidth);
             if (_recQuality != null && !_recQuality.IsDisposed) _recQuality.RefreshDays();
+            FillAiExits();
             if (_recTraffic != null && !_recTraffic.IsDisposed) _recTraffic.RefreshDays();
         }
 

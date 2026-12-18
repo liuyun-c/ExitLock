@@ -405,6 +405,22 @@ try {
     $code = Invoke-Script (Join-Path $scripts 'timezone_fix.ps1') @('-AutoOnly')
     Check ($code -eq 0) 'timezone_fix.ps1 -AutoOnly again (the record from before is kept)' ('exit ' + $code)
 
+    Step 'language_fix.ps1: English first in the browsers, kept record, then put back with -Undo'
+    $langKeys = @('HKLM:\SOFTWARE\Policies\Google\Chrome', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave')
+    $langFirst = { param($k) $f = Join-Path $k 'ForcedLanguages'; if (Test-Path -LiteralPath $f) { $i = Get-Item -LiteralPath $f; ([string]$i.GetValue('1', '')) + ',' + ([string]$i.GetValue('2', '')) } else { 'absent' } }
+    $langWas = @($langKeys | ForEach-Object { & $langFirst $_ })
+    $code = Invoke-Script (Join-Path $scripts 'language_fix.ps1') @('-AppData', $env:APPDATA)
+    Check ($code -eq 0) 'language_fix.ps1' ('exit ' + $code)
+    $langNow = @($langKeys | ForEach-Object { & $langFirst $_ })
+    Check (@($langNow | Where-Object { $_ -ne 'en-US,en' }).Count -eq 0) 'Chrome, Edge and Brave: ForcedLanguages en-US, en' ($langNow -join ' ')
+    Check (Test-Path -LiteralPath (Join-Path $guard 'language-before.json')) 'languages from before recorded'
+    $code = Invoke-Script (Join-Path $scripts 'language_fix.ps1') @('-AppData', $env:APPDATA)
+    Check ($code -eq 0) 'language_fix.ps1 again (the record from before is kept)' ('exit ' + $code)
+    $code = Invoke-Script (Join-Path $scripts 'language_fix.ps1') @('-AppData', $env:APPDATA, '-Undo')
+    Check ($code -eq 0) 'language_fix.ps1 -Undo' ('exit ' + $code)
+    $langBack = @($langKeys | ForEach-Object { & $langFirst $_ })
+    Check (($langBack -join ' ') -eq ($langWas -join ' ') -and -not (Test-Path -LiteralPath (Join-Path $guard 'language-before.json'))) 'languages as before, record removed' ($langBack -join ' ')
+
     Step 'off.ps1: protection off'
     $code = Invoke-Script (Join-Path $guard 'off.ps1') @()
     Check ($code -eq 0) 'off.ps1' ('exit ' + $code)

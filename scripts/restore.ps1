@@ -70,6 +70,37 @@ if (Test-Path -LiteralPath $lockFile) {
     }
 }
 
+# 0a. Language (language_fix.ps1, the tray's English-first button): each browser's ForcedLanguages
+#     policy goes back to the one recorded before it, and ExitLock's Firefox language block comes out.
+#     Before the location step, which may remove the guard dir's copy of browsers.ps1. Only warnings.
+$langFile = Join-Path $guardDir 'language-before.json'
+if (Test-Path -LiteralPath $langFile) {
+    $langLib = Join-Path $PSScriptRoot 'browsers.ps1'
+    $langOk = $false
+    if (Test-Path -LiteralPath $langLib) {
+        try {
+            . $langLib
+            $langDirs = @($UserAppData)
+            if (Get-Command Get-SignedInUser -ErrorAction SilentlyContinue) {
+                $u = Get-SignedInUser
+                if ($u -and $u.AppData) { $langDirs += [string]$u.AppData }
+            }
+            if ($env:APPDATA) { $langDirs += $env:APPDATA }
+            $langOk = Restore-LanguageBefore $langFile $langDirs { param($m) Log $m }
+        } catch { Log ('WARN: language settings not put back: ' + $_.Exception.Message) }
+    } else {
+        Log 'WARN: language settings not put back: browsers.ps1 missing next to this script'
+    }
+    if ($langOk) {
+        Remove-Item -LiteralPath $langFile -Force -ErrorAction SilentlyContinue
+        # the location step below removes the copy of browsers.ps1 when it has a record; else it goes here
+        if (-not (Test-Path -LiteralPath (Join-Path $guardDir 'location-before.json'))) { Remove-Item -LiteralPath (Join-Path $guardDir 'browsers.ps1') -Force -ErrorAction SilentlyContinue }
+        Log 'language settings from before put back; language-before.json removed'
+    } else {
+        Log 'WARN: language-before.json kept, so a later restore can try again'
+    }
+}
+
 # 0. Location (location_off.ps1, the tray's turn-location-off button): the browsers go back to the
 #    settings recorded before it, Chrome's, Edge's and Brave's policy and Firefox's user.js. A record
 #    from before Brave was handled has no brave field: Brave's policy is then left as it is. Windows' own
@@ -136,7 +167,8 @@ if (Test-Path -LiteralPath $locFile) {
     if ($locOk) {
         Remove-Item -LiteralPath $locFile -Force -ErrorAction SilentlyContinue
         $locCopy = Join-Path $guardDir 'browsers.ps1'
-        if (Test-Path -LiteralPath $locCopy) { Remove-Item -LiteralPath $locCopy -Force -ErrorAction SilentlyContinue }
+        # kept while the language record is (a later restore needs its functions)
+        if ((Test-Path -LiteralPath $locCopy) -and -not (Test-Path -LiteralPath $langFile)) { Remove-Item -LiteralPath $locCopy -Force -ErrorAction SilentlyContinue }
         Log 'location settings from before put back; location-before.json removed'
     } else {
         Log 'WARN: location-before.json kept, so a later restore can try again'

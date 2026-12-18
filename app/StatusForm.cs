@@ -81,6 +81,10 @@ namespace ExitLock
         FlatButton _heroMove, _heroHelpers, _heroGate; // under the advice: 改用内置内核 / old helper scripts / Claude waits
         readonly List<FlatButton> _heroShown = new List<FlatButton>(); // which of them (Visible reads false until the window is shown)
         StatTile _kSuper, _kPure, _kTrust;
+        Section _abCard;                  // 防封体检: one score from the checks on the overview
+        StatusLine _abHead;
+        readonly StatusLine[] _abFix = new StatusLine[3];
+        StatusLine _abMore;
         SourceRow _rOverseas, _rType, _rDomestic;
         readonly Dictionary<AiService, SourceRow> _rAi = new Dictionary<AiService, SourceRow>(); // one per AiService.All
         StatusLine _tzLine;       // 时区: Taipei, or the exit's own offset
@@ -90,6 +94,9 @@ namespace ExitLock
         StatusLine _locLine;      // 定位: Windows' and the browsers' location off
         FlatButton _locFix;       // 关闭定位, when any of them gives it out
         bool _locFixShown;
+        StatusLine _langLine;     // 语言: the browsers' first language against the exit
+        FlatButton _langFix;      // 把英语设为首选 / 改回原来的语言, only on a click
+        int _langFixShown;        // 0 hidden, 1 English first offered, 2 going back offered
         StatusLine _lockLine;     // 浏览器锁定: the browsers only through the core (off by default)
         FlatButton _lockBtn;      // 固定 / 取消固定 / 重新固定, as the row offers
         BrowserLock.Offer _lockOffer = BrowserLock.Offer.None;

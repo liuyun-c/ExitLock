@@ -898,6 +898,100 @@ namespace ExitLock
                 gx.Gemini.Conn = conn("gemini.google.com", "Gemini>Overseas>Res");
                 check(Probe.AiLeak(gx, AiService.All) == null, "ai no leak");
             }
+            {
+                // AI 流量走向: every program's connections to an AI service's own hosts that did not pass the exit group;
+                // a rejected one (AI 闸门) and a shared CDN are not listed; the same program and host count once
+                Func<string, string, string, Conn> pc = (proc, host, chain) => { Conn c = conn(host, chain); c.Process = proc; return c; };
+                var snap = new ConnSnapshot { ExitGroup = "Overseas" };
+                snap.List.Add(pc("chrome.exe", "claude.ai", "Claude>Overseas>Res"));
+                snap.List.Add(pc("claude.exe", "api.anthropic.com", "DIRECT"));
+                snap.List.Add(pc("claude.exe", "api.anthropic.com", "DIRECT"));
+                snap.List.Add(pc("chrome.exe", "chatgpt.com", "Other>Node"));
+                snap.List.Add(pc("chrome.exe", "gemini.google.com", "REJECT"));
+                snap.List.Add(pc("chrome.exe", "www.gstatic.com", "DIRECT"));
+                System.Collections.Generic.List<StrayConn> st = AiRouting.Stray(snap, AiService.All);
+                check(st != null && st.Count == 2 && st[0].Service == AiService.Claude && st[0].Direct && st[0].Count == 2 &&
+                      st[1].Service == AiService.ChatGpt && !st[1].Direct, "ai routing: stray connections");
+                check(AiRouting.Stray(snap, new[] { AiService.Gemini }).Count == 0 && AiRouting.Stray(new ConnSnapshot { Error = "x" }, AiService.All) == null, "ai routing: only services on, none on error");
+                string line = AiRouting.Line(st, AiService.Claude);
+                check(line != null && line.Contains("claude.exe") && line.Contains("api.anthropic.com") && AiRouting.Line(st, AiService.Gemini) == null && AiRouting.Line(null, AiService.Claude) == null, "ai routing: the row's line");
+            }
+            {
+                // AI 出口一致性: only masked addresses; one exit all month is steady; moves are counted, the exit in
+                // use when the 30 days began counts as their first; a leak or an unchecked state records nothing
+                check(AiExits.Mask("203.0.113.45") == "203.0.113.*" && AiExits.Mask("2001:db8:1:2::5") == "2001:db8:1::*" &&
+                      AiExits.Mask("not an ip") == "" && AiExits.Mask(null) == "", "ai exits: masked");
+                DateTime now0 = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+                var lines = new System.Collections.Generic.List<AiExitSeen>
+                {
+                    new AiExitSeen { Time = now0.AddDays(-40), Service = "claude", Exit = "203.0.113.*", Country = "US" },
+                    new AiExitSeen { Time = now0.AddDays(-2), Service = "claude", Exit = "203.0.113.*", Country = "US" },
+                    new AiExitSeen { Time = now0.AddDays(-20), Service = "chatgpt", Exit = "198.51.100.*", Country = "US" },
+                    new AiExitSeen { Time = now0.AddDays(-10), Service = "chatgpt", Exit = "192.0.2.*", Country = "JP" },
+                    new AiExitSeen { Time = now0.AddDays(-9), Service = "chatgpt", Exit = "198.51.100.*", Country = "US" },
+                    new AiExitSeen { Time = now0.AddDays(-5), Service = "chatgpt", Exit = "192.0.2.*", Country = "JP" },
+                };
+                AiExitSummary cs = AiExits.Summarize(lines, AiService.Claude, now0);
+                check(cs.Any && cs.Exits == 1 && cs.Changes == 0 && cs.Current == "203.0.113.*", "ai exits: steady claude");
+                AiExitSummary gs = AiExits.Summarize(lines, AiService.ChatGpt, now0);
+                check(gs.Exits == 2 && gs.Changes == 3 && gs.Current == "192.0.2.*" && gs.Country == "JP" && gs.Since.ToUniversalTime() == now0.AddDays(-5), "ai exits: chatgpt moved three times");
+                check(!AiExits.Summarize(lines, AiService.Gemini, now0).Any, "ai exits: gemini none");
+                Mark am;
+                AiExits.Text(cs, out am);
+                Mark gm;
+                string gt = AiExits.Text(gs, out gm);
+                check(am == Mark.Ok && gm == Mark.Warn && gt.Contains("192.0.2.*") && !gt.Contains("192.0.2.1"), "ai exits: the record's text");
+                var ax = new ExitState { Time = now0, Domestic = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }, Overseas = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" } };
+                ax.Claude = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" };
+                ax.ChatGpt = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }; // a leak: not recorded
+                ax.Gemini = new TraceResult { Host = "gemini.google.com", ExitGroup = "Overseas", Conn = conn("gemini.google.com", "Gemini>Overseas>Res") };
+                System.Collections.Generic.List<AiExitSeen> seen = AiExits.Seen(ax, AiService.All);
+                check(seen.Count == 2 && seen[0].Service == "claude" && seen[0].Exit == "203.0.113.*" && seen[1].Service == "gemini" && seen.All(v => v.Exit.EndsWith("*")), "ai exits: what a check saw");
+                ax.NotChecked = true;
+                check(AiExits.Seen(ax, AiService.All).Count == 0, "ai exits: nothing when not checked");
+            }
+            {
+                // 防封体检: all right is 100; a ! takes half a ✗; a leak caps it at 49; unknowns are left out; the most first
+                Func<string, Mark, int, AntiBanItem> ab = (k, m, w) => new AntiBanItem { Key = k, Label = k, Mark = m, Weight = w, Text = k + " says\nmore" };
+                AntiBanResult good = AntiBan.Compute(new[] { ab("exit", Mark.Ok, AntiBan.Leak), ab("lang", Mark.Info, AntiBan.Language), ab("tz", Mark.Wait, AntiBan.TimeZone) });
+                check(good.Score == 100 && good.Fixes.Count == 0 && good.Checked == 2 && good.Unknown == 1 && good.Mark == Mark.Ok, "anti-ban: all right");
+                AntiBanResult some = AntiBan.Compute(new[] { ab("exit", Mark.Ok, AntiBan.Leak), ab("lang", Mark.Warn, AntiBan.Language), ab("type", Mark.Warn, AntiBan.IpType), ab("tz", Mark.Fail, AntiBan.TimeZone) });
+                check(some.Score == 100 - 5 - 10 - 15 && some.Mark == Mark.Warn && some.Fixes.Select(f => f.Key).SequenceEqual(new[] { "tz", "type", "lang" }), "anti-ban: weights and order");
+                AntiBanResult leak = AntiBan.Compute(new[] { ab("dns", Mark.Fail, AntiBan.DnsLeak), ab("lang", Mark.Ok, AntiBan.Language) });
+                check(leak.Score == 49 && leak.Mark == Mark.Fail && leak.Fixes[0].Key == "dns", "anti-ban: a leak is never fair");
+                check(AntiBan.Compute(new[] { ab("a", Mark.None, 10) }).Score == -1 && AntiBan.Compute(null).Score == -1, "anti-ban: nothing checked");
+                check(AntiBan.Compute(Enumerable.Range(0, 12).Select(i => ab("x" + i, Mark.Fail, 20))).Score == 0, "anti-ban: not below 0");
+                check(AntiBan.FixLine(ab("lang", Mark.Warn, AntiBan.Language)).StartsWith("lang") && !AntiBan.FixLine(ab("lang", Mark.Warn, 10)).Contains("more"), "anti-ban: a fix's first line");
+                check(AntiBan.PureMark(10) == Mark.Ok && AntiBan.PureMark(45) == Mark.Warn && AntiBan.PureMark(IpPure.RiskyScore) == Mark.Fail && AntiBan.PureMark(-1) == Mark.None &&
+                      AntiBan.TrustMark(80) == Mark.Ok && AntiBan.TrustMark(30) == Mark.Warn && AntiBan.TrustMark(10) == Mark.Fail, "anti-ban: the sites' scores as marks");
+            }
+            {
+                // 换出口前预检: ip-api's answer; what holds a switch back (no connection, data center, another country,
+                // a third move in 30 days) and what is only noted (a proxy listing, the same network)
+                PrecheckSeen pr = ExitPrecheck.Parse("{\"status\":\"success\",\"countryCode\":\"US\",\"isp\":\"Comcast\",\"hosting\":false,\"proxy\":true,\"mobile\":false,\"query\":\"203.0.113.77\"}");
+                check(pr.Reached && pr.Country == "US" && pr.Ip == "203.0.113.77" && pr.Proxy && !pr.Hosting && pr.Isp == "Comcast", "precheck: ip-api parsed");
+                PrecheckSeen pf = ExitPrecheck.Parse("{\"status\":\"fail\",\"message\":\"reserved range\"}");
+                check(!pf.Reached && pf.Error.Contains("reserved range") && !ExitPrecheck.Parse("<html>").Reached, "precheck: ip-api refused");
+                var pnow = new ExitState { Domestic = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }, Overseas = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" } };
+                DateTime pt = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
+                PrecheckVerdict pv = ExitPrecheck.Decide(pr, pnow, new List<AiExitSeen>(), AiService.All, pt);
+                check(!pv.Hold && pv.Notes.Any(n => n.Contains("203.0.113.*")) && !string.Join("|", pv.Notes).Contains("203.0.113.77") && pv.Notes.Count == 3, "precheck: same network, a proxy listing: no hold");
+                PrecheckSeen ph = new PrecheckSeen { Reached = true, Ip = "192.0.2.9", Country = "JP", Hosting = true };
+                check(ExitPrecheck.Decide(ph, pnow, null, null, pt).Problems.Count == 2, "precheck: data center in another country");
+                check(ExitPrecheck.Decide(new PrecheckSeen { Error = "refused" }, pnow, null, null, pt).Hold, "precheck: no connection");
+                check(!ExitPrecheck.Decide(new PrecheckSeen { Skipped = true, Error = "https" }, pnow, null, null, pt).Hold, "precheck: a kind it cannot reach is not held");
+                var moves = new List<AiExitSeen>
+                {
+                    new AiExitSeen { Time = pt.AddDays(-20), Service = "claude", Exit = "198.51.100.*", Country = "US" },
+                    new AiExitSeen { Time = pt.AddDays(-10), Service = "claude", Exit = "192.0.2.*", Country = "US" },
+                    new AiExitSeen { Time = pt.AddDays(-5), Service = "claude", Exit = "203.0.113.*", Country = "US" },
+                };
+                PrecheckSeen pus = new PrecheckSeen { Reached = true, Ip = "198.18.0.5", Country = "US" };
+                check(ExitPrecheck.Decide(pus, pnow, moves, new[] { AiService.Claude }, pt).Problems.Single().Contains("Claude") &&
+                      !ExitPrecheck.Decide(pr, pnow, moves, new[] { AiService.Claude }, pt).Hold, "precheck: a third move is held, staying is not");
+                check(ExitPrecheck.DecideJump(null, "timeout").Hold && !ExitPrecheck.DecideJump(120, null).Hold, "precheck: a jump's speed test");
+                check(ExitPrecheck.Question("Res2", ExitPrecheck.Decide(ph, pnow, null, null, pt)).Contains("Res2"), "precheck: the question names the target");
+            }
             check(Conns.Bytes(512) == "512 B" && Conns.Bytes(1536) == "1.5 KB" && Conns.Bytes(5L * 1048576) == "5.0 MB" && Conns.Bytes(50L * 1048576) == "50 MB", "bytes");
 
             // AI 闸门's decision
@@ -967,6 +1061,23 @@ namespace ExitLock
             check(LocationCheck.Evaluate(false, false, true, 0, 0).OfferFix, "location edge on");
             LocationCheck.Result lf = LocationCheck.Evaluate(false, false, false, 2, 1);
             check(lf.Mark == Mark.Warn && lf.Text.Contains("Firefox"), "location a firefox profile on");
+
+            // 语言: Chinese first with an overseas exit warns and offers English first (only on a click); traditional
+            // Chinese fits a Taiwan exit; English first set by the button offers going back
+            LanguageCheck.Result lz = LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "zh-CN", Edge = "en-US", WindowsLanguage = "en-US" }, "US");
+            check(lz.Mark == Mark.Warn && lz.OfferFix && !lz.Forced && lz.Chinese == 1 && lz.Text.Contains("Chrome") && lz.Text.Contains("US"), "language chrome chinese");
+            check(LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", Firefox = "en", WindowsLanguage = "en-GB" }, "US").Mark == Mark.Ok, "language english");
+            check(LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "zh-TW" }, "TW").Mark == Mark.Ok && LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "zh-TW" }, "JP").Mark == Mark.Warn, "language traditional chinese");
+            LanguageCheck.Result lfo = LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", ChromeForced = true, Firefox = "zh-CN", FirefoxForced = false }, "US");
+            check(lfo.Forced && lfo.OfferFix && lfo.Mark == Mark.Warn && lfo.Text.Contains("Firefox"), "language chrome forced, firefox still chinese");
+            LanguageCheck.Result lback = LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", ChromeForced = true }, "US");
+            check(lback.Mark == Mark.Ok && lback.Forced && !lback.OfferFix, "language forced english offers going back");
+            check(LanguageCheck.Evaluate(new LanguageCheck.Sample { WindowsLanguage = "zh-CN" }, "US").Mark == Mark.Info, "language no browsers");
+            check(LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", WindowsLanguage = "zh-CN" }, "US").Text.Split('\n').Length == 2 &&
+                  LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", WindowsLanguage = "en-US", WindowsRegion = "CN" }, "US").Text.Split('\n').Length == 2 &&
+                  LanguageCheck.Evaluate(new LanguageCheck.Sample { Chrome = "en-US", WindowsLanguage = "en-US", WindowsRegion = "US" }, "US").Text.Split('\n').Length == 1, "language windows note");
+            check(LanguageCheck.First("zh-CN,zh;q=0.9,en") == "zh-CN" && LanguageCheck.IsChinese("zh") && LanguageCheck.IsChinese("zh_CN") && LanguageCheck.IsChinese("ZH-hans") &&
+                  !LanguageCheck.IsChinese("zu") && !LanguageCheck.IsChinese("") && LanguageCheck.FitsExit("zh-Hant-HK", "HK") && !LanguageCheck.FitsExit("zh-CN", "HK"), "language tags");
 
             // 浏览器锁定: off offers to lock; on and in place offers to unlock; lifted with the core
             // stopped is fine; wanted but not in place with the core running warns and offers again

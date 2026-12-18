@@ -33,6 +33,19 @@ $script:FirefoxGeoBegin = '// ExitLock location begin: sites cannot ask Firefox 
 $script:FirefoxGeoPref = 'user_pref("geo.enabled", false);'
 $script:FirefoxGeoEnd = '// ExitLock location end'
 
+# English first (language_fix.ps1, the tray's English-first button; restore.ps1 and language_fix.ps1 -Undo
+# take it back): Chrome, Edge and Brave get the ForcedLanguages list policy (en-US, en), and each Firefox
+# profile a third block of its own in user.js, intl.accept_languages "en-US, en". Sites then read English
+# from the browser's Accept-Language and navigator.languages. Markers differ from the other two blocks.
+$script:FirefoxLangBegin = '// ExitLock language begin: sites read English as the first language'
+$script:FirefoxLangPref = 'user_pref("intl.accept_languages", "en-US, en");'
+$script:FirefoxLangEnd = '// ExitLock language end'
+$script:LanguagePolicyKeys = @(
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Field = 'chrome' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Field = 'brave' })
+$script:EnglishFirst = @('en-US', 'en')
+
 # The folders of every Firefox profile listed in profiles.ini (Path= is relative to the
 # Firefox folder when IsRelative=1). Only folders that exist.
 function Get-FirefoxProfiles([string]$AppData) {
@@ -144,6 +157,118 @@ function Remove-FirefoxGeoOff([string]$ProfileDir) {
     if (-not $r.Found) { return }
     $text = if ($r.Lines.Count -gt 0) { ($r.Lines -join "`r`n") + "`r`n" } else { '' }
     [System.IO.File]::WriteAllText($userJs, $text, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# A ForcedLanguages list policy (values 1, 2...) in order, or $null when the policy is not set.
+function Get-ForcedLanguages([string]$Key) {
+    $k = Join-Path $Key 'ForcedLanguages'
+    if (-not (Test-Path -LiteralPath $k)) { return $null }
+    $item = Get-Item -LiteralPath $k
+    $list = @()
+    for ($i = 1; $i -le 64; $i++) {
+        $v = $item.GetValue([string]$i, $null)
+        if ($null -eq $v) { break }
+        $list += [string]$v
+    }
+    return ,$list
+}
+
+# Writes the ForcedLanguages list policy as given ($null: the policy goes); other policies stay.
+function Set-ForcedLanguages([string]$Key, $List) {
+    $k = Join-Path $Key 'ForcedLanguages'
+    if (Test-Path -LiteralPath $k) { Remove-Item -LiteralPath $k -Recurse -Force }
+    if ($null -eq $List) { return }
+    if (-not (Test-Path -LiteralPath $Key)) { New-Item -Path $Key -Force | Out-Null }
+    New-Item -Path $k -Force | Out-Null
+    $i = 1
+    foreach ($l in @($List)) {
+        Set-ItemProperty -Path $k -Name ([string]$i) -Value ([string]$l) -Type String
+        $i++
+    }
+}
+
+# The lines of user.js without one ExitLock block (from a line starting with $Begin to one starting
+# with $End, and the empty line put before it); Found: whether there was one. Every other line stays.
+function Get-FirefoxJsWithoutBlock([string]$UserJs, [string]$Begin, [string]$End) {
+    $old = if (Test-Path -LiteralPath $UserJs) { [System.IO.File]::ReadAllText($UserJs) } else { '' }
+    $kept = New-Object System.Collections.Generic.List[string]
+    $inside = $false
+    $found = $false
+    foreach ($line in ($old -split "`r?`n")) {
+        if ($line.StartsWith($Begin)) {
+            if ($kept.Count -gt 0 -and $kept[$kept.Count - 1].Trim() -eq '') { $kept.RemoveAt($kept.Count - 1) }
+            $inside = $true
+            $found = $true
+            continue
+        }
+        if ($inside) { if ($line.StartsWith($End)) { $inside = $false }; continue }
+        $kept.Add($line)
+    }
+    while ($kept.Count -gt 0 -and $kept[$kept.Count - 1].Trim() -eq '') { $kept.RemoveAt($kept.Count - 1) }
+    return @{ Lines = $kept; Found = $found }
+}
+
+function Test-FirefoxLangEn([string]$ProfileDir) {
+    $userJs = Join-Path $ProfileDir 'user.js'
+    if (-not (Test-Path -LiteralPath $userJs)) { return $false }
+    return ([System.IO.File]::ReadAllText($userJs)).Contains($script:FirefoxLangBegin)
+}
+
+# Puts ExitLock's language block at the end of the profile's user.js (replacing an older one); the rest stays.
+function Set-FirefoxLangEn([string]$ProfileDir) {
+    $userJs = Join-Path $ProfileDir 'user.js'
+    $kept = (Get-FirefoxJsWithoutBlock $userJs '// ExitLock language begin' $script:FirefoxLangEnd).Lines
+    if ($kept.Count -gt 0) { $kept.Add('') }
+    $kept.Add($script:FirefoxLangBegin)
+    $kept.Add($script:FirefoxLangPref)
+    $kept.Add($script:FirefoxLangEnd)
+    [System.IO.File]::WriteAllText($userJs, (($kept -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# Takes only ExitLock's language block out of the profile's user.js; a file without one is not touched.
+function Remove-FirefoxLangEn([string]$ProfileDir) {
+    $userJs = Join-Path $ProfileDir 'user.js'
+    if (-not (Test-Path -LiteralPath $userJs)) { return $false }
+    $r = Get-FirefoxJsWithoutBlock $userJs '// ExitLock language begin' $script:FirefoxLangEnd
+    if (-not $r.Found) { return $false }
+    $text = if ($r.Lines.Count -gt 0) { ($r.Lines -join "`r`n") + "`r`n" } else { '' }
+    [System.IO.File]::WriteAllText($userJs, $text, (New-Object System.Text.UTF8Encoding($false)))
+    return $true
+}
+
+# Puts the languages back as recorded in language-before.json (language_fix.ps1 wrote it before its first
+# change): each browser's ForcedLanguages policy, and ExitLock's Firefox block out of every profile of
+# the AppData folders given. $Log: a scriptblock taking one line. True when everything is back.
+function Restore-LanguageBefore([string]$BeforeFile, [string[]]$AppDataDirs, [scriptblock]$Log) {
+    $ok = $true
+    $before = [IO.File]::ReadAllText($BeforeFile) | ConvertFrom-Json
+    foreach ($b in $script:LanguagePolicyKeys) {
+        if (-not $before.PSObject.Properties[$b.Field]) { continue }
+        try {
+            $v = $before.($b.Field)
+            if ($null -eq $v) {
+                Set-ForcedLanguages $b.Key $null
+                & $Log ($b.Browser + ' policy ForcedLanguages removed (it was not set before)')
+            } else {
+                Set-ForcedLanguages $b.Key @($v)
+                & $Log ($b.Browser + ' policy ForcedLanguages=' + (@($v) -join ',') + ' again')
+            }
+        } catch { $ok = $false; & $Log ('WARN: ' + $b.Browser + ' policy ForcedLanguages not put back: ' + $_.Exception.Message) }
+    }
+    $dirs = @()
+    if ($before.PSObject.Properties['appData'] -and $before.appData) { $dirs += [string]$before.appData }
+    foreach ($a in @($AppDataDirs)) { if ($a) { $dirs += [string]$a } }
+    $seen = @{}
+    foreach ($a in $dirs) {
+        if ($seen.ContainsKey($a.ToLowerInvariant())) { continue }
+        $seen[$a.ToLowerInvariant()] = $true
+        foreach ($dir in @(Get-FirefoxProfiles $a)) {
+            try {
+                if (Remove-FirefoxLangEn $dir) { & $Log ('Firefox profile ' + (Split-Path -Leaf $dir) + ': ExitLock language block removed from user.js') }
+            } catch { $ok = $false; & $Log ('WARN: Firefox profile ' + (Split-Path -Leaf $dir) + ': ' + $_.Exception.Message) }
+        }
+    }
+    return $ok
 }
 
 # Brave is installed: App Paths (machine or user), or brave.exe in its usual folders. The tray's

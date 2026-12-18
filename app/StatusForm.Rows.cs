@@ -216,6 +216,100 @@ namespace ExitLock
             }
         }
 
+        /// <summary>语言: the browsers' first language against the overseas exit's country (read with the local state).</summary>
+        /// <summary>The 防封体检 card, from what the rows above it say now.</summary>
+        void DrawAntiBan(ExitState x)
+        {
+            if (_abCard == null) return;
+            if (x == null || x.Overseas == null || !x.Overseas.Ok)
+            {
+                _abHead.Set(Mark.Wait, x != null && x.Overseas != null ? L.T("海外出口无法连接，暂不评分", "The overseas exit cannot connect: no score now") : AntiBan.Headline(null));
+                foreach (StatusLine f in _abFix) f.Set(Mark.None, "");
+                _abMore.Set(Mark.None, "");
+                return;
+            }
+            var items = new List<AntiBanItem>();
+            Action<string, string, StatusLine, int> row = (key, label, line, weight) =>
+            {
+                // a row with nothing to say does not apply here (a service off, no browsers): left out, not "unknown"
+                if (line != null && !string.IsNullOrEmpty(line.Text)) items.Add(new AntiBanItem { Key = key, Label = label, Mark = line.Mark, Text = line.Text, Weight = weight });
+            };
+            row("exit", L.T("海外出口", "Overseas exit"), _rOverseas.Value, AntiBan.Leak);
+            foreach (AiService a in AiService.Watched) row("ai-" + a.Id, a.Name, _rAi[a].Value, AntiBan.AiLeak);
+            row("dns", "DNS", _dnsLine, AntiBan.DnsLeak);
+            row("webrtc", "WebRTC", _rtcLine, AntiBan.RtcLeak);
+            row("type", L.T("IP 类型", "IP type"), _rType.Value, AntiBan.IpType);
+            IpPure p = Probe.CurrentPure(x);
+            if (p != null && p.Ok && p.Score >= 0)
+                items.Add(new AntiBanItem { Key = "pure", Label = L.T("IP 纯净度", "IP reputation"), Mark = AntiBan.PureMark(p.Score), Weight = AntiBan.Reputation,
+                                            Text = L.T("IPPure 风险系数 " + p.Score + "，越低越好，可考虑更换住宅出口", "IPPure risk score " + p.Score + ", lower is better; consider another residential exit") });
+            IpTrust t = Probe.CurrentTrust(x);
+            if (t != null && t.Ok && t.Score >= 0)
+                items.Add(new AntiBanItem { Key = "trust", Label = L.T("Claude 信任评分", "Claude trust score"), Mark = AntiBan.TrustMark(t.Score), Weight = AntiBan.Reputation,
+                                            Text = L.T("ip.net.coffee 评分 " + t.Score + "，越高越好，可考虑更换住宅出口", "ip.net.coffee scored it " + t.Score + ", higher is better; consider another residential exit") });
+            row("tz", L.T("时区", "Time zone"), _tzLine, AntiBan.TimeZone);
+            row("lang", L.T("语言", "Language"), _langLine, AntiBan.Language);
+            row("loc", L.T("定位", "Location"), _locLine, AntiBan.Location);
+            // the AI exit record: the service that moved most
+            List<AiExitSeen> seen = AiExits.Read();
+            DateTime now = DateTime.UtcNow;
+            AntiBanItem moved = null;
+            foreach (AiService a in AiService.Watched)
+            {
+                AiExitSummary s = AiExits.Summarize(seen, a, now);
+                if (!s.Any) continue;
+                Mark m;
+                string text = AiExits.Text(s, out m);
+                var it = new AntiBanItem { Key = "aiexits", Label = L.T("AI 出口一致性", "AI exit record"), Mark = m, Weight = AntiBan.AiExits, Text = a.Name + L.T("：", ": ") + text };
+                if (moved == null || AntiBan.Penalty(it) > AntiBan.Penalty(moved)) moved = it;
+            }
+            if (moved != null) items.Add(moved);
+
+            AntiBanResult r = AntiBan.Compute(items);
+            _abHead.Set(r.Score < 0 ? Mark.Wait : r.Mark, AntiBan.Headline(r));
+            for (int i = 0; i < _abFix.Length; i++)
+                _abFix[i].Set(i < r.Fixes.Count ? r.Fixes[i].Mark : Mark.None, i < r.Fixes.Count ? AntiBan.FixLine(r.Fixes[i]) : "");
+            int more = r.Fixes.Count - _abFix.Length;
+            _abMore.Set(Mark.None, more > 0 ? L.T("另有 " + more + " 项，见下方各行", more + " more: see the rows below") : "");
+        }
+
+        void SetLanguageRow(LocalState l, ExitState x)
+        {
+            LanguageCheck.Sample s = LanguageCheck.Preview ?? (l != null ? l.Language : null);
+            string country = x != null && x.Overseas != null && x.Overseas.Ok ? x.Overseas.Country : "";
+            LanguageCheck.Result r = s == null ? new LanguageCheck.Result { Mark = Mark.Wait, Text = L.T("检查中…", "Checking…") } : LanguageCheck.Evaluate(s, country);
+            _langLine.Set(r.Mark, r.Text);
+            int want = r.OfferFix ? 1 : r.Forced ? 2 : 0;
+            if (_langFixShown == want) return;
+            _langFixShown = want;
+            _langFix.Visible = want != 0;
+            if (want != 0) _langFix.Text = want == 1 ? L.T("把英语设为首选…", "Put English first…") : L.T("改回原来的语言…", "Put the languages back…");
+        }
+
+        /// <summary>The language button: English first (or back), elevated, only after the dialog says what changes.</summary>
+        void FixLanguage()
+        {
+            if (_app == null) return;
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (_langFixShown == 2)
+            {
+                if (Dialog.Show(this, L.T("把 Chrome、Edge、Brave 和 Firefox 的首选语言改回 ExitLock 修改之前的设置？浏览器重启后生效。接下来将弹出管理员确认（UAC）。",
+                                          "Put the first language of Chrome, Edge, Brave and Firefox back to what it was before ExitLock changed it? It applies after a browser restart. Windows asks for administrator approval (UAC) next."),
+                        L.T("ExitLock · 改回原来的语言？", "ExitLock · Put the languages back?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button1, L.T("改回", "Put back"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+                _app.RunAction(ScriptAction.LanguageEnglish(appData, true), this);
+                return;
+            }
+            if (Dialog.Show(this, L.T("把英语设为浏览器的首选语言，网站读到的语言与海外出口一致：\n\n", "Put English first in the browsers, so sites read a language that fits the overseas exit:\n\n") +
+                                  L.T("• Chrome、Edge、Brave：设置策略，首选语言为 en-US、en（浏览器设置中会显示「由你的组织管理」）\n", "• Chrome, Edge and Brave: a policy with en-US, en as the languages (their settings show it as managed by your organization)\n") +
+                                  L.T("• Firefox：在每个配置文件的 user.js 中加入一行，原有的设置保持不变\n\n", "• Firefox: one line in each profile's user.js; your own lines are kept\n\n") +
+                                  L.T("此后网站默认显示英文版（例如 Google 的界面），中文网页照常显示。Windows 的显示语言不变。浏览器重启后生效；可随时用同一位置的按钮改回，「恢复到部署前」也会改回。接下来将弹出管理员确认（UAC）。",
+                                      "Sites then show their English version by default (Google's pages, for one); Chinese pages still show as they are. Windows' display language stays. It applies after a browser restart; the same button puts it back at any time, and so does Restore the pre-install state. Windows asks for administrator approval (UAC) next."),
+                    L.T("ExitLock · 把英语设为首选？", "ExitLock · Put English first?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button1, L.T("设为英语", "Put English first"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+            _app.RunAction(ScriptAction.LanguageEnglish(appData, false), this);
+        }
+
         /// <summary>
         /// 浏览器: the browser lock (off by default). Read with the local state, off the UI thread;
         /// previews use their sample. The button offers what the row's state calls for.
@@ -289,21 +383,31 @@ namespace ExitLock
         /// An AI service's row: what its own edge saw (Claude, ChatGPT: through its rules, not the
         /// catch-all), or, for Gemini, the route the core gave a connection to it.
         /// </summary>
+        string _aiStray; // the row being set: its service's connections around the exit (AiRouting), or null
+
+        /// <summary>An AI row's result, with any connection of another program around the exit under it (then ✗).</summary>
+        void AiSet(SourceRow row, Mark mark, string text)
+        {
+            if (_aiStray != null) { mark = Mark.Fail; text = text + "\n" + _aiStray; }
+            row.Set(mark, text);
+        }
+
         void SetAiRow(AiService a, ExitState x, bool busy)
         {
             SourceRow row = _rAi[a];
             // only the services on in 设置 (AI 服务) are checked and shown
             row.Visible = AiGate.ServiceOn(a);
-            if (_v != null && _v.Gated.Contains(a)) { row.Set(Mark.Warn, L.T("已暂停：确认出口 IP 后恢复", "Paused until the exit IP is confirmed")); return; }
+            _aiStray = AiRouting.Line(x == null ? null : x.AiStray, a);
+            if (_v != null && _v.Gated.Contains(a)) { AiSet(row, Mark.Warn, L.T("已暂停：确认出口 IP 后恢复", "Paused until the exit IP is confirmed")); return; }
             if (a.Trace == null) { SetRouteRow(row, a, x, busy); return; }
             ExitInfo c = x == null ? null : x.Edge(a);
-            if (c == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
-            if (!c.Ok) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + c.Error + L.T("）", ")")); return; }
+            if (c == null) { AiSet(row, Mark.Wait, SlowPending(x, busy)); return; }
+            if (!c.Ok) { AiSet(row, Mark.Warn, L.T("查询失败（", "Lookup failed (") + c.Error + L.T("）", ")")); return; }
             bool leak = Probe.EdgeLeak(x, c);
             bool region = AiService.UnsupportedRegion(c.Country);
             bool differs = !leak && x.Overseas != null && x.Overseas.Ok && x.Overseas.Ip != c.Ip;
             string note = leak ? L.T("（并非住宅出口）", " (not the residential exit!)") : region ? L.T("（不支持该地区）", " (not offered in this region)") : differs ? L.T("（与海外网站看到的不同）", " (not what overseas sites see)") : "";
-            row.Set(leak ? Mark.Fail : region || differs ? Mark.Warn : Mark.Ok,
+            AiSet(row, leak ? Mark.Fail : region || differs ? Mark.Warn : Mark.Ok,
                 M(c.Ip) + (c.Country.Length > 0 ? " · " + c.Country : "") + note);
         }
 
@@ -311,14 +415,14 @@ namespace ExitLock
         void SetRouteRow(SourceRow row, AiService a, ExitState x, bool busy)
         {
             TraceResult t = x == null ? null : x.Gemini;
-            if (t == null) { row.Set(Mark.Wait, SlowPending(x, busy)); return; }
-            if (t.Error != null || t.Conn == null) { row.Set(Mark.Warn, L.T("查询失败（", "Lookup failed (") + (t.Error ?? L.T("无连接", "no connection")).TrimEnd('。', '.') + L.T("）", ")")); return; }
-            if (Probe.RouteLeak(t)) { row.Set(Mark.Fail, L.T("未经过住宅出口：", "Not through the residential exit: ") + Conns.ChainText(t.Conn)); return; }
-            if (t.Conn.Node.StartsWith("REJECT", StringComparison.Ordinal)) { row.Set(Mark.Warn, L.T("连接被拒绝（规则 ", "Refused (rule ") + Conns.RuleText(t.Conn) + L.T("）", ")")); return; }
+            if (t == null) { AiSet(row, Mark.Wait, SlowPending(x, busy)); return; }
+            if (t.Error != null || t.Conn == null) { AiSet(row, Mark.Warn, L.T("查询失败（", "Lookup failed (") + (t.Error ?? L.T("无连接", "no connection")).TrimEnd('。', '.') + L.T("）", ")")); return; }
+            if (Probe.RouteLeak(t)) { AiSet(row, Mark.Fail, L.T("未经过住宅出口：", "Not through the residential exit: ") + Conns.ChainText(t.Conn)); return; }
+            if (t.Conn.Node.StartsWith("REJECT", StringComparison.Ordinal)) { AiSet(row, Mark.Warn, L.T("连接被拒绝（规则 ", "Refused (rule ") + Conns.RuleText(t.Conn) + L.T("）", ")")); return; }
             string country = x.Overseas != null && x.Overseas.Ok ? x.Overseas.Country : "";
             bool region = AiService.UnsupportedRegion(country);
             bool residential = x.Route == null || x.Route.Residential != null; // 只用跳板: the jump is the exit
-            row.Set(region ? Mark.Warn : Mark.Ok, (residential ? L.T("经过住宅出口 ", "Through the residential exit ") : L.T("经过 ", "Through ")) + t.Conn.Node +
+            AiSet(row, region ? Mark.Warn : Mark.Ok, (residential ? L.T("经过住宅出口 ", "Through the residential exit ") : L.T("经过 ", "Through ")) + t.Conn.Node +
                 (region ? L.T("（不支持该地区）", " (not offered in this region)") : ""));
         }
 

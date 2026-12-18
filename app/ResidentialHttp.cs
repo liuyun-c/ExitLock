@@ -246,6 +246,49 @@ namespace ExitLock
             }
         }
 
+        /// <summary>
+        /// A plain HTTP GET of <paramref name="host"/><paramref name="path"/> (port 80) through a residential that
+        /// is not in use yet, the way <see cref="Fetch"/> reaches it (the core's port, then the residential):
+        /// what a site would see if it were the exit. <paramref name="http"/>: an HTTP residential, else SOCKS5.
+        /// The body, or an exception. Off the UI thread.
+        /// </summary>
+        public static string GetThrough(string server, int port, string user, string pass, bool http, int mixedPort, string host, string path, out long ms)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            using (var tc = new TcpClient())
+            {
+                tc.NoDelay = true;
+                tc.ReceiveTimeout = tc.SendTimeout = 10000;
+                IAsyncResult ar = tc.BeginConnect("127.0.0.1", mixedPort, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(5000)) throw new TimeoutException("the core's port " + mixedPort + " does not answer");
+                tc.EndConnect(ar);
+                NetworkStream s = tc.GetStream();
+                string hp = (server.Contains(":") ? "[" + server + "]" : server) + ":" + port.ToString(CultureInfo.InvariantCulture);
+                Send(s, "CONNECT " + hp + " HTTP/1.1\r\nHost: " + hp + "\r\n\r\n");
+                string head = ReadHead(s);
+                if (!Ok(head)) throw new IOException("the core did not reach the residential (" + FirstLine(head) + ")");
+                if (http)
+                {
+                    string auth = user.Length > 0 || pass.Length > 0
+                        ? "Proxy-Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(user + ":" + pass)) + "\r\n" : "";
+                    Send(s, "CONNECT " + host + ":80 HTTP/1.1\r\nHost: " + host + ":80\r\n" + auth + "\r\n");
+                    head = ReadHead(s);
+                    if (!Ok(head)) throw new IOException(FirstLine(head));
+                }
+                else Socks5(s, user, pass, host, 80);
+                Send(s, "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: ExitLock\r\n\r\n");
+                var mem = new MemoryStream();
+                var buf = new byte[4096];
+                int n;
+                while (mem.Length < 16384 && (n = s.Read(buf, 0, buf.Length)) > 0) mem.Write(buf, 0, n);
+                string resp = Encoding.UTF8.GetString(mem.ToArray());
+                ms = sw.ElapsedMilliseconds;
+                if (!Ok(resp)) throw new IOException(host + ": " + FirstLine(resp));
+                int b = resp.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                return b < 0 ? "" : resp.Substring(b + 4).Trim();
+            }
+        }
+
         static void Socks5(Stream s, string user, string pass, string host, int port)
         {
             bool auth = user.Length > 0 || pass.Length > 0;
