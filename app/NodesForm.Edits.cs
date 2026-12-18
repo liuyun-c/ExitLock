@@ -436,20 +436,31 @@ namespace ExitLock
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     var verdict = new PrecheckVerdict();
+                    // the two at once: each can take several seconds when its node does not answer
+                    PrecheckVerdict jv = null, rv = null;
+                    var jumpDone = new ManualResetEvent(tested == null);
                     if (tested != null)
-                    {
-                        string derr;
-                        int? d = CoreApi.Delay(tested, out derr);
-                        PrecheckVerdict jv = ExitPrecheck.DecideJump(d, derr);
-                        verdict.Problems.AddRange(jv.Problems);
-                        verdict.Notes.AddRange(jv.Notes);
-                    }
+                        ThreadPool.QueueUserWorkItem(__ =>
+                        {
+                            try
+                            {
+                                string derr;
+                                int? d = CoreApi.Delay(tested, out derr);
+                                jv = ExitPrecheck.DecideJump(d, derr);
+                            }
+                            catch (Exception e) { jv = ExitPrecheck.DecideJump(null, e.Message); }
+                            finally { jumpDone.Set(); }
+                        });
+                    // (through the jump in use now: a new jump picked as well is tested on its own above)
                     if (res != null)
+                        rv = ExitPrecheck.Decide(ExitPrecheck.Residential(res, mixed), before, AiExits.Read(), AiService.Watched, DateTime.UtcNow);
+                    jumpDone.WaitOne();
+                    jumpDone.Close();
+                    foreach (PrecheckVerdict v in new[] { jv, rv })
                     {
-                        // (through the jump in use now: a new jump picked as well is tested on its own above)
-                        PrecheckVerdict rv = ExitPrecheck.Decide(ExitPrecheck.Residential(res, mixed), before, AiExits.Read(), AiService.Watched, DateTime.UtcNow);
-                        verdict.Problems.AddRange(rv.Problems);
-                        verdict.Notes.AddRange(rv.Notes);
+                        if (v == null) continue;
+                        verdict.Problems.AddRange(v.Problems);
+                        verdict.Notes.AddRange(v.Notes);
                     }
                     OnUi(() =>
                     {

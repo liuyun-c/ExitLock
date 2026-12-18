@@ -962,6 +962,10 @@ namespace ExitLock
                 Mark gm;
                 string gt = AiExits.Text(gs, out gm);
                 check(am == Mark.Ok && gm == Mark.Warn && gt.Contains("192.0.2.*") && !gt.Contains("192.0.2.1"), "ai exits: the record's text");
+                // a log that began two days ago does not claim 30 days
+                AiExitSummary fresh2 = AiExits.Summarize(lines.Skip(1).ToList(), AiService.Claude, now0);
+                Mark fm;
+                check(cs.Whole && !fresh2.Whole && fresh2.Changes == 0 && !AiExits.Text(fresh2, out fm).StartsWith(AiExits.Text(cs, out am).Substring(0, 6), StringComparison.Ordinal) && fm == Mark.Ok, "ai exits: a short record says so");
                 var ax = new ExitState { Time = now0, Domestic = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }, Overseas = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" } };
                 ax.Claude = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" };
                 ax.ChatGpt = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }; // a leak: not recorded

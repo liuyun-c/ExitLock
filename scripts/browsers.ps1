@@ -34,16 +34,21 @@ $script:FirefoxGeoPref = 'user_pref("geo.enabled", false);'
 $script:FirefoxGeoEnd = '// ExitLock location end'
 
 # English first (language_fix.ps1, the tray's English-first button; restore.ps1 and language_fix.ps1 -Undo
-# take it back): Chrome, Edge and Brave get the ForcedLanguages list policy (en-US, en), and each Firefox
+# take it back): Chrome and Brave get the ForcedLanguages list policy (en-US, en), Edge its own
+# DefinePreferredLanguages string policy ("en-US,en": Edge does not read ForcedLanguages), and each Firefox
 # profile a third block of its own in user.js, intl.accept_languages "en-US, en". Sites then read English
 # from the browser's Accept-Language and navigator.languages. Markers differ from the other two blocks.
 $script:FirefoxLangBegin = '// ExitLock language begin: sites read English as the first language'
 $script:FirefoxLangPref = 'user_pref("intl.accept_languages", "en-US, en");'
 $script:FirefoxLangEnd = '// ExitLock language end'
 $script:LanguagePolicyKeys = @(
-    @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Field = 'chrome' },
-    @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge' },
-    @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Field = 'brave' })
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; Browser = 'Chrome'; Field = 'chrome'; Name = 'ForcedLanguages' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edgePreferred'; Name = 'DefinePreferredLanguages' },
+    @{ Key = 'HKLM:\SOFTWARE\Policies\BraveSoftware\Brave'; Browser = 'Brave'; Field = 'brave'; Name = 'ForcedLanguages' })
+# An earlier version gave Edge the ForcedLanguages list too (which Edge ignores) and recorded it as "edge":
+# only put back, from a record that has that field.
+$script:LegacyLanguagePolicyKeys = @(
+    @{ Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Browser = 'Edge'; Field = 'edge'; Name = 'ForcedLanguages' })
 $script:EnglishFirst = @('en-US', 'en')
 
 # The folders of every Firefox profile listed in profiles.ini (Path= is relative to the
@@ -173,6 +178,27 @@ function Get-ForcedLanguages([string]$Key) {
     return ,$list
 }
 
+# One browser's language policy ($b: an entry of LanguagePolicyKeys) as a list, or $null when not set:
+# the ForcedLanguages list, or a comma-separated string value such as Edge's DefinePreferredLanguages.
+function Get-LanguagePolicy($b) {
+    if ($b.Name -eq 'ForcedLanguages') { return ,(Get-ForcedLanguages $b.Key) }
+    if (-not (Test-Path -LiteralPath $b.Key)) { return $null }
+    $v = (Get-Item -LiteralPath $b.Key).GetValue($b.Name, $null)
+    if ($null -eq $v) { return $null }
+    return ,@(([string]$v).Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+
+# Writes one browser's language policy as given ($null: the policy goes); other policies stay.
+function Set-LanguagePolicy($b, $List) {
+    if ($b.Name -eq 'ForcedLanguages') { Set-ForcedLanguages $b.Key $List; return }
+    if ($null -eq $List) {
+        if (Test-Path -LiteralPath $b.Key) { Remove-ItemProperty -LiteralPath $b.Key -Name $b.Name -ErrorAction SilentlyContinue }
+        return
+    }
+    if (-not (Test-Path -LiteralPath $b.Key)) { New-Item -Path $b.Key -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $b.Key -Name $b.Name -Value (@($List) -join ',') -Type String
+}
+
 # Writes the ForcedLanguages list policy as given ($null: the policy goes); other policies stay.
 function Set-ForcedLanguages([string]$Key, $List) {
     $k = Join-Path $Key 'ForcedLanguages'
@@ -237,23 +263,23 @@ function Remove-FirefoxLangEn([string]$ProfileDir) {
 }
 
 # Puts the languages back as recorded in language-before.json (language_fix.ps1 wrote it before its first
-# change): each browser's ForcedLanguages policy, and ExitLock's Firefox block out of every profile of
+# change): each browser's language policy, and ExitLock's Firefox block out of every profile of
 # the AppData folders given. $Log: a scriptblock taking one line. True when everything is back.
 function Restore-LanguageBefore([string]$BeforeFile, [string[]]$AppDataDirs, [scriptblock]$Log) {
     $ok = $true
     $before = [IO.File]::ReadAllText($BeforeFile) | ConvertFrom-Json
-    foreach ($b in $script:LanguagePolicyKeys) {
+    foreach ($b in @($script:LanguagePolicyKeys) + @($script:LegacyLanguagePolicyKeys)) {
         if (-not $before.PSObject.Properties[$b.Field]) { continue }
         try {
             $v = $before.($b.Field)
             if ($null -eq $v) {
-                Set-ForcedLanguages $b.Key $null
-                & $Log ($b.Browser + ' policy ForcedLanguages removed (it was not set before)')
+                Set-LanguagePolicy $b $null
+                & $Log ($b.Browser + ' policy ' + $b.Name + ' removed (it was not set before)')
             } else {
-                Set-ForcedLanguages $b.Key @($v)
-                & $Log ($b.Browser + ' policy ForcedLanguages=' + (@($v) -join ',') + ' again')
+                Set-LanguagePolicy $b @($v)
+                & $Log ($b.Browser + ' policy ' + $b.Name + '=' + (@($v) -join ',') + ' again')
             }
-        } catch { $ok = $false; & $Log ('WARN: ' + $b.Browser + ' policy ForcedLanguages not put back: ' + $_.Exception.Message) }
+        } catch { $ok = $false; & $Log ('WARN: ' + $b.Browser + ' policy ' + $b.Name + ' not put back: ' + $_.Exception.Message) }
     }
     $dirs = @()
     if ($before.PSObject.Properties['appData'] -and $before.appData) { $dirs += [string]$before.appData }

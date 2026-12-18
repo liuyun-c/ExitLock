@@ -12,7 +12,7 @@ namespace ExitLock
     /// 语言: every request a browser makes tells the site its preferred languages (Accept-Language,
     /// navigator.languages). Chinese first beside an overseas exit is a mismatch the proxy cannot hide.
     /// Reads Chrome's and Edge's own setting (intl.accept_languages in the default profile's
-    /// Preferences, or the ForcedLanguages policy), Firefox's (intl.accept_languages in user.js or
+    /// Preferences, or the ForcedLanguages policy; Edge's own DefinePreferredLanguages), Firefox's (intl.accept_languages in user.js or
     /// prefs.js), and Windows' display language and region (the desktop AI apps follow Windows'
     /// language; no web page sees the region). Only reads: scripts\language_fix.ps1 puts English first,
     /// and only when the user clicks its button.
@@ -115,7 +115,7 @@ namespace ExitLock
             }
             if (Browsers.Installed("msedge.exe") || File.Exists(Path.Combine(local, @"Microsoft\Edge\User Data\Default\Preferences")))
             {
-                string forced = ForcedFirst(@"SOFTWARE\Policies\Microsoft\Edge");
+                string forced = PreferredFirst(@"SOFTWARE\Policies\Microsoft\Edge"); // (Edge does not read ForcedLanguages)
                 s.EdgeForced = forced != null && !IsChinese(forced);
                 s.Edge = forced ?? ChromiumFirst(Path.Combine(local, @"Microsoft\Edge\User Data\Default\Preferences")) ?? s.WindowsLanguage;
             }
@@ -152,6 +152,21 @@ namespace ExitLock
                     if (k == null) return null;
                     object v = k.GetValue("1");
                     return v == null ? null : v.ToString().Trim();
+                }
+            }
+            catch { return null; }
+        }
+
+        /// <summary>The first language of Edge's DefinePreferredLanguages policy ("en-US,en"), or null when it is not set.</summary>
+        static string PreferredFirst(string policyKey)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(policyKey))
+                {
+                    object v = k == null ? null : k.GetValue("DefinePreferredLanguages");
+                    string first = v == null ? "" : First(v.ToString());
+                    return first.Length > 0 ? first : null;
                 }
             }
             catch { return null; }
