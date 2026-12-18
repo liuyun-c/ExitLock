@@ -322,18 +322,23 @@ try {
     # Once its log has been quiet for 22 s, nothing is due, so a run after the kill is for the kill.
     [void](Wait-Until { ((Get-Date) - (Get-Item -LiteralPath $glog).LastWriteTime).TotalSeconds -ge 22 } 90)
     $glogBefore = (Get-Item -LiteralPath $glog).Length
+    $wlogBefore = (Get-Item -LiteralPath $wlog).Length
+    $pids = @(Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $killed = Get-Date
     Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 3
-    Check ((Get-Code 'https://www.google.com/generate_204' 5) -eq '000') 'offline while the core is down'
-    $back = Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 60
+    $gone = Wait-Until { (Get-Nic 'ExitLock') -ne 'Up' } 10
+    $code = Get-Code 'https://www.google.com/generate_204' 5
+    Check ($code -eq '000') 'offline while the core is down' ('ended ' + ($pids -join ',') + ', TUN gone=' + $gone + ' after ' + [int]((Get-Date) - $killed).TotalSeconds + ' s, code ' + $code)
+    $back = Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' -and (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Where-Object { $pids -notcontains $_.Id }) } 60
     $took = [int]((Get-Date) - $killed).TotalSeconds
     Check $back 'core back within a minute (not at the task''s next minute)' ('after ' + $took + ' s')
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
     $gbytes = if (Test-Path -LiteralPath $glog) { [IO.File]::ReadAllBytes($glog) } else { [byte[]]@() }
     $gadded = if ($gbytes.Length -gt $glogBefore) { [Text.Encoding]::UTF8.GetString($gbytes, [int]$glogBefore, $gbytes.Length - [int]$glogBefore) } else { '' }
     # Either "(core)" after 8 s, or "(network address changed)" a few seconds after the TUN went: both the service.
-    Check ($gadded -match 'watchdog run \((core|network address changed)\)') 'the guard service ran the watchdog' $gadded.Trim()
+    $wbytes = [IO.File]::ReadAllBytes($wlog)
+    $wadded = if ($wbytes.Length -gt $wlogBefore) { [Text.Encoding]::UTF8.GetString($wbytes, [int]$wlogBefore, $wbytes.Length - [int]$wlogBefore) } else { '' }
+    Check ($gadded -match 'watchdog run \((core|network address changed)\)') 'the guard service ran the watchdog' ('service: ' + $gadded.Trim() + ' | watchdog: ' + $wadded.Trim())
 
     Step 'filters removed by another program are back within seconds (the guard service)'
     $glogBefore = (Get-Item -LiteralPath $glog).Length
