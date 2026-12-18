@@ -318,7 +318,10 @@ try {
     # The steps above ended the core on purpose; a fresh series, so the watchdog starts it at once.
     Remove-Item -LiteralPath (Join-Path $guard 'core-crash.txt'), (Join-Path $guard 'core-crashing.txt') -Force -ErrorAction SilentlyContinue
     $glog = Join-Path $guard 'guard-service.log'
-    $glogBefore = if (Test-Path -LiteralPath $glog) { (Get-Item -LiteralPath $glog).Length } else { 0 }
+    # The core's TUN coming up above was a network change: the service may still run the watchdog for it.
+    # Once its log has been quiet for 22 s, nothing is due, so a run after the kill is for the kill.
+    [void](Wait-Until { ((Get-Date) - (Get-Item -LiteralPath $glog).LastWriteTime).TotalSeconds -ge 22 } 90)
+    $glogBefore = (Get-Item -LiteralPath $glog).Length
     $killed = Get-Date
     Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 3
@@ -329,7 +332,8 @@ try {
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
     $gbytes = if (Test-Path -LiteralPath $glog) { [IO.File]::ReadAllBytes($glog) } else { [byte[]]@() }
     $gadded = if ($gbytes.Length -gt $glogBefore) { [Text.Encoding]::UTF8.GetString($gbytes, [int]$glogBefore, $gbytes.Length - [int]$glogBefore) } else { '' }
-    Check ($gadded -match 'watchdog run \(core\)') 'the guard service ran the watchdog for the core' $gadded.Trim()
+    # Either "(core)" after 8 s, or "(network address changed)" a few seconds after the TUN went: both the service.
+    Check ($gadded -match 'watchdog run \((core|network address changed)\)') 'the guard service ran the watchdog' $gadded.Trim()
 
     Step 'filters removed by another program are back within seconds (the guard service)'
     $glogBefore = (Get-Item -LiteralPath $glog).Length
