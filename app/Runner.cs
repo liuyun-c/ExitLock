@@ -24,6 +24,36 @@ namespace ExitLock
         public string Failure;
         public bool ParseTests;
         public bool MustNotInterrupt; // touches the firewall: never let the user close mid-run
+        /// <summary>
+        /// The same step through the ExitLockQuick task, without the administrator prompt (scripts\quick.ps1):
+        /// pause-5|15|30|60, resume or core-restart; null for none. When the task is not there, or refuses
+        /// (a longer or a 7th pause in a day, a pause already running), the run goes through the prompt as before.
+        /// </summary>
+        public string Quick;
+
+        /// <summary>
+        /// The quick actions are set up on this PC: quick.ps1 in the guard dir of a built-in install (the
+        /// task comes with it from 开启保护 or 更新自愈任务). Whether the user may run the task shows only when it runs.
+        /// </summary>
+        public static bool QuickReady
+        {
+            get
+            {
+                try
+                {
+                    string host = Path.Combine(Paths.GuardDir, "core-host.txt");
+                    return File.Exists(Path.Combine(Paths.GuardDir, "quick.ps1")) && File.Exists(host) &&
+                           Regex.IsMatch(File.ReadAllText(host), @"(?m)^\s*kind\s*=\s*builtin\s*$") && !File.Exists(Paths.OffFlag);
+                }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>A pause of <paramref name="minutes"/> goes without the administrator prompt (none running now, at most an hour).</summary>
+        public static bool QuickPause(int minutes)
+        {
+            return (minutes == 5 || minutes == 15 || minutes == 30 || minutes == 60) && QuickReady && !File.Exists(Paths.PauseFile);
+        }
 
         static string RepoScript(string name)
         {
@@ -213,7 +243,7 @@ namespace ExitLock
             return new ScriptAction
             {
                 Key = "core-restart", Title = L.T("重启内置内核", "Restart the built-in core"), Script = RepoScript("core_install.ps1"),
-                Args = "-Restart", Elevated = true, MustNotInterrupt = true,
+                Args = "-Restart", Elevated = true, MustNotInterrupt = true, Quick = "core-restart",
                 Running = L.T("正在重启内置内核，网络会中断数秒…", "Restarting the built-in core; the network drops for a few seconds…"),
                 Success = L.T("内置内核已重新启动。", "The built-in core is running again."),
                 Failure = L.T("重启未完成，请查看日志。自愈任务会在 1-2 分钟内自动启动内核。", "The restart did not finish; see the log. The watchdog starts the core within 1-2 minutes."),
@@ -251,6 +281,7 @@ namespace ExitLock
             {
                 Key = "pause", Title = L.T("暂停断网保护", "Pause protection"), Script = RepoScript("pause.ps1"),
                 Args = "-Minutes " + minutes, Elevated = true, MustNotInterrupt = true,
+                Quick = minutes == 5 || minutes == 15 || minutes == 30 || minutes == 60 ? "pause-" + minutes : null,
                 Running = L.T("正在暂停断网保护 " + Duration(minutes) + "，删除过滤规则…", "Pausing protection for " + Duration(minutes) + ": removing the filters…"),
                 Success = L.T("断网保护已暂停，约 " + at + " 自动恢复。\n暂停期间代理一旦断开，程序会直接使用真实 IP 联网。需要提前结束时，点击「立即恢复」。",
                               "Protection is paused and comes back on at about " + at + ".\nUntil then, programs use your real IP as soon as the proxy drops. Click Resume now to end the pause early."),
@@ -268,7 +299,7 @@ namespace ExitLock
             return new ScriptAction
             {
                 Key = "helpers", Title = L.T("更新自愈任务", "Update the watchdog"), Script = RepoScript("pause.ps1"),
-                Args = "-Helpers", Elevated = true, MustNotInterrupt = true,
+                Args = "-Helpers -UserSid " + Quote(FolderAcl.UserSid), Elevated = true, MustNotInterrupt = true,
                 Running = L.T("正在将自愈任务和应急脚本更新为当前版本，并检查过滤规则…", "Bringing the watchdog and the emergency scripts up to this version, then checking the filters once…"),
                 Success = L.T("自愈任务已更新为当前版本，断网保护正常生效。", "The watchdog is up to date, and protection is on as before."),
                 Failure = L.T("更新未完成，请查看日志中的 FAIL 行。断网保护不受影响，自愈任务继续以旧版本运行。", "The update did not finish; see the FAIL lines in the log. Protection is not affected, and the watchdog keeps running the old version."),
@@ -280,7 +311,7 @@ namespace ExitLock
             return new ScriptAction
             {
                 Key = "resume", Title = L.T("恢复断网保护", "Resume protection"), Script = RepoScript("pause.ps1"),
-                Args = "-Resume", Elevated = true, MustNotInterrupt = true,
+                Args = "-Resume", Elevated = true, MustNotInterrupt = true, Quick = "resume",
                 Running = L.T("正在恢复断网保护，重新写入过滤规则…", "Resuming protection: putting the filters back…"),
                 Success = L.T("断网保护已恢复：代理断开时会自动断网。", "Protection is back on: the network is cut whenever the proxy drops."),
                 Failure = L.T("恢复未完成，请查看日志中的 FAIL 行。自愈任务每分钟重试一次；如几分钟后仍未恢复，请关闭后重新开启「断网保护」。",
@@ -392,7 +423,7 @@ namespace ExitLock
             return new ScriptAction
             {
                 Key = "after-update", Title = L.T("更新后补齐设置", "Finish the update"), Script = RepoScript("post_update.ps1"),
-                Args = (helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + (timeZone ? "-TimeZone " : "") + "-AppData " + Quote(appData),
+                Args = (helpers ? "-Helpers " : "") + (browsers ? "-Browsers " : "") + (timeZone ? "-TimeZone " : "") + "-AppData " + Quote(appData) + " -UserSid " + Quote(FolderAcl.UserSid),
                 Elevated = true, MustNotInterrupt = true,
                 Running = L.T("正在" + list + "，约需 10-30 秒，断网保护不中断…", cap + "; about 10-30 seconds, protection stays on…"),
                 Success = L.T("已完成：" + list + "。", "Done: " + list + ".") +
@@ -702,7 +733,7 @@ namespace ExitLock
             // README tells people to run it by hand: a try/catch around "& script" here
             // would turn its non-terminating errors into terminating ones. This outer shell
             // only copies the output into a UTF-8 log the tray can tail.
-            string wrapper =
+            string wrapper = a.Quick != null ? QuickWrapper(a, logPath) :
                 "$ErrorActionPreference = 'Continue'\n" +
                 "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n" +
                 "$log = " + Quote(logPath) + "\n" +
@@ -725,10 +756,50 @@ namespace ExitLock
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Path.GetDirectoryName(a.Script),
             };
-            if (a.Elevated) psi.Verb = "runas";
+            if (a.Elevated && a.Quick == null) psi.Verb = "runas";
             Process p = Process.Start(psi);
             App.Log("run " + a.Key + " pid=" + (p == null ? "?" : p.Id.ToString()) + " log=" + logPath);
             return p;
+        }
+
+        /// <summary>Exit codes of a quick run that send the step through the administrator prompt instead.</summary>
+        public const int QuickRefused = 10, QuickUnavailable = 11;
+
+        /// <summary>
+        /// The wrapper for a quick run (not elevated): runs the ExitLockQuick task with the step and a fresh
+        /// nonce, then waits for quick-result.txt with that nonce and copies its lines into the log. 11 when
+        /// the task is missing or the user may not run it; 1 when no answer comes within two minutes (the
+        /// step may have happened, so it is not tried again through the prompt).
+        /// </summary>
+        static string QuickWrapper(ScriptAction a, string logPath)
+        {
+            string nonce = Guid.NewGuid().ToString("N").Substring(0, 8);
+            return
+                "$ErrorActionPreference = 'Continue'\n" +
+                "$log = " + Quote(logPath) + "\n" +
+                "$enc = New-Object System.Text.UTF8Encoding($false)\n" +
+                "function W([string]$s) { try { [IO.File]::AppendAllText($log, $s + \"`r`n\", $enc) } catch { } }\n" +
+                "function Quit([int]$c) { W ('__EXITLOCK_EXIT__ ' + $c); exit $c }\n" +
+                "W '> quick " + a.Quick + "'\n" +
+                "$res = " + Quote(Path.Combine(Paths.GuardDir, "quick-result.txt")) + "\n" +
+                "try {\n" +
+                "  $svc = New-Object -ComObject Schedule.Service\n" +
+                "  $svc.Connect()\n" +
+                "  [void]$svc.GetFolder('\\').GetTask('ExitLockQuick').Run('" + a.Quick + ":" + nonce + "')\n" +
+                "} catch { W ('quick actions not available: ' + $_.Exception.Message); Quit " + QuickUnavailable + " }\n" +
+                "$deadline = (Get-Date).AddSeconds(120)\n" +
+                "while ((Get-Date) -lt $deadline) {\n" +
+                "  Start-Sleep -Milliseconds 300\n" +
+                "  $lines = $null\n" +
+                "  try { $lines = [IO.File]::ReadAllLines($res) } catch { continue }\n" +
+                "  if ($lines.Count -ge 2 -and $lines[0] -eq '" + nonce + "' -and $lines[$lines.Count - 1] -match '^code=(\\d+)$') {\n" +
+                "    $code = [int]$Matches[1]\n" +
+                "    for ($i = 1; $i -lt $lines.Count - 1; $i++) { W $lines[$i] }\n" +
+                "    Quit $code\n" +
+                "  }\n" +
+                "}\n" +
+                "W 'no answer from the quick-actions task within 2 minutes (see quick.log in the ExitLock folder under Program Files)'\n" +
+                "Quit 1\n";
         }
 
         void Start()
@@ -805,12 +876,24 @@ namespace ExitLock
 
         int SentinelCode()
         {
-            Match m = Regex.Match(_all.ToString(), @"__EXITLOCK_EXIT__ (-?\d+)");
-            return m.Success ? int.Parse(m.Groups[1].Value) : -1;
+            MatchCollection ms = Regex.Matches(_all.ToString(), @"__EXITLOCK_EXIT__ (-?\d+)");
+            return ms.Count > 0 ? int.Parse(ms[ms.Count - 1].Groups[1].Value) : -1;
         }
 
         void Finish(int code)
         {
+            // The quick way would not do it (refused, or no task to run): the same step through the
+            // administrator prompt, as before the quick actions.
+            if (_action.Quick != null && (code == QuickRefused || code == QuickUnavailable) && !_preview)
+            {
+                App.Log("run " + _action.Key + " quick " + _action.Quick + " code=" + code + ": through the administrator prompt");
+                _action.Quick = null;
+                _log.AppendText(L.T("\r\n需要管理员确认，正在请求…\r\n", "\r\nThis needs administrator approval; asking…\r\n"));
+                _logPath = null;
+                _pos = 0;
+                Start();
+                return;
+            }
             _running = false;
             bool ok = code == 0;
             // Only this run's group: acceptance.ps1 also lists the disruptive tests as not run.

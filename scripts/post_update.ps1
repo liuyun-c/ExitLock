@@ -24,7 +24,9 @@ param(
     [switch]$Helpers,
     [switch]$Browsers,
     [switch]$TimeZone,
-    [string]$AppData = $env:APPDATA
+    [string]$AppData = $env:APPDATA,
+    # The signed-in user: may run the quick-actions task (pause.ps1 -Helpers -UserSid).
+    [string]$UserSid = ''
 )
 # Continue, not Stop: in Windows PowerShell 5.1 a native program's stderr line under 2>&1 would
 # otherwise end this script. The steps set their own.
@@ -56,7 +58,7 @@ if (-not $Helpers -and -not $Browsers -and -not $TimeZone) {
 }
 $failed = @()
 if ($Helpers) {
-    if (-not (Invoke-Step -Name 'watchdog' -Script 'pause.ps1' -StepArgs @('-Helpers'))) { $failed += 'watchdog' }
+    if (-not (Invoke-Step -Name 'watchdog' -Script 'pause.ps1' -StepArgs $(if ($UserSid) { @('-Helpers', '-UserSid', $UserSid) } else { @('-Helpers') }))) { $failed += 'watchdog' }
 }
 if ($Browsers) {
     if (-not (Invoke-Step -Name 'browsers' -Script 'browsers_fix.ps1' -StepArgs @('-AppData', $AppData))) { $failed += 'browsers' }

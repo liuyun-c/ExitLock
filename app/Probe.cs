@@ -55,6 +55,7 @@ namespace ExitLock
         public string ForeignProxy;       // the system proxy when it points somewhere other than the built-in core; else null
         public bool HelpersOutdated;      // the watchdog (or another helper) in the guard dir is not this version's: 更新自愈任务
         public bool CoreConflict;         // the watchdog found Clash Verge's core beside the built-in core lately (verge-core-conflict.txt)
+        public bool CoreHashBad;          // the built-in core differs from the one installed: core_start.ps1 refuses to start it (core-hash-bad.txt)
         public string CoreCrashing;       // ExitLock's own core keeps ending, the watchdog starts it again: what it said ("" for nothing); null when not lately (core-crashing.txt)
         public LocationCheck.Result Location; // 定位 (registry and Firefox files, read here off the UI thread); null when not read
         public BrowserLock.Result BrowserLockResult; // 浏览器锁定 (registry and the guard dir's record); null when not read
@@ -459,7 +460,7 @@ namespace ExitLock
 
         /// <summary>
         /// A helper script in the guard dir differs from this version's (scripts\pause.ps1 -Helpers
-        /// copies the same five). Read again only when a file's size or time changes.
+        /// copies the same nine). Read again only when a file's size or time changes.
         /// </summary>
         static bool HelpersOutdated()
         {
@@ -469,12 +470,16 @@ namespace ExitLock
             {
                 { "killswitch_watchdog.ps1", "watchdog.ps1" }, { "wfp.cs", "wfp.cs" }, { "killswitch_off.ps1", "off.ps1" },
                 { "acceptance.ps1", "acceptance.ps1" }, { "restore.ps1", "restore.ps1" }, { "corehost.ps1", "corehost.ps1" },
-                { "browsers.ps1", "browsers.ps1" },
+                { "browsers.ps1", "browsers.ps1" }, { "core_start.ps1", "core_start.ps1" }, { "quick.ps1", "quick.ps1" },
             };
+            // New in this version and not in the guard dir yet (the checked core start, the quick actions): outdated
+            // too on a built-in install, where 更新自愈任务 copies them (an install of 0.15.0 or earlier cannot take them).
+            var added = new HashSet<string> { "core_start.ps1", "quick.ps1" };
             try
             {
                 var key = new StringBuilder();
                 var both = new List<KeyValuePair<string, string>>();
+                bool missing = false;
                 for (int i = 0; i < pairs.GetLength(0); i++)
                 {
                     var mine = new FileInfo(Path.Combine(sd, pairs[i, 0]));
@@ -483,10 +488,14 @@ namespace ExitLock
                        .Append(theirs.Exists ? theirs.Length + ":" + theirs.LastWriteTimeUtc.Ticks : "-").Append('|');
                     if (mine.Exists && theirs.Exists) both.Add(new KeyValuePair<string, string>(mine.FullName, theirs.FullName));
                     else if (i == 0) return false; // no watchdog on one side: not deployed from this folder, nothing to compare
+                    else if (mine.Exists && added.Contains(pairs[i, 0])) missing = true;
                 }
+                var host = new FileInfo(Path.Combine(Paths.GuardDir, "core-host.txt"));
+                key.Append(host.Exists ? host.Length + ":" + host.LastWriteTimeUtc.Ticks : "-");
                 string k = key.ToString();
                 if (k == _helpersKey) return _helpersOld;
-                bool old = both.Any(p => !File.ReadAllBytes(p.Key).SequenceEqual(File.ReadAllBytes(p.Value)));
+                bool old = (missing && host.Exists && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(host.FullName), @"(?m)^\s*kind\s*=\s*builtin\s*$")) ||
+                           both.Any(p => !File.ReadAllBytes(p.Key).SequenceEqual(File.ReadAllBytes(p.Value)));
                 if (old != _helpersOld || _helpersKey == null) App.Log("helper scripts in the guard dir: " + (old ? "older than this version" : "up to date"));
                 _helpersKey = k;
                 _helpersOld = old;
@@ -525,6 +534,8 @@ namespace ExitLock
                 var conflict = new FileInfo(Path.Combine(Paths.GuardDir, "verge-core-conflict.txt"));
                 s.CoreConflict = conflict.Exists && (DateTime.UtcNow - conflict.LastWriteTimeUtc).TotalMinutes < 20;
             }
+            catch { }
+            try { s.CoreHashBad = File.Exists(Path.Combine(Paths.GuardDir, "core-hash-bad.txt")); }
             catch { }
             try
             {
@@ -1531,7 +1542,11 @@ namespace ExitLock
         /// </summary>
         public static string CoreCrashText(LocalState l)
         {
-            if (l == null || l.CoreCrashing == null) return null;
+            if (l == null) return null;
+            if (l.CoreHashBad)
+                return L.T("内置内核文件与安装时记录的不一致，已拒绝启动。断网保护仍在，不会泄漏真实 IP。", "The built-in core file differs from the one installed, so it was not started. The kill switch stays on, so the real IP does not leak.") +
+                       L.T("\n重新运行设置向导可重新安装内核；如再次出现，请导出诊断包反馈。", "\nRun the setup wizard again to reinstall the core; if this comes back, export the diagnostics and report it.");
+            if (l.CoreCrashing == null) return null;
             return L.T("内置内核反复退出，自愈任务每 5 分钟重新启动一次。", "The built-in core keeps quitting; the watchdog starts it again every 5 minutes.") +
                    (l.CoreCrashing.Length > 0 ? L.T("内核输出：", " The core says: ") + l.CoreCrashing : "") +
                    L.T("\n请在「遇到问题」页点击「重启内核」；如仍反复退出，请导出诊断包反馈。", "\nClick Restart the core on the Help page; if it keeps quitting, export the diagnostics and report it.");

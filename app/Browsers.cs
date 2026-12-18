@@ -80,7 +80,7 @@ namespace ExitLock
 
         // Chromium browsers ExitLock sets no policy for (none of theirs is known to hold): the program's
         // App Paths name, then its usual folders. Their WebRTC may still show the real IP to a page that
-        // names a domestic STUN server (domestic UDP goes direct), so the WebRTC row warns about them.
+        // names a domestic STUN server on a port the STUN rule does not cover (domestic UDP goes direct), so the WebRTC row warns about them.
         static readonly string[][] Unset =
         {
             new[] { "360se.exe", @"%APPDATA%\360se6\Application\360se.exe", @"%ProgramFiles(x86)%\360\360se6\Application\360se.exe" },

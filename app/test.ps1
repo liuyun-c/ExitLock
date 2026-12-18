@@ -193,9 +193,16 @@ if (Test-Path $chainYaml) {
 # A profile made before the templates had UDP rules: the generated chain profile without them.
 $noUdpYaml = Join-Path $work 'chain-no-udp-rules.yaml'
 if (Test-Path $chainYaml) {
-    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - (AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT|AND,\(\(NETWORK,UDP\),\(GEOSITE,geolocation-!cn\)\),REJECT|NETWORK,UDP,REJECT)\r?\n', ''
+    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - (AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT|AND,\(\(NETWORK,UDP\),\(GEOSITE,geolocation-!cn\)\),REJECT|AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*,REJECT|NETWORK,UDP,REJECT)\r?\n', ''
     if ($t -match 'NETWORK,UDP') { throw 'could not build the no-UDP-rules fixture' }
     [IO.File]::WriteAllText($noUdpYaml, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# A profile from before the STUN rule: UDP to STUN ports in China went DIRECT.
+$stunOpenYaml = Join-Path $work 'chain-stun-open.yaml'
+if (Test-Path $chainYaml) {
+    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*,REJECT\r?\n', ''
+    if ($t -match 'DST-PORT,3478') { throw 'could not build the STUN-open fixture' }
+    [IO.File]::WriteAllText($stunOpenYaml, $t, (New-Object Text.UTF8Encoding($false)))
 }
 # A profile from 0.14 and earlier: any UDP to port 123 went DIRECT.
 $wideNtpYaml = Join-Path $work 'chain-wide-ntp.yaml'
@@ -332,6 +339,10 @@ $edits = [ordered]@{
     'edit-template-ntp-narrow' = @($chainYaml, @('check'), @('ntp=ok$'))
     'edit-direct-template-ntp-narrow' = @($directYaml, @('check'), @('ntp=ok$'))
     'edit-wide-ntp-found' = @($wideNtpYaml, @('check'), @('ntp=wide$', 'changes=0$'))
+    'edit-template-stun-blocked' = @($chainYaml, @('check'), @('stun=ok$'))
+    'edit-direct-template-stun-blocked' = @($directYaml, @('check'), @('stun=ok$'))
+    'edit-stun-open-found' = @($stunOpenYaml, @('check'), @('stun=open$', 'changes=0$'))
+    'edit-cn-udp-guard-blocks-stun' = @($cnYaml, @('udp-guard=1'), @('stun=ok$', 'changes=1$'))
     # Strict mode: nothing direct past the overseas rule; with saving its rules stay first.
     'edit-strict-on' = @($chainYaml, @('strict=1'), @('strict=on$', 'changes=1$', 'udpGuard=ok$'))
     'edit-direct-strict-on' = @($directYaml, @('strict=1'), @('strict=on$', 'changes=1$'))
@@ -423,6 +434,7 @@ $editMustFail = [ordered]@{
     'edit-jump-only-off-none' = @($chainYaml, @('jump-only=0'))
     'edit-replace-jump-group' = @($chainYaml, @('jump-only=1', 'replace-exit=Jump | 203.0.113.71:3080:u4:p4'))
     'edit-udp-guard-twice' = @($chainYaml, @('udp-guard=1'))
+    'edit-stun-guard-twice' = @($chainYaml, @('stun-guard=1'))
     'edit-sniffer-twice' = @($chainYaml, @('sniffer=1'))
     'edit-saver-direct' = @($directYaml, @('saver=1'))
     'edit-saver-twice' = @($chainYaml, @('saver=1', 'saver=1'))
@@ -488,7 +500,7 @@ $legacyYaml = Join-Path $work 'strict-earlier.yaml'
 [IO.File]::WriteAllText($legacyYaml, $strictOld, (New-Object Text.UTF8Encoding($false)))
 $r = Invoke-Edit 'edit-strict-legacy-off' $legacyYaml @('strict=0')
 $legacyOut = if ($r.Code -eq 0) { [IO.File]::ReadAllText($r.Out, [Text.Encoding]::UTF8) } else { '' }
-if ($strictOld -eq $strictNew -or $r.Code -ne 0 -or $legacyOut -match 'ExitLock strict|PROCESS-NAME|NETWORK,TCP,') {
+if ($strictOld -eq $strictNew -or $r.Code -ne 0 -or ($legacyOut -replace '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*', '') -match 'ExitLock strict|PROCESS-NAME|NETWORK,TCP,') {
     Write-Host "FAIL edit-strict-legacy-off : code=$($r.Code) swapped=$($strictOld -ne $strictNew)"; $fail++
 } else { Write-Host 'PASS edit-strict-legacy-off (the old order is still strict mode, and goes whole)' }
 # Narrowing the NTP rule of a 0.14 profile gives exactly what the template generates.
@@ -496,6 +508,11 @@ $r = Invoke-Edit 'edit-narrow-ntp-matches-template' $wideNtpYaml @('narrow-ntp=1
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
     Write-Host 'FAIL edit-narrow-ntp-matches-template : the narrowed NTP rule differs from the template''s'; $fail++
 } else { Write-Host 'PASS edit-narrow-ntp-matches-template (byte-identical to the generated profile)' }
+# Adding the STUN rule to a profile without it gives exactly what the template generates.
+$r = Invoke-Edit 'edit-stun-guard-matches-template' $stunOpenYaml @('stun-guard=1')
+if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
+    Write-Host 'FAIL edit-stun-guard-matches-template : the added STUN rule differs from the template''s'; $fail++
+} else { Write-Host 'PASS edit-stun-guard-matches-template (byte-identical to the generated profile)' }
 # Adding the sniffer block to a profile without it gives exactly what the template generates.
 $r = Invoke-Edit 'edit-sniffer-matches-template' $noSnifferYaml @('sniffer=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
@@ -1162,6 +1179,16 @@ $keepTask = ($offText -match "\`$_\.TaskName -match '\^ExitLock' -and \`$_\.Task
     ($ciText -match '(?s)if \(\$Restart\) \{.{0,600}Register-CoreTask.{0,200}Stop-Core') -and
     ($depText -match "(?s)-not \(Get-ScheduledTask -TaskName \`$coreHost\.task.{0,600}core_install\.ps1'\) -Restart")
 if ($keepTask) { Write-Host 'PASS protection off keeps the built-in core task' } else { Write-Host 'FAIL protection off and the built-in core task'; $fail++ }
+
+# The quick actions (no administrator prompt): only these requests, a pause of an hour at most, 6 a day, never over a
+# running one; the task may be run by SYSTEM, administrators and the one user, and changed by no one else.
+$qText = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\quick.ps1'), [Text.Encoding]::UTF8)
+$quickOk = ($qText -match [regex]::Escape("'^(pause-(5|15|30|60)|resume|core-restart):([0-9a-f]{8})$'")) -and
+    ($qText -match '\$MaxMinutes = 60\r?\n\$MaxPerDay = 6') -and ($qText -match "a pause runs already: changing it needs the administrator prompt") -and
+    ($qText -match "Test-Path -LiteralPath \(Join-Path \`$guard 'off\.flag'\)\) \{ Done 1") -and
+    ($chText -match [regex]::Escape("'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + `$UserSid + ')'")) -and
+    ($chText -match [regex]::Escape("if (`$UserSid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { return `$false }"))
+if ($quickOk) { Write-Host 'PASS quick actions: checked requests, capped pauses, the task for one user' } else { Write-Host 'FAIL quick actions checks'; $fail++ }
 # The built-in core running without its TUN: the watchdog's Get-NoTunStep, cut out of the script.
 # Started again once two runs 50 s apart agree, then after 2, 4, 8, 16 and at most 30 minutes.
 $fn = [regex]::Match($wd, '(?s)function Get-NoTunStep.*?\r?\n\}\r?\n').Value
@@ -1892,7 +1919,7 @@ $puPath = Join-Path (Split-Path $app -Parent) 'scripts\post_update.ps1'
 $pu = [IO.File]::ReadAllText($puPath)
 $puRunner = [IO.File]::ReadAllText((Join-Path $app 'Runner.cs'))
 $puTray = [IO.File]::ReadAllText((Join-Path $app 'TrayApp.cs'))
-$puHelp = $pu.IndexOf("Invoke-Step -Name 'watchdog' -Script 'pause.ps1' -StepArgs @('-Helpers')")
+$puHelp = $pu.IndexOf("Invoke-Step -Name 'watchdog' -Script 'pause.ps1' -StepArgs `$(if (`$UserSid) { @('-Helpers', '-UserSid', `$UserSid) } else { @('-Helpers') })")
 $puBrow = $pu.IndexOf("Invoke-Step -Name 'browsers' -Script 'browsers_fix.ps1' -StepArgs @('-AppData', `$AppData)")
 $puStatic = $pu.StartsWith('#Requires -RunAsAdministrator') -and $puHelp -gt 0 -and $puBrow -gt $puHelp -and
     @([IO.File]::ReadAllBytes($puPath) | Where-Object { $_ -gt 0x7F }).Count -eq 0 -and

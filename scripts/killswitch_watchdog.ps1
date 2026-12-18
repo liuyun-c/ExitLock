@@ -478,6 +478,17 @@ try {
         Remove-Item -LiteralPath $noTunFile -Force -ErrorAction SilentlyContinue
     }
 
+    # 2d. ExitLock's own core started through core_start.ps1 (checked against its recorded hash before
+    #     every start), once that is in the guard dir: an install from before it moves over here. Not
+    #     while the core differs from its record (that start would be refused: core-hash-bad.txt says so).
+    if ($coreHost.kind -eq 'builtin' -and $coreHost.task -eq 'ExitLockCore' -and (Get-Command Register-BuiltinCoreTask -ErrorAction SilentlyContinue) -and
+        (Test-Path -LiteralPath $CoreStartScript) -and (Test-CoreTaskChecked) -eq $false) {
+        try {
+            if ((Test-CoreHash) -eq 'differs') { Log 'core task left as it is: the core differs from its recorded hash' }
+            else { Register-BuiltinCoreTask; Log 'core task now checks the core''s hash before every start' }
+        } catch { Log ('core task: ' + $_.Exception.Message) }
+    }
+
     # 2c. The browser lock (browser_proxy.ps1; browser-proxy.json says it is on): Chrome, Edge, Brave
     #     and Firefox only through the core's proxy port. A policy gone or changed (another program,
     #     the user in regedit), or the core's port changed: put back. On its own: a failure is logged.

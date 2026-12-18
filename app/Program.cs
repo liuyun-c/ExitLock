@@ -394,6 +394,7 @@ namespace ExitLock
                     else if (k == "to-chain") ed.SwitchToChain(v.Split(new[] { " | " }, StringSplitOptions.RemoveEmptyEntries).Select(LinkParser.ParseJump).ToList());
                     else if (k == "udp-guard") ed.AddUdpGuard();
                     else if (k == "narrow-ntp") ed.NarrowNtp();
+                    else if (k == "stun-guard") ed.AddStunGuard();
                     else if (k == "sniffer") ed.AddSniffer();
                     else if (k == "saver") { if (v == "0") ed.RemoveSaver(); else ed.AddSaver(); }
                     else if (k == "strict") { if (v == "0") ed.RemoveStrict(); else ed.AddStrict(); }
@@ -425,6 +426,7 @@ namespace ExitLock
                 sb.AppendLine("groups=" + string.Join(",", ed.GroupNames));
                 sb.AppendLine("udpGuard=" + (ed.UdpGuardMissing ? "missing" : "ok"));
                 sb.AppendLine("ntp=" + (ed.WideNtp ? "wide" : "ok"));
+                sb.AppendLine("stun=" + (ed.StunOpen ? "open" : "ok"));
                 sb.AppendLine("sniffer=" + (ed.SnifferMissing ? "missing" : "ok"));
                 sb.AppendLine("saver=" + (ed.SaverOn ? "on" : "off"));
                 sb.AppendLine("strict=" + (ed.StrictOn ? "on" : "off"));
@@ -520,7 +522,7 @@ namespace ExitLock
                 // The watchdog would put the filters back within a minute: stand it down first.
                 Directory.CreateDirectory(Paths.GuardDir);
                 File.WriteAllText(Paths.OffFlag, "");
-                foreach (string task in new[] { "ExitLock", "ExitLockRepair" })
+                foreach (string task in new[] { "ExitLock", "ExitLockRepair", "ExitLockQuick" })
                 {
                     using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", "/Delete /TN " + task + " /F")
                     { UseShellExecute = false, CreateNoWindow = true }))

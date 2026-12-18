@@ -278,7 +278,7 @@ if ($wfpSrc) {
 }
 
 # 4. The helpers and the choice of core go; ExitLock's core program too (its profile stays).
-foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt', 'core-crash.txt', 'core-crashing.txt') {
+foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'core_start.ps1', 'core-hash-bad.txt', 'quick.ps1', 'quick-result.txt', 'quick-count.txt', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt', 'core-crash.txt', 'core-crashing.txt') {
     $p = Join-Path $guardDir $f
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
 }

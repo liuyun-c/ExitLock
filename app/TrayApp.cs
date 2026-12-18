@@ -1479,7 +1479,8 @@ namespace ExitLock
                     // another client or core in the way leads the advice (国内外均无法连接): that comes first
                     if (Paths.ScriptsDir != null && !(s == Overall.AllDown && _local != null && Probe.OthersAdvice(_local, "") != null))
                     {
-                        Balloon(10000, _verdict.Headline, FirstLine(_verdict.Advice) + L.T("\n点击此通知可立即重启内核（需管理员确认）。", "\nClick this notice to restart the core now (asks for administrator approval)."),
+                        Balloon(10000, _verdict.Headline, FirstLine(_verdict.Advice) + (ScriptAction.QuickReady ? L.T("\n点击此通知可立即重启内核。", "\nClick this notice to restart the core now.") :
+                                L.T("\n点击此通知可立即重启内核（需管理员确认）。", "\nClick this notice to restart the core now (asks for administrator approval).")),
                             ToolTipIcon.Warning, RestartCoreFromBalloon);
                         return true;
                     }
@@ -1498,6 +1499,16 @@ namespace ExitLock
                     return true;
                 case Overall.Off:
                     if (!prev.HasValue) return false;
+                    // A pause this app did not start (any program the user runs may start a short one through
+                    // the quick-actions task, scripts\quick.ps1): say so, and resume with one click.
+                    if (_local != null && _local.Paused && (DateTime.Now - _pauseAsked).TotalMinutes > 5)
+                    {
+                        App.Log("a pause started that this app did not ask for");
+                        Balloon(15000, L.T("断网保护被暂停了", "Protection was paused"),
+                            L.T("这次暂停不是在 ExitLock 里发起的。如果不是你操作的，点击此通知立即恢复。", "This pause was not started from ExitLock. If it was not you, click this notice to resume now."),
+                            ToolTipIcon.Warning, () => { ShowStatus(); ResumeProtection(_form); });
+                        return true;
+                    }
                     Balloon(8000, _verdict.Headline, FirstLine(_verdict.Advice), ToolTipIcon.Warning);
                     return true;
                 case Overall.Protected:
@@ -1748,21 +1759,28 @@ namespace ExitLock
         public void PauseProtection(IWin32Window owner, int minutes)
         {
             string d = ScriptAction.Duration(minutes), at = DateTime.Now.AddMinutes(minutes).ToString("HH:mm");
+            // Up to an hour goes through the quick-actions task (no administrator prompt); longer asks as before.
+            bool quick = ScriptAction.QuickPause(minutes);
             DialogResult r = Dialog.Show(owner,
                 L.T("暂停 " + d + "，约 " + at + " 自动恢复：\n\n" +
                     L.T("• 暂停期间，代理一旦断开，所有程序将直接使用真实 IP 联网。\n", "• While paused, every program uses your real IP as soon as the proxy drops.\n") +
                     L.T("• 到时间后由系统的自愈任务恢复保护，即使 ExitLock 已退出或电脑已重启也会恢复。\n", "• When the time is up, the system watchdog task turns protection back on, even if ExitLock was closed or the PC restarted.\n") +
-                    L.T("• 如需提前结束，点击「立即恢复」即可。\n\n", "• To end it early, click Resume now.\n\n") +
-                    L.T("接下来将弹出管理员确认（UAC）。", "Windows asks for administrator approval (UAC) next."),
+                    L.T("• 如需提前结束，点击「立即恢复」即可。", "• To end it early, click Resume now.") +
+                    (quick ? "" : "\n\n" + L.T("接下来将弹出管理员确认（UAC）。", "Windows asks for administrator approval (UAC) next.")),
                     "Pause for " + d + ", until about " + at + ":\n\n" +
                     "• While paused, every program uses your real IP as soon as the proxy drops.\n" +
                     "• The system watchdog task turns protection back on by then, even if ExitLock has quit or the PC has restarted.\n" +
-                    "• To end the pause early, click Resume now.\n\n" +
-                    "An administrator prompt (UAC) comes next."),
+                    "• To end the pause early, click Resume now." +
+                    (quick ? "" : "\n\nAn administrator prompt (UAC) comes next.")),
                 L.T("ExitLock · 暂停断网保护？", "ExitLock · Pause protection?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2, L.T("暂停 " + d, "Pause " + d), L.T("取消", "Cancel"));
-            if (r == DialogResult.Yes) RunAction(ScriptAction.Pause(minutes), owner);
+            if (r != DialogResult.Yes) return;
+            _pauseAsked = DateTime.Now;
+            RunAction(ScriptAction.Pause(minutes), owner);
         }
+
+        /// <summary>When this app last started a pause: a pause that starts otherwise gets a warning balloon.</summary>
+        DateTime _pauseAsked = DateTime.MinValue;
 
         /// <summary>立即恢复: ends a pause now.</summary>
         public void ResumeProtection(IWin32Window owner)

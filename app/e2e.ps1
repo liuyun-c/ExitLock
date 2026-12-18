@@ -237,11 +237,20 @@ try {
 
     Step 'protected'
     $tasks = (Get-TaskNames '^ExitLock') -join ','
-    Check ($tasks -eq 'ExitLock,ExitLockCore,ExitLockRepair') 'tasks' $tasks
+    Check ($tasks -eq 'ExitLock,ExitLockCore,ExitLockQuick,ExitLockRepair') 'tasks' $tasks
     $wake = @((Get-ScheduledTask -TaskName 'ExitLock').Triggers | Where-Object { [string]$_.Subscription -match 'Power-Troubleshooter|NetworkProfile' })
     Check ($wake.Count -eq 2 -and @($wake | Where-Object { [string]$_.Delay -eq 'PT5S' }).Count -eq 2) 'watchdog runs 5 s after a wake or a network change' ([string]$wake.Count)
     Check ((Get-Nic 'ExitLock') -eq 'Up') 'TUN ExitLock up'
     Check ([bool](Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core exitlock-mihomo runs'
+    if ($Scenario -eq 'migrate') {
+        # taken over from a version that ran the core itself: the watchdog moves the task to core_start.ps1
+        $code = Invoke-Script (Join-Path $guard 'watchdog.ps1') @()
+    }
+    $coreArgs = [string]((Get-ScheduledTask -TaskName 'ExitLockCore').Actions | Select-Object -First 1).Arguments
+    Check ($coreArgs -match 'core_start\.ps1') 'the core task checks the core before every start' $coreArgs
+    $coreHash = (Get-FileHash -LiteralPath (Join-Path $guard 'core\exitlock-mihomo.exe') -Algorithm SHA256).Hash
+    $hashFile = Join-Path $guard 'core\exitlock-mihomo.sha256'
+    Check ((Test-Path -LiteralPath $hashFile) -and ([IO.File]::ReadAllText($hashFile)).Trim() -eq $coreHash) 'the core''s hash recorded'
     $s = [ExitLockWfp.Guard]::Read()
     Check ($s.On -and $s.DirectFilters -gt 0) 'kill switch on, with the direct programs' ([string]$s)
     . (Join-Path $scripts 'corehost.ps1')
@@ -272,6 +281,25 @@ try {
     foreach ($t in 'ExitLock', 'ExitLockRepair', 'ExitLockCore') { Enable-ScheduledTask -TaskName $t | Out-Null }
     Start-ScheduledTask -TaskName 'ExitLockCore'
     Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 40) 'TUN up again'
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online again'
+
+    Step 'a core that differs from the one installed is not started: still offline, not leaked'
+    foreach ($t in 'ExitLock', 'ExitLockRepair') { Disable-ScheduledTask -TaskName $t | Out-Null; Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue }
+    Stop-ScheduledTask -TaskName 'ExitLockCore' -ErrorAction SilentlyContinue
+    Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Check (Wait-Until { (Get-Nic 'ExitLock') -ne 'Up' } 20) 'TUN gone'
+    $goodHash = [IO.File]::ReadAllText($hashFile)
+    $badFile = Join-Path $guard 'core-hash-bad.txt'
+    [IO.File]::WriteAllText($hashFile, ('0' * 64))
+    Start-ScheduledTask -TaskName 'ExitLockCore'
+    Check (Wait-Until { Test-Path -LiteralPath $badFile } 30) 'refused: core-hash-bad.txt written'
+    Check (-not (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'the core did not start'
+    Check ((Get-Code 'https://www.google.com/generate_204' 5) -eq '000') 'offline (the kill switch holds)'
+    [IO.File]::WriteAllText($hashFile, $goodHash)
+    foreach ($t in 'ExitLock', 'ExitLockRepair') { Enable-ScheduledTask -TaskName $t | Out-Null }
+    Start-ScheduledTask -TaskName 'ExitLockCore'
+    Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 40) 'the recorded core starts again'
+    Check (-not (Test-Path -LiteralPath $badFile)) 'core-hash-bad.txt gone'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online again'
 
     Step 'the watchdog reads its own tasks as fine (it does not register them again each run)'
@@ -321,6 +349,42 @@ try {
     Check ($code -eq 0) 'pause.ps1 -Resume' ('exit ' + $code)
     Check ([ExitLockWfp.Guard]::Read().On) 'filters back after the pause'
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the pause'
+
+    Step 'quick actions: the ExitLockQuick task pauses, resumes and restarts the core (no administrator prompt)'
+    $schedQ = New-Object -ComObject Schedule.Service
+    $schedQ.Connect()
+    $taskQ = $schedQ.GetFolder('\').GetTask('ExitLockQuick')
+    $sdQ = [string]$taskQ.GetSecurityDescriptor(4)
+    # (the SDDL may name a well-known account by its alias, LA for the built-in Administrator: compare SIDs)
+    $acesQ = @((New-Object Security.AccessControl.RawSecurityDescriptor($sdQ)).DiscretionaryAcl | ForEach-Object { $_.SecurityIdentifier.Value })
+    Check ($acesQ -contains $sid) 'the user who set ExitLock up may run the task' $sdQ
+    Check (@($acesQ | Where-Object { $_ -ne $sid -and $_ -ne 'S-1-5-18' -and $_ -ne 'S-1-5-32-544' }).Count -eq 0) 'nobody else but SYSTEM and administrators' $sdQ
+    function Invoke-Quick([string]$What) {
+        $nonce = '{0:x8}' -f (Get-Random -Minimum 268435456 -Maximum 2147483647)
+        [void]$taskQ.Run($What + ':' + $nonce)
+        $res = Join-Path $guard 'quick-result.txt'
+        $ok = Wait-Until { try { $l = [IO.File]::ReadAllLines($res); $l.Count -ge 2 -and $l[0] -eq $nonce -and $l[$l.Count - 1] -match '^code=\d+$' } catch { $false } } 120
+        if (-not $ok) { return 'none no answer' }
+        $l = [IO.File]::ReadAllLines($res)
+        return ($l[$l.Count - 1] -replace '^code=', '') + ' ' + (@($l | Select-Object -Skip 1 | Select-Object -SkipLast 1) -join ' / ')
+    }
+    $r = Invoke-Quick 'pause-5'
+    Check ($r -match '^0 ' -and [ExitLockWfp.Guard]::Read().Opened) 'quick pause' $r
+    $r = Invoke-Quick 'pause-5'
+    Check ($r -match '^10 ') 'a running pause is not stretched' $r
+    $r = Invoke-Quick 'resume'
+    Check ($r -match '^0 ' -and [ExitLockWfp.Guard]::Read().On) 'quick resume' $r
+    $countQ = Join-Path $guard 'quick-count.txt'
+    $nowQ = [datetime]::UtcNow
+    [IO.File]::WriteAllLines($countQ, [string[]](1..6 | ForEach-Object { $nowQ.AddMinutes(-$_).ToString('o') }))
+    $r = Invoke-Quick 'pause-15'
+    Check ($r -match '^10 ' -and [ExitLockWfp.Guard]::Read().On) 'a 7th quick pause in a day is refused' $r
+    Remove-Item -LiteralPath $countQ -Force -ErrorAction SilentlyContinue
+    $r = Invoke-Quick 'core-restart'
+    Check ($r -match '^0 ' -and (Get-Nic 'ExitLock') -eq 'Up') 'quick core restart' $r
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the quick actions'
+    $qlog = Join-Path $guard 'quick.log'
+    Check ((Test-Path -LiteralPath $qlog) -and @(Select-String -LiteralPath $qlog -Pattern 'request ').Count -ge 5) 'every quick request logged'
 
     Step 'timezone_fix.ps1: Taipei time, automatic time zone off, set time automatically left alone'
     $tzKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate'

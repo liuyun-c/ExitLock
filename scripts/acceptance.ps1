@@ -495,7 +495,9 @@ Add-Result 8 $t8 ("wfp=[" + $wfp + "] bypass=[" + $bypass + "] task=$taskOk repa
 # and, past the last rule, sends the packet DIRECT; the profile's UDP rules refuse
 # overseas UDP instead. A STUN server reports the address it sees, which is what WebRTC
 # hands a web page:
-#   STUN in China (DIRECT by design) is the control: UDP works, and it shows the real IP.
+#   STUN in China: refused too, for every program but ExitLock itself (domestic UDP goes
+#   DIRECT, so a page could otherwise name a STUN server in China and see the real IP).
+#   An answer there shows the real IP and means the profile lacks that rule.
 #   Overseas STUN, by name (fake-ip) and by its real address, and with the socket pinned
 #   to the physical adapter (a program getting around the TUN): no answer, or the
 #   residential exit. Never the real IP or any other address.
@@ -589,7 +591,6 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     }
     $leaks12 = @($probes12 | Where-Object { $_.Mapped -and (($_.Mapped -in $real12) -or ($res12 -and $_.Mapped -ne $res12)) })
     $control12 = @($dom12 | Where-Object { $_.Mapped }).Count
-    $answered12 = @($probes12 | Where-Object { $_.Mapped }).Count
     $seen = @($probes12 | ForEach-Object {
         $_.Via + '=' + $(if (-not $_.Mapped) { $_.Error } elseif ($_.Mapped -in $real12) { $_.Mapped + '(REAL-IP)' } elseif ($_.Mapped -eq $res12) { 'residential' } else { $_.Mapped + '(not-residential)' })
     })
@@ -601,10 +602,10 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     }
     if (-not $quicOk) { $detail12 += ' (QuicAllowed not 0: the tray''s Fix browser settings under the WebRTC row sets it)' }
     if ($leaks12.Count -gt 0) { $detail12 += ' (overseas UDP left DIRECT: profile lacks the UDP rules? open 管理节点, 保存并生效)' }
-    if ($leaks12.Count -gt 0 -or $v6 -like 'ANSWERED*' -or -not $policyOk) {
+    # STUN in China answering this script (not ExitLock.exe) sees the real IP: the profile lacks the STUN rule.
+    if ($control12 -gt 0) { $detail12 += ' (STUN in China answered: profile lacks the STUN rule? the tray''s 一键补齐, or 管理节点 保存并生效)' }
+    if ($leaks12.Count -gt 0 -or $control12 -gt 0 -or $v6 -like 'ANSWERED*' -or -not $policyOk) {
         Add-Result 12 $false $detail12
-    } elseif ($control12 -eq 0 -and $answered12 -eq 0) {
-        Add-Result 12 $false ($detail12 + ' (no STUN server answered at all, not even in China: cannot tell)') $true
     } else {
         Add-Result 12 $true $detail12
     }

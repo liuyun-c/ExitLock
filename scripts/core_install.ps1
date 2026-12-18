@@ -86,17 +86,7 @@ function Get-CoreVersion([string]$Core) {
     try { return [string](& $Core -v 2>&1 | Select-Object -First 1) } catch { return '' }
 }
 
-function Register-CoreTask {
-    $action = New-ScheduledTaskAction -Execute $exe -Argument ('-d "' + $homeDir + '" -f "' + $config + '"') -WorkingDirectory $homeDir
-    $trigger = New-ScheduledTaskTrigger -AtStartup
-    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    # No time limit, normal priority (a task runs below normal by default), and started again
-    # within a minute when it stops (the watchdog also starts it if it stays stopped).
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -DontStopOnIdleEnd `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -Priority 4
-    Register-ScheduledTask -TaskName $BuiltinTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
-        -Description 'ExitLock core (mihomo, GPL-3.0)' -Force | Out-Null
-}
+function Register-CoreTask { Register-BuiltinCoreTask }
 
 # Started: the core runs, its TUN is up and its proxy port listens. '' or what is missing.
 function Wait-CoreUp([int]$Port, [int]$Seconds) {
@@ -181,6 +171,20 @@ function Update-Filters($H) {
     Log ('WFP filters now permit ' + (@($H.allow) -join ', '))
 }
 
+# An install from before core_start.ps1 (Restart core): copies the launcher next to the core and has the
+# task check the core before every start from now on.
+function Update-CoreStarter {
+    $starter = Join-Path $PSScriptRoot 'core_start.ps1'
+    if (Test-Path -LiteralPath $starter) {
+        if (-not (Test-Path -LiteralPath $CoreStartScript) -or (Get-CoreFileHash $starter) -ne (Get-CoreFileHash $CoreStartScript)) { Copy-Item -LiteralPath $starter -Destination $CoreStartScript -Force }
+        if ((Test-CoreTaskChecked) -eq $false) {
+            if ((Test-CoreHash) -eq 'differs') { Fail 'the core differs from the one installed (SHA-256): not started; run the setup wizard again to install it' }
+            Register-CoreTask
+            Log ('task ' + $BuiltinTask + ' now checks the core before every start')
+        }
+    }
+}
+
 if ($Restart) {
     Log 'core restart start'
     if (-not (Get-ScheduledTask -TaskName $BuiltinTask -ErrorAction SilentlyContinue)) {
@@ -189,6 +193,7 @@ if ($Restart) {
         Register-CoreTask
         Log ('task ' + $BuiltinTask + ' was missing; registered again')
     }
+    Update-CoreStarter
     Stop-Core
     Start-ScheduledTask -TaskName $BuiltinTask
     $miss = Wait-CoreUp (Get-ConfigPort $config) 30
@@ -243,12 +248,14 @@ if ($Update) {
     Stop-Core
     Copy-Item -LiteralPath $exe -Destination $old -Force
     Move-Item -LiteralPath $new -Destination $exe -Force
+    Save-CoreHash
     Start-ScheduledTask -TaskName $BuiltinTask
     $miss = Wait-CoreUp (Get-ConfigPort $config) 30
     if ($miss) {
         Log ('new core did not come up (' + $miss + '): the old one goes back')
         Stop-Core
         Copy-Item -LiteralPath $old -Destination $exe -Force
+        Save-CoreHash
         Start-ScheduledTask -TaskName $BuiltinTask
         Fail ('new core did not start: ' + $miss)
     }
@@ -278,6 +285,7 @@ if ($UserSid) { $acl += ('*' + $UserSid + ':(OI)(CI)M') }
 if ($LASTEXITCODE -ne 0) { Fail ('icacls failed on ' + $homeDir) }
 Stop-Core
 Copy-Item -LiteralPath $CoreSource -Destination $exe -Force
+Save-CoreHash
 $srcDir = Split-Path -Parent $CoreSource
 foreach ($f in 'LICENSE-mihomo.txt', 'mihomo-source.txt') {
     if (Test-Path -LiteralPath (Join-Path $srcDir $f)) { Copy-Item -LiteralPath (Join-Path $srcDir $f) -Destination (Join-Path $BuiltinCoreDir $f) -Force }
@@ -309,6 +317,8 @@ $h = New-BuiltinHost $port
 Write-CoreHost $h
 Log ('core-host.txt: builtin, port ' + $port)
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'corehost.ps1') -Destination (Join-Path $guard 'corehost.ps1') -Force
+# what the task runs: the core checked against its recorded hash before every start
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'core_start.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'core_start.ps1') -Destination $CoreStartScript -Force }
 Update-Filters $h
 Register-CoreTask
 Start-ScheduledTask -TaskName $BuiltinTask

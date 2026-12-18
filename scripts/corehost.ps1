@@ -26,6 +26,12 @@ $BuiltinHome = 'C:\ProgramData\ExitLock\core'
 $BuiltinCoreExe = 'exitlock-mihomo.exe'
 $BuiltinTask = 'ExitLockCore'
 $BuiltinTun = 'ExitLock'
+# The core's SHA-256 as installed or updated (core_install.ps1), next to it in the admin-only folder, and
+# what the task runs in its place: core_start.ps1 checks the core against it before every start and
+# refuses a core that differs (core-hash-bad.txt tells the app). The kill switch keeps blocking then.
+$CoreHashFile = 'C:\Program Files\ExitLock\core\exitlock-mihomo.sha256'
+$CoreStartScript = 'C:\Program Files\ExitLock\core_start.ps1'
+$CoreHashBadFile = 'C:\Program Files\ExitLock\core-hash-bad.txt'
 
 # The watchdog tasks' triggers: at startup and every $Every minutes. With -Wake also 5 seconds after a
 # wake from sleep and after a network connects (Wi-Fi switched, cable back), so a repair comes within
@@ -216,6 +222,8 @@ function Get-BuiltinCoreSays([int]$Seconds = 8) {
     $cfg = Join-Path $BuiltinHome 'config.yaml'
     $name = [IO.Path]::GetFileNameWithoutExtension($BuiltinCoreExe)
     $r = @{ Up = $false; Exited = $false; Lines = @() }
+    # never a core that differs from the one installed: core_start.ps1 refuses it too
+    if ((Test-CoreHash) -eq 'differs') { $r.Exited = $true; $r.Lines = @('the core file differs from the one installed (SHA-256): not started'); return $r }
     try { Stop-ScheduledTask -TaskName $BuiltinTask -ErrorAction SilentlyContinue } catch { }
     Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     for ($i = 0; $i -lt 20 -and (Get-Process -Name $name -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
@@ -239,6 +247,100 @@ function Get-BuiltinCoreSays([int]$Seconds = 8) {
         Remove-Item -LiteralPath ($base + '.out'), ($base + '.err') -Force -ErrorAction SilentlyContinue
     }
     return $r
+}
+
+# The SHA-256 of a file, upper-case hex ('' when it cannot be read).
+function Get-CoreFileHash([string]$Path) {
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $fs = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+        try { return (-join ($sha.ComputeHash($fs) | ForEach-Object { $_.ToString('X2') })) } finally { $fs.Dispose(); $sha.Dispose() }
+    } catch { return '' }
+}
+
+# The built-in core's hash recorded for core_start.ps1 (after an install, an update or its undo).
+function Save-CoreHash {
+    $exe = Join-Path $BuiltinCoreDir $BuiltinCoreExe
+    $h = Get-CoreFileHash $exe
+    if (-not $h) { throw ('cannot read ' + $exe) }
+    [IO.File]::WriteAllText($CoreHashFile, $h, (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $CoreHashBadFile -Force -ErrorAction SilentlyContinue
+}
+
+# The core as recorded: ok, differs, or none (no record yet).
+function Test-CoreHash {
+    if (-not (Test-Path -LiteralPath $CoreHashFile)) { return 'none' }
+    $want = ''
+    try { $want = ([IO.File]::ReadAllText($CoreHashFile)).Trim().ToUpperInvariant() } catch { }
+    $got = Get-CoreFileHash (Join-Path $BuiltinCoreDir $BuiltinCoreExe)
+    if ($want -and $got -eq $want) { return 'ok' }
+    return 'differs'
+}
+
+# The core's task (ExitLockCore), run as SYSTEM at startup and started again within a minute when it
+# stops. With core_start.ps1 in the guard dir the task runs that, which checks the core first (a record
+# of its hash is made now when there is none); without it, the core itself.
+function Register-BuiltinCoreTask {
+    $exe = Join-Path $BuiltinCoreDir $BuiltinCoreExe
+    $config = Join-Path $BuiltinHome 'config.yaml'
+    if (Test-Path -LiteralPath $CoreStartScript) {
+        if (-not (Test-Path -LiteralPath $CoreHashFile)) { Save-CoreHash }
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $action = New-ScheduledTaskAction -Execute $ps -WorkingDirectory $BuiltinHome `
+            -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $CoreStartScript + '"')
+    } else {
+        $action = New-ScheduledTaskAction -Execute $exe -Argument ('-d "' + $BuiltinHome + '" -f "' + $config + '"') -WorkingDirectory $BuiltinHome
+    }
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    # No time limit, normal priority (a task runs below normal by default), and started again
+    # within a minute when it stops (the watchdog also starts it if it stays stopped).
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -DontStopOnIdleEnd `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -Priority 4
+    Register-ScheduledTask -TaskName $BuiltinTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
+        -Description 'ExitLock core (mihomo, GPL-3.0)' -Force | Out-Null
+}
+
+# The core's task runs core_start.ps1 (checked starts): $true, $false, or $null when it cannot tell.
+function Test-CoreTaskChecked {
+    try {
+        $svc = New-Object -ComObject Schedule.Service
+        $svc.Connect()
+        $task = $svc.GetFolder('\').GetTask($BuiltinTask)
+        foreach ($a in $task.Definition.Actions) { if ([string]$a.Arguments -match 'core_start\.ps1') { return $true } }
+        return $false
+    } catch { return $null }
+}
+
+# Quick actions (quick.ps1 in the guard dir): a SYSTEM task run on demand with one argument, so the tray can
+# pause for up to an hour, resume and restart the core without the administrator prompt. Its security
+# descriptor: SYSTEM and administrators full control, the user who set ExitLock up read and run only
+# (an administrator under UAC runs the app with a filtered token, so the user's own SID is named).
+# $false when the user is not a local or domain account, or quick.ps1 is not in the guard dir.
+$QuickTask = 'ExitLockQuick'
+$QuickScript = 'C:\Program Files\ExitLock\quick.ps1'
+function Register-QuickTask([string]$UserSid) {
+    if ($UserSid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { return $false }
+    if (-not (Test-Path -LiteralPath $QuickScript)) { return $false }
+    $svc = New-Object -ComObject Schedule.Service
+    $svc.Connect()
+    $def = $svc.NewTask(0)
+    $def.RegistrationInfo.Description = 'ExitLock quick actions: pause up to an hour, resume, restart the core (quick.ps1)'
+    $def.Principal.RunLevel = 1
+    $set = $def.Settings
+    $set.Enabled = $true
+    $set.AllowDemandStart = $true
+    $set.DisallowStartIfOnBatteries = $false
+    $set.StopIfGoingOnBatteries = $false
+    $set.ExecutionTimeLimit = 'PT5M'
+    $set.MultipleInstances = 1
+    $set.Priority = 4
+    $act = $def.Actions.Create(0)
+    $act.Path = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $act.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $QuickScript + '" "$(Arg0)"'
+    $sddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;' + $UserSid + ')'
+    [void]$svc.GetFolder('\').RegisterTaskDefinition($QuickTask, $def, 6, 'SYSTEM', $null, 5, $sddl)
+    return $true
 }
 
 # Clash Verge, when it is still installed beside ExitLock: its service starts the core it ran last

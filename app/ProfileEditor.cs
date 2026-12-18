@@ -917,6 +917,64 @@ namespace ExitLock
         public const string UdpOverseasRule = "AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT";
         public const string UdpRejectRule = "NETWORK,UDP,REJECT";
 
+        /// <summary>
+        /// UDP to the usual STUN ports (3478-3479, 5349-5350, Google's 19302-19309) is refused for every
+        /// program but ExitLock itself. Domestic UDP goes DIRECT, so without it a page could name a
+        /// STUN server in China and its WebRTC would learn the real IP (browsers ExitLock sets no
+        /// policy for, or a policy someone undid). ExitLock's own STUN check still reaches its domestic
+        /// servers, the control that shows UDP works. The rule asks for the program (the core reads
+        /// the connection table) only for UDP to these ports: the core checks AND's parts in order and
+        /// looks the program up only when a rule needs it, so other connections cost nothing more.
+        /// A server on another port is not caught; 严格模式 refuses all domestic UDP.
+        /// </summary>
+        public const string StunPorts = "3478-3479/5349-5350/19302-19309";
+        public const string UdpStunRule = "AND,((NETWORK,UDP),(DST-PORT," + StunPorts + "),(NOT,((PROCESS-NAME,ExitLock.exe)))),REJECT";
+
+        static bool IsStunBlock(string rule)
+        {
+            return Regex.IsMatch(rule, @"^AND\s*,\s*\(\(NETWORK\s*,\s*UDP\)\s*,\s*\(DST-PORT\s*,[^)]*3478[^)]*\)", RegexOptions.IgnoreCase) &&
+                   Regex.IsMatch(rule, @",\s*REJECT(-DROP)?\s*$", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>The profile has the UDP rules but lets UDP to STUN ports in China go DIRECT (made before <see cref="UdpStunRule"/>).</summary>
+        public bool StunOpen { get { return Problem == null && !UdpGuardMissing && !_rules.Any(IsStunBlock); } }
+
+        /// <summary>
+        /// Where <see cref="UdpStunRule"/> goes: right after the overseas UDP rule, as in the templates; else right
+        /// before the overseas rule (GEOSITE,geolocation-!cn); else right before the first China list to DIRECT;
+        /// else right before the UDP REJECT above MATCH. A line index into _lines.
+        /// </summary>
+        int StunAt()
+        {
+            int i = _rules.FindIndex(r => string.Equals(r.Trim(), UdpOverseasRule, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) return _ruleLines[i] + 1;
+            i = _rules.FindIndex(r => Regex.IsMatch(r, @"^GEOSITE\s*,\s*geolocation-!cn\s*,", RegexOptions.IgnoreCase));
+            if (i >= 0) return _ruleLines[i];
+            i = _rules.FindIndex(r => Regex.IsMatch(r, @"^(RULE-SET|GEOSITE|GEOIP)\s*,[^,]+,\s*DIRECT\b", RegexOptions.IgnoreCase));
+            if (i >= 0) return _ruleLines[i];
+            i = _rules.FindLastIndex(IsUdpReject);
+            return i >= 0 ? _ruleLines[i] : _ruleLines[_ruleLines.Count - 1];
+        }
+
+        /// <summary>Adds <see cref="UdpStunRule"/> to a profile that has the UDP rules but not this one.</summary>
+        public void AddStunGuard()
+        {
+            RequireOk();
+            if (!StunOpen) throw new InvalidOperationException(L.T("已拦截国内 STUN", "Domestic STUN is blocked already"));
+            Mutate(() =>
+            {
+                string prefix = Regex.Match(_lines[_ruleLines[0]], @"^\s*-\s*").Value;
+                _lines.Insert(StunAt(), prefix + UdpStunRule);
+                Analyze();
+                if (Problem != null || StunOpen)
+                    throw new InvalidOperationException(L.T("添加 STUN 拦截规则失败：", "Adding the STUN rule failed: ") + (Problem ?? L.T("规则未写入", "the rule did not go in")));
+            });
+            Changes.Add(StunText);
+        }
+
+        static readonly string StunText = L.T("拦截国内 STUN：除 ExitLock 自己的检测外，发往 STUN 常用端口的 UDP 一律拒绝，网页无法借国内 STUN 服务器看到真实 IP",
+                                              "Block domestic STUN: UDP to the usual STUN ports is refused for everything but ExitLock's own check, so a page cannot use a STUN server in China to see the real IP");
+
         static bool IsUdpReject(string rule)
         {
             return Regex.IsMatch(rule, @"^NETWORK\s*,\s*UDP\s*,\s*REJECT(-DROP)?\s*$", RegexOptions.IgnoreCase);
@@ -949,10 +1007,15 @@ namespace ExitLock
                 }
                 else _lines.Insert(match, prefix + UdpNtpRule);
                 Analyze();
-                if (Problem != null || UdpGuardMissing)
+                if (Problem == null && !UdpGuardMissing && StunOpen)
+                {
+                    _lines.Insert(StunAt(), prefix + UdpStunRule);
+                    Analyze();
+                }
+                if (Problem != null || UdpGuardMissing || StunOpen)
                     throw new InvalidOperationException(L.T("添加 UDP 规则失败：", "Adding the UDP rules failed: ") + (Problem ?? L.T("规则未写入", "the rules did not go in")));
             });
-            Changes.Add(L.T("添加 UDP 防泄漏规则：拒绝发往海外的 UDP（QUIC、WebRTC 等），防止其绕过住宅或在代理之外泄漏真实 IP；发往常用时间服务器的时间同步（NTP）仍为直连", "Add the UDP leak rules: overseas UDP (QUIC, WebRTC and so on) is rejected, so it no longer goes around the residential or leaks the real IP outside the proxy; time sync (NTP) to the usual time servers still goes direct"));
+            Changes.Add(L.T("添加 UDP 防泄漏规则：拒绝发往海外的 UDP（QUIC、WebRTC 等），防止其绕过住宅或在代理之外泄漏真实 IP；发往国内 STUN 常用端口的 UDP 也拒绝（ExitLock 自己的检测除外）；发往常用时间服务器的时间同步（NTP）仍为直连", "Add the UDP leak rules: overseas UDP (QUIC, WebRTC and so on) is rejected, so it no longer goes around the residential or leaks the real IP outside the proxy; UDP to the usual STUN ports in China is refused too (but for ExitLock's own check); time sync (NTP) to the usual time servers still goes direct"));
         }
 
         /// <summary>The sniffer block of config\guard*.example.yaml, one line each.</summary>

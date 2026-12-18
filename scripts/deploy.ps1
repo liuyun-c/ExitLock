@@ -270,7 +270,7 @@ if (-not (Test-Path -LiteralPath $install)) { Fail 'killswitch_install.ps1 missi
 Log 'running kill switch install'
 # The 204 through the TUN is done (above): not again there.
 $global:LASTEXITCODE = 0
-& $install -EgressChecked -MixedPort $mixedPort
+& $install -EgressChecked -MixedPort $mixedPort -UserSid $UserSid
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     Fail 'kill switch install failed; see C:\Program Files\ExitLock\killswitch-install.log'
 }

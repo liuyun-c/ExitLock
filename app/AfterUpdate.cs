@@ -119,7 +119,7 @@ namespace ExitLock
         /// <summary>
         /// What a profile made by an earlier version lacks, added as pending changes (as 管理节点 does when it
         /// reads the profile): the UDP rules (without them UDP to overseas sites, QUIC and WebRTC, leaves
-        /// DIRECT), the narrower NTP rule (only time servers on port 123), the sniffer block, and with AI 闸门 on the groups it switches. Each one on its own; one
+        /// DIRECT), the STUN rule (UDP to STUN ports in China refused but for ExitLock's own check), the narrower NTP rule (only time servers on port 123), the sniffer block, and with AI 闸门 on the groups it switches. Each one on its own; one
         /// that fails is logged and left out.
         /// </summary>
         public static void AddPendingFixes(ProfileEditor ed)
@@ -129,6 +129,11 @@ namespace ExitLock
             {
                 try { ed.AddUdpGuard(); }
                 catch (Exception e) { App.Log("udp guard: " + e.Message); }
+            }
+            if (ed.Problem == null && ed.StunOpen)
+            {
+                try { ed.AddStunGuard(); }
+                catch (Exception e) { App.Log("stun rule: " + e.Message); }
             }
             if (ed.Problem == null && ed.WideNtp)
             {

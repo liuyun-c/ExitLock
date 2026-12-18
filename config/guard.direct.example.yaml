@@ -114,8 +114,12 @@ rules:
   # servers stays direct so Windows keeps its clock: they only learn that this PC
   # asks the time. Port 123 to any other server is not let out (a page could point
   # a STUN request at its own server on port 123 to see the real IP).
+  # Domestic UDP goes direct, so UDP to the usual STUN ports is refused for
+  # every program but ExitLock's own check: a page cannot name a STUN server
+  # in China to see the real IP (the core looks the program up only for these).
   - AND,((NETWORK,UDP),(DST-PORT,123),(OR,((DOMAIN-SUFFIX,time.windows.com),(DOMAIN-SUFFIX,time.nist.gov),(DOMAIN-SUFFIX,ntp.org),(DOMAIN-SUFFIX,time.apple.com),(DOMAIN-SUFFIX,time.google.com),(DOMAIN-SUFFIX,time.cloudflare.com),(DOMAIN-SUFFIX,ntp.aliyun.com),(DOMAIN-SUFFIX,ntp.tencent.com),(DOMAIN-SUFFIX,ntp.ntsc.ac.cn)))),DIRECT
   - AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,3478-3479/5349-5350/19302-19309),(NOT,((PROCESS-NAME,ExitLock.exe)))),REJECT
   # Overseas list MUST come before the China lists: the China lists contain some
   # overseas tracking domains (googletagmanager, doubleclick ...).
   - GEOSITE,geolocation-!cn,Overseas
