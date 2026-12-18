@@ -1,5 +1,5 @@
 #!/bin/sh
-# ExitLock self-hosted jump (一键自建跳板): run as root on the user's own overseas VPS. ExitLock
+# ExitLock self-hosted jump: run as root on the user's own overseas VPS. ExitLock
 # sends this over SSH and runs it; it can also be run by hand:
 #   sh vps_jump.sh [--sni www.microsoft.com] [--port 443]     install, or print the existing jump
 #   sh vps_jump.sh --remove                                    take it off again
