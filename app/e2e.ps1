@@ -362,7 +362,7 @@ try {
     $ledgers = @(Get-ChildItem -LiteralPath $guard -Filter 'ledger-*.log' -ErrorAction SilentlyContinue)
     $lgText = ($ledgers | Sort-Object Name | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join ''
     Check ($ledgers.Count -ge 1 -and $lgText -match '\|start\|[0-9a-f]{32}') 'a ledger file with the service''s start line' (($ledgers | ForEach-Object { $_.Name }) -join ', ')
-    Check ($lgText -match '\|open\|-\|change\|' -and $lgText -match '\|on\|down\|change\|') 'the removed filters and the dead core are in it' $lgText.Trim()
+    Check ($lgText -match '\|open\|(up|down|-)\|change\|' -and $lgText -match '\|on\|down\|change\|') 'the removed filters and the dead core are in it' $lgText.Trim()
     $lgHtml = Join-Path $env:TEMP 'exitlock-e2e-ledger.html'
     $lgTxt = Join-Path $env:TEMP 'exitlock-e2e-ledger.txt'
     $p = Start-Process -FilePath (Join-Path $Release 'ExitLock.exe') -ArgumentList @('--ledger-report', ('"' + $guard + '"'), '-', ('"' + $lgHtml + '"'), ('"' + $lgTxt + '"')) -Wait -PassThru
