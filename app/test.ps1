@@ -1513,7 +1513,7 @@ $lgDir = Join-Path $Dir 'ledger'
 New-Item -ItemType Directory -Force -Path $lgDir | Out-Null
 $prev = [ExitLockService.Logic]::Genesis
 $lgLines = New-Object System.Collections.Generic.List[string]
-foreach ($e in @(@(0, 'on', 'up', 'start'), @(5, 'open', '-', 'change'), @(8, 'on', 'up', 'change'), @(20, 'on', 'up', 'stop'))) {
+foreach ($e in @(@(0, 'on', 'up', 'start'), @(5, 'open', '-', 'change'), @(8, 'on', 'up', 'change'), @(18, 'on', 'up', 'stop'))) {
     $line = [ExitLockService.Logic]::LedgerLine($prev, $now.AddMinutes($e[0]), $e[1], $e[2], $e[3])
     $prev = [ExitLockService.Logic]::HashOf($line)
     $lgLines.Add($line)
@@ -1543,7 +1543,7 @@ if (Test-Path -LiteralPath (Join-Path $lgDir 'ledger-2026-12.log')) {
     [IO.File]::WriteAllText($lgF, $lgT.Replace('|open|-|change|', '|on|up|change|'), (New-Object Text.UTF8Encoding($false)))
     $c2 = Invoke-Exe ('--ledger-report "' + $lgDir + '" ' + $lgNow + ' "' + $lgHtml + '" "' + $lgTxt + '"')
     $lgSum2 = [IO.File]::ReadAllText($lgTxt)
-    $lgOk = $c1 -eq 0 -and $lgSum -match '^lines=4 chain=ok on=17 coredown=0 open=3 openCount=1 openLongest=3 paused=0 off=0 unknown=0 ' -and
+    $lgOk = $c1 -eq 0 -and $lgSum -match '^lines=4 chain=ok on=15 coredown=0 open=3 openCount=1 openLongest=3 paused=0 off=0 unknown=0 ' -and
         $lgPage -match '<table>' -and $c2 -ne 0 -and $lgSum2 -match '^lines=4 chain=broken@1 '
     if (-not $lgOk) { $lgSum = "codes=$c1/$c2 first=[$lgSum] edited=[$lgSum2]" }
 }
