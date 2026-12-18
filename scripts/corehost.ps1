@@ -27,6 +27,53 @@ $BuiltinCoreExe = 'exitlock-mihomo.exe'
 $BuiltinTask = 'ExitLockCore'
 $BuiltinTun = 'ExitLock'
 
+# The watchdog tasks' triggers: at startup and every $Every minutes. With -Wake also 5 seconds after a
+# wake from sleep and after a network connects (Wi-Fi switched, cable back), so a repair comes within
+# seconds instead of at the next minute. Event triggers come through CIM; where that fails, only the
+# time triggers (the watchdog still runs every minute) and $script:WakeTriggersFailed is set.
+$WakeTriggerQueries = @(
+    '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''Microsoft-Windows-Power-Troubleshooter''] and EventID=1]]</Select></Query></QueryList>',
+    '<QueryList><Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"><Select Path="Microsoft-Windows-NetworkProfile/Operational">*[System[EventID=10000]]</Select></Query></QueryList>')
+$WakeTriggerMark = 'C:\Program Files\ExitLock\wake-triggers-failed.txt'
+function New-WatchdogTriggers([int]$Every, [switch]$Wake) {
+    $script:WakeTriggersFailed = $false
+    $t = @((New-ScheduledTaskTrigger -AtStartup),
+        (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($Every) -RepetitionInterval (New-TimeSpan -Minutes $Every)))
+    if (-not $Wake) { return $t }
+    $events = @()
+    try {
+        $cls = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ErrorAction Stop
+        foreach ($q in $WakeTriggerQueries) {
+            $e = New-CimInstance -CimClass $cls -ClientOnly -ErrorAction Stop
+            $e.Subscription = $q
+            $e.Delay = 'PT5S'
+            $e.Enabled = $true
+            $events += $e
+        }
+    } catch {
+        $script:WakeTriggersFailed = $true
+        $events = @()
+        if (Get-Command Log -ErrorAction SilentlyContinue) { Log ('wake triggers not made: ' + $_.Exception.Message) }
+    }
+    return ($t + $events)
+}
+# After a registration with -Wake: note a failure (the watchdog then tries again only a day later
+# instead of every minute), or clear an old note.
+function Set-WakeTriggerMark {
+    try {
+        if ($script:WakeTriggersFailed) { [IO.File]::WriteAllText($WakeTriggerMark, [datetime]::UtcNow.ToString('o')) }
+        elseif (Test-Path -LiteralPath $WakeTriggerMark) { Remove-Item -LiteralPath $WakeTriggerMark -Force -ErrorAction SilentlyContinue }
+    } catch { }
+}
+# True when a missing wake trigger is worth registering again: no failure noted in the last day.
+function Test-WakeTriggerRetry {
+    try {
+        if (-not (Test-Path -LiteralPath $WakeTriggerMark)) { return $true }
+        $at = [datetime]::Parse([IO.File]::ReadAllText($WakeTriggerMark).Trim(), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+        return ([datetime]::UtcNow - $at).TotalHours -ge 24 -or $at -gt [datetime]::UtcNow
+    } catch { return $true }
+}
+
 function New-CoreHost {
     return @{ kind = ''; name = ''; gui = ''; service = ''; task = ''; tun = ''; config = ''; controller = ''; setup = ''; port = 0
               allow = @(); coreproc = @(); guiproc = @() }

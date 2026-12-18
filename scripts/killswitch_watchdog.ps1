@@ -101,7 +101,7 @@ function Test-CoreInstalling {
 # Step 3's question for one watchdog task, read through the Task Scheduler's COM object: $true when it
 # must be registered again (missing, disabled, stops on battery, not SYSTEM at the highest level),
 # $false when it is fine, $null when COM could not tell (the caller asks Get-ScheduledTask then).
-function Test-TaskNeedsRepair([string]$Name) {
+function Test-TaskNeedsRepair([string]$Name, [switch]$Wake) {
     try {
         $svc = New-Object -ComObject Schedule.Service
         $svc.Connect()
@@ -111,8 +111,15 @@ function Test-TaskNeedsRepair([string]$Name) {
         $user = [string]$d.Principal.UserId
         $system = $user -eq 'SYSTEM' -or $user -eq 'S-1-5-18' -or $user -eq 'NT AUTHORITY\SYSTEM'
         # RunLevel 1 = TASK_RUNLEVEL_HIGHEST
-        return (-not $task.Enabled) -or [bool]$d.Settings.DisallowStartIfOnBatteries -or
-            [bool]$d.Settings.StopIfGoingOnBatteries -or (-not $system) -or ([int]$d.Principal.RunLevel -ne 1)
+        if ((-not $task.Enabled) -or [bool]$d.Settings.DisallowStartIfOnBatteries -or
+            [bool]$d.Settings.StopIfGoingOnBatteries -or (-not $system) -or ([int]$d.Principal.RunLevel -ne 1)) { return $true }
+        # Registered by an older version: no run on a wake from sleep yet (Type 0 = TASK_TRIGGER_EVENT).
+        if ($Wake -and (Test-WakeTriggerRetry)) {
+            $has = $false
+            foreach ($tr in $d.Triggers) { if ([int]$tr.Type -eq 0 -and [string]$tr.Subscription -match 'Power-Troubleshooter') { $has = $true } }
+            if (-not $has) { return $true }
+        }
+        return $false
     } catch {
         return $null
     }
@@ -498,23 +505,35 @@ try {
 
     # 3. Self-heal both watchdog tasks: ExitLock every minute, ExitLockRepair every 5. The task
     #    objects to register are made only when one needs it (they cost time every minute).
-    foreach ($t in @(@{ Name = 'ExitLock'; Every = 1 }, @{ Name = 'ExitLockRepair'; Every = 5 })) {
+    if (-not (Get-Command New-WatchdogTriggers -ErrorAction SilentlyContinue)) {
+        # an older corehost.ps1 next to this script (the helpers not updated yet): time triggers only
+        function New-WatchdogTriggers([int]$Every, [switch]$Wake) {
+            return @((New-ScheduledTaskTrigger -AtStartup),
+                (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($Every) -RepetitionInterval (New-TimeSpan -Minutes $Every)))
+        }
+        function Test-WakeTriggerRetry { return $false }
+        function Set-WakeTriggerMark { }
+    }
+    #    ExitLock also runs 5 s after a wake from sleep or a network connecting (corehost.ps1 New-WatchdogTriggers);
+    #    one registered by an older version gets those triggers here.
+    foreach ($t in @(@{ Name = 'ExitLock'; Every = 1; Wake = $true }, @{ Name = 'ExitLockRepair'; Every = 5; Wake = $false })) {
         Stop-IfOff
         # Read through COM first (a few ms); Get-ScheduledTask (most of a second) only when COM cannot say.
-        $needRegister = Test-TaskNeedsRepair $t.Name
+        $needRegister = Test-TaskNeedsRepair $t.Name -Wake:$t.Wake
         if ($null -eq $needRegister) {
             $task = Get-ScheduledTask -TaskName $t.Name -ErrorAction SilentlyContinue
             $needRegister = (-not $task) -or ($task.State -eq 'Disabled') -or
                 ([bool]$task.Settings.DisallowStartIfOnBatteries) -or ([bool]$task.Settings.StopIfGoingOnBatteries) -or
-                ([string]$task.Principal.UserId -ne 'SYSTEM') -or ([string]$task.Principal.RunLevel -ne 'Highest')
+                ([string]$task.Principal.UserId -ne 'SYSTEM') -or ([string]$task.Principal.RunLevel -ne 'Highest') -or
+                ($t.Wake -and (Test-WakeTriggerRetry) -and -not @($task.Triggers | Where-Object { [string]$_.Subscription -match 'Power-Troubleshooter' }).Count)
         }
         if ($needRegister) {
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
             $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\watchdog.ps1"'
             $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-            $triggers = @((New-ScheduledTaskTrigger -AtStartup),
-                (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($t.Every) -RepetitionInterval (New-TimeSpan -Minutes $t.Every)))
+            $triggers = @(New-WatchdogTriggers $t.Every -Wake:$t.Wake)
             Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description 'ExitLock watchdog' -Force | Out-Null
+            if ($t.Wake) { Set-WakeTriggerMark }
             Log ('task registered/repaired: ' + $t.Name)
         }
     }

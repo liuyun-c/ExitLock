@@ -303,6 +303,8 @@ namespace ExitLock
         public string Advice = "";
         /// <summary>Set up with an older version's core (LocalState.NeedsBuiltin): the overview offers 改用内置内核.</summary>
         public bool NeedsBuiltin;
+        /// <summary>Off because paused (State is Off): the tray shows a pause glyph, not the dash of 已关闭.</summary>
+        public bool Paused;
         /// <summary>Protected, but the helper scripts in the guard dir are older than this version: the overview offers 更新自愈任务.</summary>
         public bool UpdateHelpers;
         /// <summary>Protected, but these AI services wait on a new exit IP (AI 闸门): the overview offers 确认使用此 IP. Empty when not.</summary>
@@ -1305,7 +1307,7 @@ namespace ExitLock
             }
             if (l.Paused)
             {
-                v.State = Overall.Off; v.Severity = Severity.Warn;
+                v.State = Overall.Off; v.Severity = Severity.Warn; v.Paused = true;
                 v.Headline = PauseHeadline(l.PauseUntil.Value);
                 v.Advice = L.T("暂停期间，代理一旦断开，程序会直接使用真实 IP 联网。\n", "While paused, programs use your real IP as soon as the proxy drops.\n") +
                            ((DateTime.Now - l.PauseUntil.Value).TotalMinutes > 3

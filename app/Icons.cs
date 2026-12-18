@@ -11,7 +11,7 @@ using System.Runtime.InteropServices;
 
 namespace ExitLock
 {
-    public enum Glyph { None, Check, Bang, Dash }
+    public enum Glyph { None, Check, Bang, Dash, Pause, Cross }
 
     public static class Icons
     {
@@ -79,6 +79,16 @@ namespace ExitLock
                             break;
                         case Glyph.Dash:
                             g.DrawLine(pen, s * 0.33f, s * 0.50f, s * 0.67f, s * 0.50f);
+                            break;
+                        case Glyph.Pause:
+                            // paused: two bars
+                            g.DrawLine(pen, s * 0.41f, s * 0.36f, s * 0.41f, s * 0.62f);
+                            g.DrawLine(pen, s * 0.59f, s * 0.36f, s * 0.59f, s * 0.62f);
+                            break;
+                        case Glyph.Cross:
+                            // the network is cut by protection (nothing leaks): a cross
+                            g.DrawLine(pen, s * 0.37f, s * 0.36f, s * 0.63f, s * 0.62f);
+                            g.DrawLine(pen, s * 0.63f, s * 0.36f, s * 0.37f, s * 0.62f);
                             break;
                     }
                 }

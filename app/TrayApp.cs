@@ -214,7 +214,7 @@ namespace ExitLock
             if (File.Exists(Paths.OffScript)) EnableAutostartAfterSetup();
             if (File.Exists(Paths.OffScript) && !File.Exists(Shell.EmergencyShortcutPath)) CreateShortcut(false);
             Balloon(8000, L.T("ExitLock 已在右下角运行", "ExitLock is running at the bottom right"),
-                L.T("盾牌的颜色表示状态：绿色为保护中，橙色为需要注意，红色为存在问题。单击查看详情，右键打开菜单。", "The shield's color shows the state: green is protected, orange needs attention, red is a problem. Click it for details, right-click for the menu."), ToolTipIcon.Info);
+                L.T("盾牌表示状态：绿色 √ 为保护中；橙色 × 为断网保护正在拦截（IP 不会泄漏），橙色 ‖ 为已暂停，橙色 — 为已关闭；红色为存在问题。单击查看详情，右键打开菜单。", "The shield shows the state: green ✓ is protected; orange × is protection holding the network back (the IP does not leak), orange ‖ is paused, orange — is off; red is a problem. Click it for details, right-click for the menu."), ToolTipIcon.Info);
         }
 
         void Post(Action a)
@@ -1473,8 +1473,29 @@ namespace ExitLock
                     Balloon(10000, _verdict.Headline, FirstLine(_verdict.Advice), ToolTipIcon.Error);
                     return true;
                 case Overall.TunDown:
-                case Overall.OverseasDown:
                 case Overall.AllDown:
+                    // protection holds the network back: say so, and let one click on the balloon act on it
+                    if (!prev.HasValue) return false;
+                    // another client or core in the way leads the advice (国内外均无法连接): that comes first
+                    if (Paths.ScriptsDir != null && !(s == Overall.AllDown && _local != null && Probe.OthersAdvice(_local, "") != null))
+                    {
+                        Balloon(10000, _verdict.Headline, FirstLine(_verdict.Advice) + L.T("\n点击此通知可立即重启内核（需管理员确认）。", "\nClick this notice to restart the core now (asks for administrator approval)."),
+                            ToolTipIcon.Warning, RestartCoreFromBalloon);
+                        return true;
+                    }
+                    Balloon(8000, _verdict.Headline, FirstLine(_verdict.Advice), ToolTipIcon.Warning, () => ShowOfflineHelp(null));
+                    return true;
+                case Overall.OverseasDown:
+                    if (!prev.HasValue) return false;
+                    if (_local != null && Probe.OthersAdvice(_local, "") != null)
+                    {
+                        // another client or core is in the way: that comes first, as the overview says
+                        Balloon(8000, _verdict.Headline, FirstLine(_verdict.Advice), ToolTipIcon.Warning);
+                        return true;
+                    }
+                    Balloon(10000, _verdict.Headline, L.T("断网保护正常，真实 IP 不会泄漏。点击此通知打开「管理节点」更换跳板或住宅。", "Protection works, and the real IP does not leak. Click this notice to open Nodes and change the jump or the residential."),
+                        ToolTipIcon.Warning, ShowNodes);
+                    return true;
                 case Overall.Off:
                     if (!prev.HasValue) return false;
                     Balloon(8000, _verdict.Headline, FirstLine(_verdict.Advice), ToolTipIcon.Warning);
@@ -1485,6 +1506,23 @@ namespace ExitLock
                     return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// The balloon about the network being held back was clicked: restart the core, unless the state has
+        /// moved on since (back to protected, say) or the PC was set up another way; then just show the window.
+        /// </summary>
+        void RestartCoreFromBalloon()
+        {
+            Overall s = _verdict.State;
+            if ((s != Overall.TunDown && s != Overall.AllDown) || Paths.ScriptsDir == null || (_local != null && _local.NeedsBuiltin))
+            {
+                ShowStatus();
+                return;
+            }
+            App.Log("balloon: restart the core (" + s + ")");
+            ShowStatus();
+            RunAction(ScriptAction.CoreRestart(), _form);
         }
 
         static string FirstLine(string s)
@@ -1501,9 +1539,25 @@ namespace ExitLock
             {
                 case Severity.Good: color = Icons.Green; glyph = Glyph.Check; break;
                 case Severity.Info: color = Icons.Green; glyph = Glyph.Bang; break;
-                case Severity.Warn: color = Icons.Amber; glyph = v.State == Overall.Off ? Glyph.Dash : Glyph.Bang; break;
+                case Severity.Warn: color = Icons.Amber; glyph = WarnGlyph(v); break;
                 case Severity.Bad: color = Icons.Red; glyph = Glyph.Bang; break;
                 default: color = Icons.Gray; glyph = Glyph.Dash; break;
+            }
+        }
+
+        /// <summary>
+        /// The orange shield's glyph, so a glance tells the states apart: a cross while protection holds the
+        /// network back (no leak), two bars while paused, a dash while off, "!" for anything else.
+        /// </summary>
+        internal static Glyph WarnGlyph(Verdict v)
+        {
+            switch (v.State)
+            {
+                case Overall.Off: return v.Paused ? Glyph.Pause : Glyph.Dash;
+                case Overall.TunDown:
+                case Overall.AllDown:
+                case Overall.OverseasDown: return Glyph.Cross;
+                default: return Glyph.Bang;
             }
         }
 

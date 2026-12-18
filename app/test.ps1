@@ -1215,6 +1215,35 @@ $want = 'level=warning msg="Start Tun interface timeout: set ipv4 options: Eleme
         'level=error msg="listen 127.0.0.1:7897 and 192.168.1.2 and 198.18.0.1: in use"'
 if ($got -eq $want) { Write-Host 'PASS built-in core output kept for the log' } else { Write-Host "FAIL core output : $got"; $fail++ }
 
+# The watchdog task also runs 5 s after a wake from sleep or a network connecting (corehost.ps1
+# New-WatchdogTriggers); a failure to make those is noted, and tried again only a day later.
+$wakeCase = Join-Path $work 'wake-triggers.ps1'
+$body = '. ''' + (Join-Path (Split-Path $app -Parent) 'scripts\corehost.ps1') + "'`n" + '$WakeTriggerMark = ''' + (Join-Path $work 'wake-mark.txt') + "'`n" + @'
+$a = @(New-WatchdogTriggers 1 -Wake)
+$ev = @($a | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskEventTrigger' })
+$b = @(New-WatchdogTriggers 5)
+$r = @()
+$r += 'all' + $a.Count + ' events' + $ev.Count + ' delay' + @($ev | Where-Object { $_.Delay -eq 'PT5S' }).Count
+$r += 'wake' + @($ev | Where-Object { $_.Subscription -match 'Power-Troubleshooter' -and $_.Subscription -match 'EventID=1\]' }).Count
+$r += 'net' + @($ev | Where-Object { $_.Subscription -match 'NetworkProfile/Operational' -and $_.Subscription -match 'EventID=10000' }).Count
+$r += 'plain' + $b.Count + ' failed' + $script:WakeTriggersFailed
+$r += 'retry0:' + (Test-WakeTriggerRetry)
+$script:WakeTriggersFailed = $true; Set-WakeTriggerMark
+$r += 'retry1:' + (Test-WakeTriggerRetry)
+[IO.File]::WriteAllText($WakeTriggerMark, [datetime]::UtcNow.AddHours(-25).ToString('o'))
+$r += 'retry2:' + (Test-WakeTriggerRetry)
+$script:WakeTriggersFailed = $false; Set-WakeTriggerMark
+$r += 'cleared:' + (-not (Test-Path -LiteralPath $WakeTriggerMark))
+Write-Host ('WAKE ' + ($r -join ' '))
+'@
+[IO.File]::WriteAllText($wakeCase, $body, (New-Object Text.UTF8Encoding($true)))
+$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $wakeCase 2>&1 | Out-String)
+$got = $(if ($o -match 'WAKE (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
+$want = 'all4 events2 delay2 wake1 net1 plain2 failedFalse retry0:True retry1:False retry2:True cleared:True'
+$wakeUse = ($wd -match 'Test-TaskNeedsRepair \$t\.Name -Wake:\$t\.Wake') -and ($wd -match 'New-WatchdogTriggers \$t\.Every -Wake:\$t\.Wake') -and
+    ($ki -match "-TaskName 'ExitLock' .{0,60}New-WatchdogTriggers 1 -Wake")
+if ($got -eq $want -and $wakeUse) { Write-Host 'PASS watchdog runs on a wake from sleep and a network change' } else { Write-Host "FAIL wake triggers : $got (used: $wakeUse)"; $fail++ }
+
 # Since 0.16.0 the watchdog never takes the filters off by itself (0.15.0's direct access while Clash
 # Verge was quit is gone): only pause.ps1 and off.ps1 do. That setting's files are cleared, and
 # filters left off for it go back; with no core-host.txt the built-in core's defaults are used.

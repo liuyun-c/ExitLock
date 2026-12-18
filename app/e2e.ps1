@@ -238,6 +238,8 @@ try {
     Step 'protected'
     $tasks = (Get-TaskNames '^ExitLock') -join ','
     Check ($tasks -eq 'ExitLock,ExitLockCore,ExitLockRepair') 'tasks' $tasks
+    $wake = @((Get-ScheduledTask -TaskName 'ExitLock').Triggers | Where-Object { [string]$_.Subscription -match 'Power-Troubleshooter|NetworkProfile' })
+    Check ($wake.Count -eq 2 -and @($wake | Where-Object { [string]$_.Delay -eq 'PT5S' }).Count -eq 2) 'watchdog runs 5 s after a wake or a network change' ([string]$wake.Count)
     Check ((Get-Nic 'ExitLock') -eq 'Up') 'TUN ExitLock up'
     Check ([bool](Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core exitlock-mihomo runs'
     $s = [ExitLockWfp.Guard]::Read()

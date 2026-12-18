@@ -193,12 +193,11 @@ try {
     # Watchdog tasks: startup + every minute; a second independent repair task.
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\ExitLock\watchdog.ps1"'
-    $trigger1 = New-ScheduledTaskTrigger -AtStartup
-    $trigger2 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
-    $trigger3 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    # ExitLock also runs 5 s after a wake from sleep or a network connecting (corehost.ps1 New-WatchdogTriggers).
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskName 'ExitLock' -Action $action -Trigger @($trigger1, $trigger2) -Principal $principal -Settings $settings -Description 'ExitLock kill switch watchdog' -Force | Out-Null
-    Register-ScheduledTask -TaskName 'ExitLockRepair' -Action $action -Trigger @($trigger1, $trigger3) -Principal $principal -Settings $settings -Description 'ExitLock independent repair task' -Force | Out-Null
+    Register-ScheduledTask -TaskName 'ExitLock' -Action $action -Trigger @(New-WatchdogTriggers 1 -Wake) -Principal $principal -Settings $settings -Description 'ExitLock kill switch watchdog' -Force | Out-Null
+    Set-WakeTriggerMark
+    Register-ScheduledTask -TaskName 'ExitLockRepair' -Action $action -Trigger @(New-WatchdogTriggers 5) -Principal $principal -Settings $settings -Description 'ExitLock independent repair task' -Force | Out-Null
     Log 'watchdog tasks registered'
 
     Save-GoodPlan $plan

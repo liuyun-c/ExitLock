@@ -1088,6 +1088,14 @@ namespace ExitLock
                       wp2.Events.Count == 2 && wp2.Events[0].Detail.Contains("3") && wp2.Events[1].Kind == "wd:fail", "watchdog log: repeats joined, parsed on without changing what was shown");
             }
 
+            {
+                // the orange shield tells the states apart: × held back by protection, ‖ paused, — off, ! the rest
+                Func<Overall, bool, Glyph> wg = (st, pa) => TrayApp.WarnGlyph(new Verdict { State = st, Severity = Severity.Warn, Paused = pa });
+                check(wg(Overall.TunDown, false) == Glyph.Cross && wg(Overall.AllDown, false) == Glyph.Cross && wg(Overall.OverseasDown, false) == Glyph.Cross &&
+                      wg(Overall.Off, true) == Glyph.Pause && wg(Overall.Off, false) == Glyph.Dash && wg(Overall.Abnormal, false) == Glyph.Bang,
+                      "tray glyph per state");
+            }
+
             ExitChecks(check); // Program.ExitChecks.cs
             UpdateChecks(check); // Program.UpdateChecks.cs
             AcceptanceChecks(check); // Program.AcceptanceChecks.cs
