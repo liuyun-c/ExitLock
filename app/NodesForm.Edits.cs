@@ -23,6 +23,14 @@ namespace ExitLock
                 SetHint(_hintJump, true, L.T("订阅地址：点击「添加」下载，再勾选要添加的节点", "A subscription address: click Add to download it, then tick the nodes to add"));
                 return;
             }
+            int unk;
+            List<JumpNode> many = WizardLinks.PastedNodes(t, out unk);
+            if (many != null)
+            {
+                SetHint(_hintJump, true, L.T(many.Count + " 个节点：点击「添加」后勾选要添加的节点", many.Count + (many.Count == 1 ? " node" : " nodes") + ": click Add, then tick the ones to add") +
+                    (unk > 0 ? L.T("（另有 " + unk + " 条无法识别）", " (" + unk + " more not understood)") : ""));
+                return;
+            }
             try
             {
                 JumpNode n = LinkParser.ParseJump(t);
@@ -35,6 +43,10 @@ namespace ExitLock
         {
             if (!_btnAddJump.Enabled) return;
             if (Subscription.IsAddress(_tbJump.Text)) { ImportSubscription(Subscription.Normalize(_tbJump.Text)); return; }
+            // several share links, or a subscription's content pasted as it is: ticked in the picker, as from a subscription
+            int unk;
+            List<JumpNode> many = WizardLinks.PastedNodes(_tbJump.Text, out unk);
+            if (many != null) { AfterFetch(null, many, unk, null, null); return; }
             try
             {
                 JumpNode n = LinkParser.ParseJump(_tbJump.Text);
@@ -86,13 +98,13 @@ namespace ExitLock
                 return;
             }
             string host = url;
-            try { host = new Uri(url).Host; } catch { }
-            List<JumpNode> picked = SubscriptionPicker.Pick(FindForm(), nodes, L.T("订阅：", "Subscription: ") + host);
+            try { if (url != null) host = new Uri(url).Host; } catch { }
+            List<JumpNode> picked = SubscriptionPicker.Pick(FindForm(), nodes, url == null ? L.T("粘贴的节点", "Pasted nodes") : L.T("订阅：", "Subscription: ") + host);
             if (picked == null || picked.Count == 0) { SetHint(_hintJump, null, ""); return; }
             int added = 0, known = 0;
             bool toChain = !_ed.Chain;
-            // remembered with the jumps it gave, so 订阅更新 can keep them current
-            SubscriptionEntry sub = _subsPending.FirstOrDefault(s => s.Url == url) ??
+            // remembered with the jumps it gave, so 订阅更新 can keep them current (pasted nodes have no address to update from)
+            SubscriptionEntry sub = url == null ? null : _subsPending.FirstOrDefault(s => s.Url == url) ??
                                     SubscriptionSync.Read().FirstOrDefault(s => s.Url == url) ?? new SubscriptionEntry { Url = url };
             foreach (JumpNode n in picked)
             {
@@ -102,14 +114,18 @@ namespace ExitLock
                     if (toChain && added == 0) _ed.SwitchToChain(new[] { n });
                     else _ed.AddJump(n);
                     _addedJumps.Add(n.Name);
-                    sub.Nodes.RemoveAll(x => x.Key == n.Name);
-                    sub.Nodes.Add(new KeyValuePair<string, string>(n.Name, source));
+                    if (sub != null)
+                    {
+                        sub.Nodes.RemoveAll(x => x.Key == n.Name);
+                        sub.Nodes.Add(new KeyValuePair<string, string>(n.Name, source));
+                    }
                     added++;
                 }
                 catch (InvalidOperationException) { known++; }
                 catch (Exception e) { App.Log("subscription node " + n.Name + ": " + e.Message); known++; }
             }
-            if (added > 0)
+            if (added > 0 && sub == null) ShowInput(0, false);
+            if (added > 0 && sub != null)
             {
                 ShowInput(0, false);
                 sub.Checked = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
@@ -119,7 +135,8 @@ namespace ExitLock
             SetHint(_hintJump, added > 0,
                 added == 0 ? L.T("所选节点均已在列表中", "The ticked nodes are on the list already")
                 : (toChain ? L.T("将改为链式代理，", "Switches to Chained; ") : "") + L.T("已加入 ", "added ") + added + L.T(" 个节点", added == 1 ? " node" : " nodes") +
-                  (known > 0 ? L.T("（", " (") + known + L.T(" 个已在列表中）", " already on the list)") : ""));
+                  (known > 0 ? L.T("（", " (") + known + L.T(" 个已在列表中）", " already on the list)") : "") +
+                  (added > 0 && sub == null ? L.T("。粘贴的节点不会随订阅自动更新", ". Pasted nodes are not kept current like a subscription's") : ""));
             Render();
         }
 

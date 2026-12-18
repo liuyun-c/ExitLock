@@ -724,6 +724,16 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// True when a download would take away more than half of the jumps a subscription gave (of two or more):
+        /// more often a provider's passing mistake (a half-empty answer, a wrong group) than its real list, so the
+        /// tray's background check leaves such a change to 管理节点, where the user sees it before it is saved.
+        /// </summary>
+        public static bool TooManyGone(int owned, int removed)
+        {
+            return owned >= 2 && removed > 0 && removed * 2 > owned;
+        }
+
+        /// <summary>
         /// The jumps <paramref name="sub"/> gave, brought in line with <paramref name="fresh"/> (the subscription
         /// downloaded again): updated, or removed when it no longer has them. A node is found by its name there,
         /// else by the same protocol, server and port (providers often rename nodes, e.g. with the traffic left).

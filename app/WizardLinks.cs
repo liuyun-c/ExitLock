@@ -54,6 +54,35 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// The nodes in text pasted into a jump box that is more than one share link: several links, or a
+        /// subscription's content as it is (Base64 or a Clash profile); null for one link, an address or
+        /// nothing recognized (tested). <paramref name="unknown"/>: pieces that were not understood.
+        /// </summary>
+        public static List<JumpNode> PastedNodes(string text, out int unknown)
+        {
+            unknown = 0;
+            string t = (text ?? "").Trim();
+            if (t.Length == 0 || Subscription.IsAddress(t)) return null;
+            var nodes = new List<JumpNode>();
+            if (t.IndexOf("://", StringComparison.Ordinal) < 0 || Regex.IsMatch(t, @"(?m)^\s*proxies\s*:"))
+            {
+                try { nodes = Subscription.Parse(t, out unknown); }
+                catch (Exception) { return null; }
+            }
+            else
+            {
+                List<string> pieces = Split(t);
+                if (pieces.Count < 2 || pieces.Any(Subscription.IsAddress)) return null;
+                foreach (string p in pieces)
+                {
+                    try { nodes.Add(LinkParser.ParseJump(p)); }
+                    catch (Exception) { unknown++; }
+                }
+            }
+            return nodes.Count > 0 ? nodes : null;
+        }
+
+        /// <summary>
         /// What the clipboard <paramref name="clip"/> puts into 跳板 1 when 节点信息 opens with the box empty:
         /// share links (one, or several on their lines), a one-click import link, or an address that looks
         /// like a subscription (any web page address does not: a token, "subscribe", "sub", "clash" ...);

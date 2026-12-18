@@ -121,7 +121,7 @@ namespace ExitLock
             link = (link ?? "").Trim();
             if (link.Length == 0) throw new FormatException(L.T("为空", "it is empty"));
             int sep = link.IndexOf("://", StringComparison.Ordinal);
-            if (sep <= 0) throw new FormatException(L.T("不是分享链接（应以 hysteria2://、vless:// 等开头）", "not a share link (it should start with hysteria2://, vless:// or the like)"));
+            if (sep <= 0) throw new FormatException(NotALink(link));
             string scheme = link.Substring(0, sep).ToLowerInvariant();
             switch (scheme)
             {
@@ -136,6 +136,31 @@ namespace ExitLock
                 default:
                     throw new FormatException(L.T("暂不支持 ", "not supported yet: ") + scheme + L.T("://（支持 hysteria2、vless、trojan、ss、vmess、tuic、anytls）", ":// (supported: hysteria2, vless, trojan, ss, vmess, tuic, anytls)"));
             }
+        }
+
+        /// <summary>
+        /// Why text with no scheme is not a share link, saying what it looks like (tested): a subscription's
+        /// content (its node count), a Clash, sing-box/Xray or WireGuard file, or a residential's address.
+        /// </summary>
+        public static string NotALink(string text)
+        {
+            string t = (text ?? "").Trim();
+            int unknown;
+            int nodes = 0;
+            try { if (t.Length >= 16) nodes = Subscription.Parse(t, out unknown).Count; }
+            catch (Exception) { } // (not a subscription either: told below what it looks like)
+            if (nodes > 0)
+                return L.T("这是订阅内容（含 " + nodes + " 个节点），不是单个分享链接：请改用订阅地址，或在「管理节点」的跳板框中粘贴后勾选要添加的节点",
+                           "this is a subscription's content (" + nodes + (nodes == 1 ? " node" : " nodes") + "), not one share link: use the subscription address, or paste it in Nodes' jump box and tick the nodes to add");
+            if (Regex.IsMatch(t, @"(?m)^\s*proxies\s*:"))
+                return L.T("这是 Clash 配置文件的内容，但其中没有可识别的节点：请改用订阅地址或分享链接", "this is a Clash profile, but no node in it was recognized: use the subscription address or share links");
+            if (t.StartsWith("{", StringComparison.Ordinal) && Regex.IsMatch(t, "\"(outbounds|inbounds)\"\\s*:"))
+                return L.T("这是 sing-box 或 Xray 的配置文件，不能直接导入：请改用订阅地址或分享链接", "this is a sing-box or Xray config file and cannot be imported as it is: use the subscription address or share links");
+            if (Regex.IsMatch(t, @"(?im)^\s*\[Interface\]") && Regex.IsMatch(t, @"(?im)^\s*PrivateKey\s*="))
+                return L.T("这是 WireGuard 配置，暂不支持作为跳板", "this is a WireGuard config, not supported as a jump yet");
+            if (Regex.IsMatch(t, @"^[A-Za-z0-9.\-]+:\d{2,5}(:[^:\s]+:[^:\s]+)?$") || Regex.IsMatch(t, @"^[^@\s/]+@[A-Za-z0-9.\-]+:\d{2,5}$"))
+                return L.T("这像是住宅代理的地址：请填到「住宅出口」；跳板需要 hysteria2://、vless:// 等分享链接", "this looks like a residential's address: put it under the residential exit; a jump needs a share link (hysteria2://, vless:// …)");
+            return L.T("不是分享链接（应以 hysteria2://、vless:// 等开头）", "not a share link (it should start with hysteria2://, vless:// or the like)");
         }
 
         // ------------------------------------------------------------ generic URI pieces
