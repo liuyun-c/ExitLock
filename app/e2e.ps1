@@ -321,6 +321,10 @@ try {
     # The core's TUN coming up above was a network change: the service may still run the watchdog for it.
     # Once its log has been quiet for 22 s, nothing is due, so a run after the kill is for the kill.
     [void](Wait-Until { ((Get-Date) - (Get-Item -LiteralPath $glog).LastWriteTime).TotalSeconds -ge 22 } 90)
+    # Right after the task's own minute run, so the next one is a minute away: a core back sooner is the service.
+    $wlogBefore = (Get-Item -LiteralPath $wlog).Length
+    [void](Wait-Until { (Get-Item -LiteralPath $wlog).Length -gt $wlogBefore } 75)
+    Start-Sleep -Seconds 3
     $glogBefore = (Get-Item -LiteralPath $glog).Length
     $wlogBefore = (Get-Item -LiteralPath $wlog).Length
     $pids = @(Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -331,7 +335,7 @@ try {
     Check ($code -eq '000') 'offline while the core is down' ('ended ' + ($pids -join ',') + ', TUN gone=' + $gone + ' after ' + [int]((Get-Date) - $killed).TotalSeconds + ' s, code ' + $code)
     $back = Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' -and (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Where-Object { $pids -notcontains $_.Id }) } 60
     $took = [int]((Get-Date) - $killed).TotalSeconds
-    Check $back 'core back within a minute (not at the task''s next minute)' ('after ' + $took + ' s')
+    Check ($back -and $took -le 40) 'core back within 40 s (before the task''s next minute)' ('after ' + $took + ' s')
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
     $gbytes = if (Test-Path -LiteralPath $glog) { [IO.File]::ReadAllBytes($glog) } else { [byte[]]@() }
     $gadded = if ($gbytes.Length -gt $glogBefore) { [Text.Encoding]::UTF8.GetString($gbytes, [int]$glogBefore, $gbytes.Length - [int]$glogBefore) } else { '' }
