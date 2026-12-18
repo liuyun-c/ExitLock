@@ -727,6 +727,13 @@ namespace ExitLock
                 check, true));
             var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, MaximumSize = new Size(about.ContentWidth, 0), Margin = Ui.Pad(0, 4, 0, 0) };
             row.Controls.Add(Btn(L.T("GitHub 主页", "GitHub page"), ButtonKind.Secondary, Theme.GlyphLink, () => Shell.Open(Paths.RepoUrl)));
+            Version prevVersion;
+            if (_app != null && Updater.PreviousFolder(out prevVersion) != null)
+            {
+                FlatButton back = Btn(L.T("退回到 v", "Go back to v") + prevVersion, ButtonKind.Ghost, Theme.GlyphUndo, () => { if (_app != null) _app.RollBackUpdate(this); });
+                _settingsTips.SetToolTip(back, L.T("换回上次更新前的版本（节点和设置保留）", "Put back the version from before the last update (nodes and settings are kept)"));
+                row.Controls.Add(back);
+            }
             FlatButton exeDir = Btn(L.T("程序文件夹", "Program folder"), ButtonKind.Ghost, Theme.GlyphFolder, () => Shell.Open(Paths.ExeDir));
             FlatButton dataDir = Btn(L.T("数据文件夹", "Data folder"), ButtonKind.Ghost, Theme.GlyphFolder, () => Shell.Open(Paths.DataDir));
             _settingsTips.SetToolTip(exeDir, Paths.ExeDir);

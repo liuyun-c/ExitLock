@@ -344,6 +344,22 @@ namespace ExitLock
         public const int StartGraceSeconds = 60;
 
         /// <summary>
+        /// How long apply.ps1 keeps watching the new ExitLock once it is up: a non-zero exit within this
+        /// time (a crash that ends the process, or 退回 in the crash dialog, <see cref="ProbationExitCode"/>)
+        /// puts the old version back too.
+        /// </summary>
+        public const int ProbationSeconds = 600;
+
+        /// <summary>The exit code of 退回到更新前的版本 in the crash dialog during the probation.</summary>
+        public const int ProbationExitCode = 70;
+
+        /// <summary>How long the new version's own self-test (--logic-selftest) may take before it counts as failed.</summary>
+        public const int SelfTestSeconds = 90;
+
+        /// <summary>The file the new version's self-test writes its result into (in the data folder).</summary>
+        public const string SelfTestFile = "update-selftest.txt";
+
+        /// <summary>
         /// The switch apply.ps1 starts the new ExitLock with: <c>--after-update "&lt;dataDir&gt;\update-started.txt"</c>.
         /// That start writes its version into the file once the tray is up, and until then a crash
         /// exits with a non-zero code instead of showing its dialog (which would keep the process
@@ -377,6 +393,63 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// The version the last update came from, kept in &lt;dataDir&gt;\update-backup\v&lt;version&gt; with its
+        /// ExitLock.exe: 设置 → 关于 offers 退回 to it while it is older than this version. Null when there is none.
+        /// </summary>
+        public static string PreviousFolder(out Version version)
+        {
+            version = null;
+            try
+            {
+                string root = Path.Combine(Paths.DataDir, "update-backup");
+                if (!Directory.Exists(root)) return null;
+                var names = new List<string>();
+                foreach (string d in Directory.GetDirectories(root)) names.Add(Path.GetFileName(d));
+                string pick = PickPrevious(names, Current, n => File.Exists(Path.Combine(root, n, "ExitLock.exe")), out version);
+                return pick == null ? null : Path.Combine(root, pick);
+            }
+            catch (Exception e)
+            {
+                App.Log("update backup: " + e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>Of the backup folders' <paramref name="names"/> ("v0.15.0"), the one apply.ps1 left: exactly one, older than <paramref name="current"/>, with its ExitLock.exe.</summary>
+        internal static string PickPrevious(IList<string> names, Version current, Func<string, bool> hasExe, out Version version)
+        {
+            version = null;
+            if (names == null || names.Count != 1 || current == null) return null;
+            string n = names[0];
+            if (!n.StartsWith("v", StringComparison.OrdinalIgnoreCase)) return null;
+            Version v = ParseVersion(n);
+            if (v == null || v >= current || !hasExe(n)) return null;
+            version = v;
+            return n;
+        }
+
+        /// <summary>
+        /// 退回到上一版: the backup copied out first (apply.ps1 replaces the backup with this version
+        /// before it copies), then handed to <see cref="Apply"/> like a release: the same self-test,
+        /// start check, watch and rollback. The caller exits right after.
+        /// </summary>
+        public static void RollBack(string backup, Version version)
+        {
+            string src = Path.Combine(WorkDir, "previous-v" + version, "ExitLock");
+            if (Directory.Exists(src)) Directory.Delete(src, true);
+            CopyTree(backup, src);
+            if (!File.Exists(Path.Combine(src, "ExitLock.exe"))) throw new IOException(L.T("备份里没有 ExitLock.exe", "the backup has no ExitLock.exe"));
+            Apply(src, new Release { Tag = "v" + version });
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            foreach (string d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
+        }
+
+        /// <summary>
         /// The text of apply.ps1 (ASCII apart from the paths in it): waits for ExitLock <paramref name="pid"/>
         /// to exit, backs up <paramref name="dst"/> (without its data\ folder) to
         /// &lt;<paramref name="dataDir"/>&gt;\update-backup\v&lt;from&gt;, copies <paramref name="src"/> over
@@ -388,8 +461,14 @@ namespace ExitLock
         /// <see cref="AfterUpdateSwitch"/>; with them (one-off jobs, tests) both starts get them instead.
         /// Logs to &lt;<paramref name="dataDir"/>&gt;\update.log.
         /// </summary>
-        internal static string ApplyScript(string src, string dst, string dataDir, string fromVersion, string tag, int pid, string startArgs, int startSeconds = StartGraceSeconds)
+        internal static string ApplyScript(string src, string dst, string dataDir, string fromVersion, string tag, int pid, string startArgs, int startSeconds = StartGraceSeconds,
+            string checkArgs = null, int probationSeconds = ProbationSeconds)
         {
+            // The new version's self-test before it starts: the tray's update runs --logic-selftest; one-off
+            // jobs and tests run none unless they pass checkArgs ("-": none).
+            string selfTestOut = Path.Combine(dataDir, SelfTestFile);
+            if (checkArgs == null) checkArgs = string.IsNullOrEmpty(startArgs) ? "--logic-selftest \"" + selfTestOut + "\"" : "";
+            if (checkArgs == "-") checkArgs = "";
             string step = "update " + fromVersion + " -> " + tag;
             string old = "v" + fromVersion;
             string marker = Path.Combine(dataDir, StartedMarker);
@@ -460,6 +539,28 @@ namespace ExitLock
             sb.AppendLine("$code = $LASTEXITCODE");
             sb.AppendLine("if ($null -ne $code -and $code -lt 8) { Write-UpdateLog ($step + ': OK (robocopy ' + $code + ')') }");
             sb.AppendLine("else { $why = 'robocopy ' + $code }");
+            // 2b. The new version checks itself on this PC before it is started: its pure logic (no network,
+            // nothing changed), so a build that cannot run here goes back before the tray is even tried.
+            if (checkArgs.Length > 0)
+            {
+                sb.AppendLine("$selfOut = " + Q(selfTestOut));
+                sb.AppendLine("if ($null -eq $why) {");
+                sb.AppendLine("    Remove-Item -LiteralPath $selfOut -Force -ErrorAction SilentlyContinue");
+                sb.AppendLine("    $c = $null");
+                sb.AppendLine("    try { $c = Start-Process -FilePath $exe -WorkingDirectory $dst -ArgumentList " + Q(checkArgs) + " -WindowStyle Hidden -PassThru -ErrorAction Stop; $null = $c.Handle }");
+                sb.AppendLine("    catch { $why = 'self-test could not start: ' + ($_.Exception.Message -replace '[\\r\\n]+', ' ') }");
+                sb.AppendLine("    if ($null -ne $c) {");
+                sb.AppendLine("        if (-not $c.WaitForExit(" + (SelfTestSeconds * 1000) + ")) { try { $c.Kill() } catch { }; $why = 'self-test did not finish within " + SelfTestSeconds + " s' }");
+                sb.AppendLine("        elseif ($c.ExitCode -ne 0) {");
+                sb.AppendLine("            $said = ''");
+                sb.AppendLine("            try { $said = ((Get-Content -LiteralPath $selfOut -TotalCount 1 -ErrorAction Stop) -replace '[()]', ' ').Trim() } catch { }");
+                sb.AppendLine("            if ($said.Length -gt 100) { $said = $said.Substring(0, 100) }");
+                sb.AppendLine("            $why = 'self-test failed: exit ' + $c.ExitCode + $(if ($said) { ', ' + $said } else { '' })");
+                sb.AppendLine("        }");
+                sb.AppendLine("        else { Write-UpdateLog ($step + ': self-test passed') }");
+                sb.AppendLine("    }");
+                sb.AppendLine("}");
+            }
             // 3. It must finish starting: write its version into $started once the tray is up (until then
             // a crash exits with an error instead of showing a dialog), or exit with 0 (another ExitLock
             // was already running, or startArgs asked for a one-off job). An error exit before that, or
@@ -480,7 +581,22 @@ namespace ExitLock
             sb.AppendLine("            }");
             sb.AppendLine("            $seen = ''");
             sb.AppendLine("            try { $seen = ([System.IO.File]::ReadAllText($started)).Trim() } catch { }");
-            sb.AppendLine("            if ($seen -and (Norm-Version $seen) -eq (Norm-Version $want)) { Write-UpdateLog ($step + ': started'); break }");
+            sb.AppendLine("            if ($seen -and (Norm-Version $seen) -eq (Norm-Version $want)) {");
+            sb.AppendLine("                Write-UpdateLog ($step + ': started')");
+            // 3b. Up: watched a while longer. A non-zero exit now (a crash that ends it, or 退回 in its
+            // crash dialog) is a failure too; a normal exit (0) or the end of the watch keeps it.
+            if (probationSeconds > 0)
+            {
+                sb.AppendLine("                $watchUntil = (Get-Date).AddSeconds(" + probationSeconds + ")");
+                sb.AppendLine("                while ((Get-Date) -lt $watchUntil) {");
+                sb.AppendLine("                    if ($p.WaitForExit(1000)) {");
+                sb.AppendLine("                        if ($p.ExitCode -ne 0) { $why = 'quit with code ' + $p.ExitCode + ' within " + probationSeconds + " s of starting' }");
+                sb.AppendLine("                        break");
+                sb.AppendLine("                    }");
+                sb.AppendLine("                }");
+            }
+            sb.AppendLine("                break");
+            sb.AppendLine("            }");
             sb.AppendLine("            if ((Get-Date) -gt $until) {");
             sb.AppendLine("                $why = 'did not finish starting within " + startSeconds + " s'");
             sb.AppendLine("                try { $p.Kill(); $null = $p.WaitForExit(10000) } catch { }");
@@ -524,11 +640,22 @@ namespace ExitLock
             /// <summary>Done: the copy went through and this is the new version.</summary>
             public bool Done { get { return Ok && Arrived; } }
 
+            /// <summary>To an older version: 退回到上一版 in 设置 → 关于.</summary>
+            public bool Downgrade
+            {
+                get
+                {
+                    Version from = ParseVersion(From), to = ParseVersion(To);
+                    return from != null && to != null && to < from;
+                }
+            }
+
             public string Title
             {
                 get
                 {
                     if (RolledBack) return L.T("更新未成功，已还原到 ", "The update did not succeed; restored ") + RolledBackTo;
+                    if (Done && Downgrade) return L.T("已退回到 ", "Went back to ") + To;
                     if (Done) return L.T("已更新到 ", "Updated to ") + To;
                     if (Arrived) return L.T("更新到 " + To + " 未完全完成", "The update to " + To + " did not fully finish");
                     return L.T("更新未完成，仍为 v", "The update did not finish; still v") + App.Version;
@@ -543,6 +670,7 @@ namespace ExitLock
                     string why;
                     Match m = Regex.Match(Detail, @"^robocopy (-?\d+)");
                     Match exited = Regex.Match(Detail, @"^exited with code (-?\d+)");
+                    Match quit = Regex.Match(Detail, @"^quit with code (-?\d+) within (\d+) s");
                     if (Detail.StartsWith("ExitLock did not exit", StringComparison.Ordinal))
                         why = L.T("ExitLock 未能在 3 分钟内退出，没有复制任何文件。", "ExitLock did not exit within 3 minutes, so nothing was copied.");
                     else if (Detail.StartsWith("backup ", StringComparison.Ordinal))
@@ -551,6 +679,13 @@ namespace ExitLock
                         why = L.T("新版本未能正常运行，还原旧版本时也有文件未能复制。", "The new version did not run properly, and some files could not be copied back when restoring the old version.");
                     else if (m.Success)
                         why = L.T("部分文件未能复制（robocopy " + m.Groups[1].Value + "），可能正被其他程序占用。", "Some files could not be copied (robocopy " + m.Groups[1].Value + "); another program may have had them open.");
+                    else if (Detail.StartsWith("self-test ", StringComparison.Ordinal))
+                        why = L.T("新版本在这台电脑上没有通过自检，没有启用。", "The new version did not pass its self-test on this PC, so it was not used.");
+                    else if (quit.Success && quit.Groups[1].Value == ProbationExitCode.ToString())
+                        why = L.T("新版本刚启动就出错，按你的选择退回。", "The new version ran into an error right after it started, and you chose to go back.");
+                    else if (quit.Success)
+                        why = L.T("新版本启动后 " + Math.Max(1, (int.Parse(quit.Groups[2].Value) + 59) / 60) + " 分钟内意外退出（退出代码 " + quit.Groups[1].Value + "）。",
+                            "The new version quit unexpectedly within " + Math.Max(1, (int.Parse(quit.Groups[2].Value) + 59) / 60) + " minutes of starting (exit code " + quit.Groups[1].Value + ").");
                     else if (exited.Success)
                         why = L.T("新版本启动后很快退出（退出代码 " + exited.Groups[1].Value + "）。", "The new version quit right after it started (exit code " + exited.Groups[1].Value + ").");
                     else if (Detail.StartsWith("did not finish starting", StringComparison.Ordinal))

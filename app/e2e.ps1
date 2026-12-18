@@ -358,6 +358,21 @@ try {
     $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
     Check ($probe.StartsWith('blocked')) 'a connection around the TUN is blocked again' $probe
 
+    Step 'a core update keeps the new core only once traffic gets through it'
+    $coreExe = Join-Path $guard 'core\exitlock-mihomo.exe'
+    $newCore = Join-Path $env:TEMP 'exitlock-e2e-core.exe'
+    Copy-Item -LiteralPath $coreExe -Destination $newCore -Force
+    $cilog = Join-Path $guard 'core-install.log'
+    $ciBefore = if (Test-Path -LiteralPath $cilog) { (Get-Item -LiteralPath $cilog).Length } else { 0 }
+    $code = Invoke-Script (Join-Path $scripts 'core_install.ps1') @('-Update', '-CoreSource', $newCore)
+    Check ($code -eq 0) 'core_install.ps1 -Update' ('exit ' + $code)
+    $cibytes = [IO.File]::ReadAllBytes($cilog)
+    $ciAdded = if ($cibytes.Length -gt $ciBefore) { [Text.Encoding]::UTF8.GetString($cibytes, [int]$ciBefore, $cibytes.Length - [int]$ciBefore) } else { '' }
+    Check ($ciAdded -match 'traffic through the old core: yes' -and $ciAdded -match 'traffic through the new core: yes' -and $ciAdded -match 'core update OK') 'traffic checked before and after the swap' $ciAdded.Trim()
+    Check (-not (Test-Path -LiteralPath ($coreExe + '.old'))) 'no old core left over'
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core update'
+    Remove-Item -LiteralPath $newCore -Force -ErrorAction SilentlyContinue
+
     Step 'the browser lock: the browsers only through the core'
     $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
     if (-not (Test-Path -LiteralPath $edgeKey)) { New-Item -Path $edgeKey -Force | Out-Null }

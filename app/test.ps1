@@ -1977,7 +1977,7 @@ if ($trayRunning) {
     $gone = Start-Process -FilePath $cmdExe -ArgumentList '/c exit' -WindowStyle Hidden -PassThru
     $gone.WaitForExit()
     $applyGot = @()
-    foreach ($case in 'ok', 'crash', 'locked', 'started', 'hang') {
+    foreach ($case in 'ok', 'crash', 'locked', 'started', 'hang', 'selftest', 'watch') {
         $d = Join-Path $applyRoot $case
         $src = Join-Path $d 'new\ExitLock'
         $dst = Join-Path $d 'ExitLock'
@@ -1992,8 +1992,11 @@ if ($trayRunning) {
         Set-Content -LiteralPath (Join-Path $data 'settings.txt') -Value 'mine' -Encoding ASCII
         $ps = Join-Path $d 'apply.ps1'
         $exitArgs = $(if ($case -eq 'crash') { '/c exit 3' } elseif ($case -eq 'started') { '/c echo 1.2.4>data\update-started.txt& ping -n 8 127.0.0.1 >nul' }
-                      elseif ($case -eq 'hang') { '/c ping -n 10 127.0.0.1 >nul' } else { '/c exit 0' })
-        $secs = $(if ($case -eq 'hang') { ' 3' } else { '' })
+                      elseif ($case -eq 'hang') { '/c ping -n 10 127.0.0.1 >nul' }
+                      elseif ($case -eq 'watch') { '/c echo 1.2.4>data\update-started.txt& ping -n 4 127.0.0.1 >nul& exit 7' } else { '/c exit 0' })
+        # the self-test (cmd /c exit N stands in for --logic-selftest): passes for 'started', fails for 'selftest'
+        $check = $(if ($case -eq 'selftest') { '/c exit 5' } elseif ($case -eq 'started') { '/c exit 0' } else { '-' })
+        $secs = ' ' + $(if ($case -eq 'hang') { '3' } else { '60' }) + ' "' + $check + '" ' + $(if ($case -eq 'watch') { '30' } else { '600' })
         $code = Invoke-Exe ('--apply-script "' + $ps + '" "' + $src + '" "' + $dst + '" "' + $data + '" 1.2.3 v1.2.4 ' + $gone.Id + ' "' + $exitArgs + '"' + $secs)
         $lock = $null
         # read-only sharing: the backup can read it, the copy of the new version cannot replace it
@@ -2026,7 +2029,11 @@ if ($trayRunning) {
             'started: gen=0 line=update 1.2.3 -> v1.2.4: OK (robocopy N) up=1 now=new/# new' + $common +
             ' result=ok=True rolledBack=False to= from=1.2.3 target=v1.2.4 detail=robocopy N named=True | ' +
             'hang: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (did not finish starting within 3 s) up=0 now=old version/# old version' + $common +
-            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=did not finish starting within 3 s named=True'
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=did not finish starting within 3 s named=True | ' +
+            'selftest: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (self-test failed: exit 5) up=0 now=old version/# old version' + $common +
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=self-test failed: exit 5 named=True | ' +
+            'watch: gen=0 line=update 1.2.3 -> v1.2.4: ROLLED BACK to v1.2.3 (quit with code 7 within 30 s of starting) up=1 now=old version/# old version' + $common +
+            ' result=ok=False rolledBack=True to=v1.2.3 from=1.2.3 target=v1.2.4 detail=quit with code 7 within 30 s of starting named=True'
     if ($got -eq $want) { Write-Host 'PASS apply.ps1 backs up, and rolls back a failed update' } else { Write-Host "FAIL apply.ps1 rollback : $got"; $fail++ }
 }
 

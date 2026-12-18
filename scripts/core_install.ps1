@@ -103,6 +103,23 @@ function Wait-CoreUp([int]$Port, [int]$Seconds) {
     return $miss
 }
 
+# Traffic gets out through the core: a 204 from one of two test pages, around any proxy setting (so
+# through the TUN, as everything is with the kill switch on). Used by -Update: a new core that comes up
+# but carries nothing goes back, but only when the old one did carry traffic (a dead node is no reason).
+function Test-Egress([int]$Seconds) {
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (-not (Test-Path -LiteralPath $curl)) { return $null }
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        foreach ($u in 'https://www.gstatic.com/generate_204', 'https://www.google.com/generate_204') {
+            $code = ([string](& $curl --noproxy '*' -s -o NUL -w '%{http_code}' --max-time 6 $u 2>$null)).Trim()
+            if ($code -eq '204') { return $true }
+        }
+        if ((Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
 # The core did not come up from its task: what it says when run here, kept in the log, then the
 # task started again (the watchdog keeps trying too).
 function Write-CoreSays {
@@ -245,6 +262,8 @@ if ($Update) {
     if ($err) { Remove-Item -LiteralPath $new -Force; Fail ('the new core does not accept the config: ' + $err) }
     $ver = Get-CoreVersion $new
     $old = $exe + '.old'
+    $carried = Test-Egress 8
+    Log ('traffic through the old core: ' + $(if ($null -eq $carried) { 'not checked (no curl.exe)' } elseif ($carried) { 'yes' } else { 'no (the new core is kept once it is up)' }))
     Stop-Core
     Copy-Item -LiteralPath $exe -Destination $old -Force
     Move-Item -LiteralPath $new -Destination $exe -Force
@@ -258,6 +277,17 @@ if ($Update) {
         Save-CoreHash
         Start-ScheduledTask -TaskName $BuiltinTask
         Fail ('new core did not start: ' + $miss)
+    }
+    if ($carried) {
+        if (Test-Egress 30) { Log 'traffic through the new core: yes' }
+        else {
+            Log 'new core is up but nothing gets through it (the old one carried traffic): the old one goes back'
+            Stop-Core
+            Copy-Item -LiteralPath $old -Destination $exe -Force
+            Save-CoreHash
+            Start-ScheduledTask -TaskName $BuiltinTask
+            Fail 'new core carried no traffic'
+        }
     }
     Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
     Log ('core update OK: ' + $ver)

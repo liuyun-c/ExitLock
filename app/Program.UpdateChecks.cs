@@ -85,13 +85,40 @@ namespace ExitLock
             // the tray's update: only the new version gets --after-update with the started mark's path, and
             // the script waits for that version in it; one that does not come up is ended and rolled back
             string tray = Updater.ApplyScript("a", "b", @"C:\d", "1.0.0", "v1.0.1", 1, null);
-            check(tray.Split(new[] { "-ArgumentList " }, StringSplitOptions.None).Length == 2 &&
+            check(tray.Split(new[] { "-ArgumentList " }, StringSplitOptions.None).Length == 3 &&
                   tray.Contains("-ArgumentList '" + Updater.AfterUpdateSwitch + " \"C:\\d\\" + Updater.StartedMarker + "\"' -PassThru") &&
                   tray.Contains("$started = 'C:\\d\\" + Updater.StartedMarker + "'") && tray.Contains("$want = '1.0.1'"),
                 "apply.ps1: the tray's update starts the new version with --after-update and waits for its version");
             check(tray.Contains("$why = 'did not finish starting within " + Updater.StartGraceSeconds + " s'") && tray.IndexOf("$p.Kill()", StringComparison.Ordinal) > 0 &&
                   tray.IndexOf("Remove-Item -LiteralPath $started", StringComparison.Ordinal) < tray.IndexOf("-ArgumentList '" + Updater.AfterUpdateSwitch, StringComparison.Ordinal),
                 "apply.ps1: an old started mark is removed first; a new version that does not come up is ended");
+            // the new version's self-test runs after the copy and before its start; once up, it is watched a while
+            int selfAt = tray.IndexOf("-ArgumentList '--logic-selftest \"C:\\d\\" + Updater.SelfTestFile + "\"' -WindowStyle Hidden", StringComparison.Ordinal);
+            check(selfAt > tray.IndexOf("& robocopy.exe $src $dst /E", StringComparison.Ordinal) && selfAt < tray.IndexOf("-ArgumentList '" + Updater.AfterUpdateSwitch, StringComparison.Ordinal) &&
+                  tray.Contains("WaitForExit(" + (Updater.SelfTestSeconds * 1000) + ")") && tray.Contains("$why = 'self-test failed: exit '") &&
+                  !s.Contains("--logic-selftest") && !Updater.ApplyScript("a", "b", @"C:\d", "1.0.0", "v1.0.1", 1, null, 60, "-").Contains("self-test"),
+                "apply.ps1: the tray's update self-tests the new version between the copy and its start (one-off jobs do not)");
+            check(tray.Contains("$watchUntil = (Get-Date).AddSeconds(" + Updater.ProbationSeconds + ")") &&
+                  tray.Contains("'quit with code ' + $p.ExitCode + ' within " + Updater.ProbationSeconds + " s of starting'") &&
+                  tray.IndexOf("$watchUntil", StringComparison.Ordinal) > tray.IndexOf("': started')", StringComparison.Ordinal) &&
+                  !Updater.ApplyScript("a", "b", @"C:\d", "1.0.0", "v1.0.1", 1, null, 60, null, 0).Contains("$watchUntil"),
+                "apply.ps1: once up, the new version is watched; a non-zero exit then rolls back too");
+            r = parse(new[] { t + "5 update 0.16.0 -> v0.16.1: ROLLED BACK to v0.16.0 (self-test failed: exit 1, FAIL x)" }, false);
+            check(r != null && r.RolledBack && r.Text.Contains(L.T("自检", "self-test")) && r.Text.Contains("v0.16.0"), "update result: a failed self-test");
+            r = parse(new[] { t + "5 update 0.16.0 -> v0.16.1: ROLLED BACK to v0.16.0 (quit with code -532462766 within 600 s of starting)" }, false);
+            check(r != null && r.RolledBack && r.Text.Contains("10") && r.Text.Contains("-532462766"), "update result: quit within the watch");
+            r = parse(new[] { t + "5 update 0.16.0 -> v0.16.1: ROLLED BACK to v0.16.0 (quit with code " + Updater.ProbationExitCode + " within 600 s of starting)" }, false);
+            check(r != null && r.RolledBack && !r.Text.Contains(Updater.ProbationExitCode.ToString()), "update result: gone back from the crash dialog");
+            r = parse(new[] { t + "5 update 0.16.1 -> v0.16.0: OK (robocopy 1)" }, false);
+            check(r != null && r.Downgrade && !parse(new[] { t + "5 update 0.16.0 -> v0.16.1: OK (robocopy 1)" }, false).Downgrade, "update result: going back to an older version reads as such");
+            // 退回到上一版: the one backup apply.ps1 left, older than this version, with its ExitLock.exe
+            Version pv;
+            Version cur = new Version(0, 16, 1);
+            check(Updater.PickPrevious(new[] { "v0.16.0" }, cur, n => true, out pv) == "v0.16.0" && pv == new Version(0, 16, 0) &&
+                  Updater.PickPrevious(new[] { "v0.16.1" }, cur, n => true, out pv) == null && Updater.PickPrevious(new[] { "v0.17.0" }, cur, n => true, out pv) == null &&
+                  Updater.PickPrevious(new[] { "v0.16.0" }, cur, n => false, out pv) == null && Updater.PickPrevious(new[] { "v0.15.0", "v0.16.0" }, cur, n => true, out pv) == null &&
+                  Updater.PickPrevious(new string[0], cur, n => true, out pv) == null && Updater.PickPrevious(new[] { "junk" }, cur, n => true, out pv) == null && pv == null,
+                "go back: only the one older backup with its program");
 
             // the latest release is offered only with its <zip>.sig, from this repo's own release files
             string dl = Paths.RepoUrl + "/releases/download/v99.0.0/";
@@ -108,15 +135,18 @@ namespace ExitLock
         }
 
         /// <summary>
-        /// --apply-script &lt;out.ps1&gt; &lt;src&gt; &lt;dst&gt; &lt;dataDir&gt; &lt;from&gt; &lt;tag&gt; &lt;pid&gt; [startArgs [startSeconds]]:
-        /// writes the update's apply.ps1 (startSeconds: how long the new version has to come up, default <see cref="Updater.StartGraceSeconds"/>).
+        /// --apply-script &lt;out.ps1&gt; &lt;src&gt; &lt;dst&gt; &lt;dataDir&gt; &lt;from&gt; &lt;tag&gt; &lt;pid&gt; [startArgs [startSeconds [checkArgs [watchSeconds]]]]:
+        /// writes the update's apply.ps1 (startSeconds: how long the new version has to come up, default <see cref="Updater.StartGraceSeconds"/>;
+        /// checkArgs: its self-test's arguments, "-" for none; watchSeconds: how long it is watched once up, default <see cref="Updater.ProbationSeconds"/>).
         /// </summary>
         static int ApplyScriptTest(string[] a)
         {
-            int pid, seconds = Updater.StartGraceSeconds;
+            int pid, seconds = Updater.StartGraceSeconds, watch = Updater.ProbationSeconds;
             if (!int.TryParse(a[7], out pid)) return 2;
             if (a.Length >= 10 && !int.TryParse(a[9], out seconds)) return 2;
-            string text = Updater.ApplyScript(a[2], a[3], a[4], a[5], a[6], pid, a.Length >= 9 && a[8].Length > 0 ? a[8] : null, seconds);
+            if (a.Length >= 12 && !int.TryParse(a[11], out watch)) return 2;
+            string check = a.Length >= 11 && a[10].Length > 0 ? a[10] : null;
+            string text = Updater.ApplyScript(a[2], a[3], a[4], a[5], a[6], pid, a.Length >= 9 && a[8].Length > 0 ? a[8] : null, seconds, check, watch);
             File.WriteAllText(a[1], text, new UTF8Encoding(true));
             return 0;
         }

@@ -2397,6 +2397,47 @@ namespace ExitLock
         }
 
         /// <summary>
+        /// 设置 → 关于 → 退回到 vX: the version the last update came from (kept in the data folder), after
+        /// a confirmation. It goes through the same steps as an update: self-test, start check, watch, and
+        /// back to this version when it fails. The protection stays on throughout.
+        /// </summary>
+        public void RollBackUpdate(IWin32Window owner)
+        {
+            if (_updateBusy) return;
+            Version prev;
+            string backup = Updater.PreviousFolder(out prev);
+            if (backup == null) return;
+            if (!CanUpdateNow(owner)) return;
+            string why = Updater.CannotReplace();
+            if (why != null)
+            {
+                Dialog.Show(owner, why, L.T("ExitLock · 无法退回", "ExitLock · Cannot go back"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (Dialog.Show(owner,
+                    L.T("当前版本为 ", "This version is ") + App.Version + L.T("，将换回更新前的 v", ". The version from before the update, v") + prev + L.T("，并自动重新启动 ExitLock，约需半分钟。", ", is put back and ExitLock restarted; about half a minute.") + "
+
+" +
+                    L.T("节点和设置会保留，但新版本才有的设置在旧版本里不起作用。断网保护持续有效。旧版本没能正常启动时，会自动换回当前版本。",
+                        "Nodes and settings are kept, but settings only the new version has do nothing in the old one. Protection stays on throughout. If the old version does not start properly, this version comes back by itself."),
+                    L.T("ExitLock · 退回到 v", "ExitLock · Go back to v") + prev + L.T("？", "?"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
+                    L.T("退回", "Go back"), L.T("取消", "Cancel")) != DialogResult.Yes) return;
+            _updateBusy = true;
+            try
+            {
+                App.Log("update: going back to v" + prev + " from " + backup);
+                Updater.RollBack(backup, prev);
+                ExitThread();
+            }
+            catch (Exception e)
+            {
+                App.Log("go back: " + e);
+                Dialog.Show(owner, e.Message, L.T("ExitLock · 退回失败", "ExitLock · Going back failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                _updateBusy = false;
+            }
+        }
+
+        /// <summary>
         /// Nothing runs that keeps ExitLock from exiting for the update: a run in its window, or the
         /// acceptance run in the background. Says so when something does.
         /// </summary>

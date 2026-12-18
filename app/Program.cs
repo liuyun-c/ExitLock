@@ -14,6 +14,9 @@ namespace ExitLock
         // Set by --after-update (the first start of a new version, from the update's apply.ps1) until
         // the tray is up: the file it then writes its version into. Meanwhile Crash exits with an error.
         static volatile string _afterUpdate;
+        // Once that start is up: until when apply.ps1 still watches it (Updater.ProbationSeconds). A crash
+        // before then offers 退回到更新前的版本 (exit Updater.ProbationExitCode; apply.ps1 puts it back).
+        static DateTime _probationUntil = DateTime.MinValue;
 
         [STAThread]
         static int Main(string[] args)
@@ -1318,6 +1321,7 @@ namespace ExitLock
                 try
                 {
                     File.WriteAllText(marker, App.Version, new UTF8Encoding(false));
+                    _probationUntil = DateTime.Now.AddSeconds(Updater.ProbationSeconds - 15);
                     App.Log("update: started " + App.Version + " (" + marker + ")");
                     _afterUpdate = null;
                     t.Stop();
@@ -1344,6 +1348,25 @@ namespace ExitLock
             {
                 App.Log("crash during the first start after an update: exit 3, the update is rolled back");
                 Environment.Exit(3);
+            }
+            // Just updated, and apply.ps1 still watching: the version from before can come back.
+            if (DateTime.Now < _probationUntil)
+            {
+                try
+                {
+                    if (Dialog.Show((e == null ? L.T("未知错误", "Unknown error") : e.Message) + L.T("\n\n详情记录于 ", "\n\nDetails are in ") + App.LogPath +
+                            L.T("\n\n这是刚更新的版本。可以退回到更新前的版本（节点和设置都保留），也可以继续使用新版本。断网保护不受影响。",
+                                "\n\nThis version was just installed. You can go back to the version from before (nodes and settings are kept) or keep this one. Protection is not affected."),
+                            L.T("ExitLock · 新版本出错", "ExitLock · The new version ran into an error"), MessageBoxButtons.YesNo, MessageBoxIcon.Error,
+                            MessageBoxDefaultButton.Button1, L.T("退回到更新前的版本", "Go back to the previous version"), L.T("继续使用新版本", "Keep this version")) == DialogResult.Yes)
+                    {
+                        App.Log("crash right after an update: going back to the previous version (exit " + Updater.ProbationExitCode + ")");
+                        Environment.Exit(Updater.ProbationExitCode);
+                    }
+                    _probationUntil = DateTime.MinValue; // asked once
+                }
+                catch { }
+                return;
             }
             try
             {
