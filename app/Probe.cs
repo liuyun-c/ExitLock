@@ -191,6 +191,7 @@ namespace ExitLock
             public string Group;  // its gate group, or null
             public string Now;    // what that group uses in the core now (the exit group, or REJECT); null when unknown
             public bool Missing;  // the group can be added
+            public string Bound;  // 一号一出口: the residential exit it always uses, or null (it follows the exit group)
         }
     }
 
@@ -363,7 +364,7 @@ namespace ExitLock
             r.Saver = ed.SaverOn;
             foreach (ProfileEditor.AiGroupInfo g in ed.AiGroups)
             {
-                var a = new RouteInfo.AiRoute { Service = g.Service, Group = g.Group, Missing = g.Missing };
+                var a = new RouteInfo.AiRoute { Service = g.Service, Group = g.Group, Missing = g.Missing, Bound = g.Bound };
                 if (a.Group != null) a.Now = CoreApi.GroupNow(a.Group, out all);
                 r.Ai.Add(a);
             }

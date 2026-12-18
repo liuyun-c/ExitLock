@@ -271,7 +271,7 @@ namespace ExitLock
             _lstExits.SelectedIndexChanged += (s, e) => UpdateButtons();
             _lstRoutes.SelectedIndexChanged += (s, e) => UpdateButtons();
             _lstJumps.ActionClick += (i, id) => { if (id == "use") UseJump(); else if (id == "remove") RemoveJump(); };
-            _lstExits.ActionClick += (i, id) => { if (id == "use") UseExit(); else if (id == "replace") OpenReplace(); else if (id == "remove") RemoveExit(); };
+            _lstExits.ActionClick += (i, id) => { if (id == "use") UseExit(); else if (id == "replace") OpenReplace(); else if (id == "remove") RemoveExit(); else if (id == "ai") ShowAiMenu(); };
             _lstRoutes.ActionClick += (i, id) => { if (id == "remove") RemoveRoute(); };
             _lstJumps.RowDoubleClick += i => UseJump();
             _lstExits.RowDoubleClick += i => UseExit();
@@ -420,12 +420,15 @@ namespace ExitLock
                 var acts = new List<RowAction>();
                 if (ok && AfterExit != x.Name) acts.Add(new RowAction("use", Theme.GlyphCheck, L.T("使用", "Use")));
                 if (ok) acts.Add(new RowAction("replace", Theme.GlyphSwitch, L.T("更换地址", "Replace the address")));
+                if (ok && CanBindAi) acts.Add(new RowAction("ai", Theme.GlyphPin, L.T("固定给 AI 服务", "Fix for AI services")));
                 if (ok && (_ed.Exits.Count > 1 || _ed.JumpOnlyOption)) acts.Add(new RowAction("remove", Theme.GlyphDelete, L.T("删除", "Delete"), true));
+                List<AiService> bound = _ed != null && _ed.Problem == null ? _ed.BoundTo(x.Name) : new List<AiService>();
                 return WithDelay(new EntryRow
                 {
                     Title = x.Name,
                     Detail = L.T("住宅 ", "Residential ") + x.Kind + " · " + x.Host + ":" + x.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-                             (x.User.Length > 0 ? L.T(" · 账号 ", " · user ") + x.User : L.T(" · 无账号", " · no user")),
+                             (x.User.Length > 0 ? L.T(" · 账号 ", " · user ") + x.User : L.T(" · 无账号", " · no user")) +
+                             (bound.Count > 0 ? L.T(" · " + AiService.Names(bound) + " 固定用它", " · always used by " + AiService.Names(bound)) : ""),
                     Badge = x.InUse ? L.T("使用中", "In use") : x.Pending ? L.T("保存后使用", "After saving") : null,
                     BadgeMark = x.InUse ? Mark.Ok : Mark.Info,
                     Actions = acts,

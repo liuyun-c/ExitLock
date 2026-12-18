@@ -443,6 +443,8 @@ namespace ExitLock
                 int mixed = CoreHost.Current.MixedPort;
                 SetBusy(true);
                 Status(L.T("正在预检新线路…", "Checking the new route first…"));
+                // 一号一出口: a service fixed to its own residential does not move with the overseas exit
+                List<AiService> watched = AiService.Watched.Where(s => !_ed.AiGroups.Any(g => g.Service == s && g.Bound != null)).ToList();
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     var verdict = new PrecheckVerdict();
@@ -463,7 +465,7 @@ namespace ExitLock
                         });
                     // (through the jump in use now: a new jump picked as well is tested on its own above)
                     if (res != null)
-                        rv = ExitPrecheck.Decide(ExitPrecheck.Residential(res, mixed), before, AiExits.Read(), AiService.Watched, DateTime.UtcNow);
+                        rv = ExitPrecheck.Decide(ExitPrecheck.Residential(res, mixed), before, AiExits.Read(), watched, DateTime.UtcNow);
                     jumpDone.WaitOne();
                     jumpDone.Close();
                     foreach (PrecheckVerdict v in new[] { jv, rv })
@@ -632,8 +634,61 @@ namespace ExitLock
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { _liveRetry.Dispose(); _clipTimer.Dispose(); _tips.Dispose(); }
+            if (disposing) { _liveRetry.Dispose(); _clipTimer.Dispose(); _tips.Dispose(); if (_aiMenu != null) _aiMenu.Dispose(); }
             base.Dispose(disposing);
+        }
+
+        // ------------------------------------------------------------ 一号一出口
+
+        /// <summary>More than one way out, and AI service groups to fix: a residential can be kept for some services.</summary>
+        bool CanBindAi
+        {
+            get { return _ed != null && _ed.Problem == null && (_ed.Exits.Count > 1 || _ed.JumpOnlyOption) && _ed.AiGroups.Any(a => a.Group != null); }
+        }
+
+        ContextMenuStrip _aiMenu;
+
+        /// <summary>
+        /// 「固定给 AI 服务」 on a residential: each AI service with its own group, ticked when it always uses this
+        /// residential. A click fixes it here (or lets it follow the overseas exit again), saved with 保存并生效.
+        /// </summary>
+        void ShowAiMenu()
+        {
+            var x = _lstExits.SelectedItem as ExitEntry;
+            if (x == null || _busy || !CanBindAi) return;
+            if (_aiMenu != null) _aiMenu.Dispose();
+            _aiMenu = new ContextMenuStrip();
+            MenuRenderer.Apply(_aiMenu);
+            foreach (ProfileEditor.AiGroupInfo a in _ed.AiGroups.Where(g => g.Group != null))
+            {
+                AiService s = a.Service;
+                bool here = a.Bound == x.Name;
+                string text = s.Name + (a.Bound != null && !here ? L.T("（现固定「" + a.Bound + "」）", " (now fixed to \"" + a.Bound + "\")") : "");
+                var it = new ToolStripMenuItem(text) { Checked = here };
+                string name = x.Name;
+                it.Click += (o, e) => BindAi(s, here ? null : name);
+                _aiMenu.Items.Add(it);
+                MenuRenderer.Item(it);
+            }
+            _aiMenu.Items.Add(new ToolStripSeparator());
+            var note = new ToolStripMenuItem(L.T("勾选的服务始终走这个住宅，切换海外出口时不跟着换", "Ticked services always go out here, whichever exit the overseas group switches to")) { Enabled = false };
+            _aiMenu.Items.Add(note);
+            MenuRenderer.Item(note);
+            _aiMenu.Show(Cursor.Position);
+        }
+
+        void BindAi(AiService s, string exit)
+        {
+            if (_busy || _ed == null) return;
+            try
+            {
+                _ed.BindAi(s, exit);
+                SetHint(_hintExit, true, exit != null
+                    ? L.T(s.Name + " 保存后固定使用「" + exit + "」，海外出口切换或 IP 变化时它不受影响", "After saving, " + s.Name + " always uses \"" + exit + "\"; switching the overseas exit or its IP changing leaves it alone")
+                    : L.T(s.Name + " 保存后改回跟随海外出口", "After saving, " + s.Name + " follows the overseas exit again"));
+            }
+            catch (Exception e) { SetHint(_hintExit, false, e.Message); }
+            Render();
         }
     }
 }

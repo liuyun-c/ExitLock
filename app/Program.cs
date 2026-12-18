@@ -404,6 +404,14 @@ namespace ExitLock
                     else if (k == "saver") { if (v == "0") ed.RemoveSaver(); else ed.AddSaver(); }
                     else if (k == "strict") { if (v == "0") ed.RemoveStrict(); else ed.AddStrict(); }
                     else if (k == "ai-gate" || k == "claude-gate") ed.AddAiGates();
+                    else if (k == "bind-ai") // 一号一出口: <service id>:<residential exit>, or <service id>:- to follow the exit group again
+                    {
+                        int c = v.IndexOf(':');
+                        AiService s = c > 0 ? AiService.ById(v.Substring(0, c)) : null;
+                        if (s == null) throw new FormatException("bind-ai=<claude|chatgpt|gemini>:<exit or ->");
+                        string x = v.Substring(c + 1).Trim();
+                        ed.BindAi(s, x == "-" ? null : x);
+                    }
                     else if (k == "auto-jump") { if (v == "0") ed.RemoveAutoJump(); else ed.AddAutoJump(); }
                     // the subscription addresses (space-separated URLs; none: no subscription left), as 管理节点 saves them
                     else if (k == "subs") ed.SetSubscriptionRoutes(v.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(u => new SubscriptionEntry { Url = u }.Host));
@@ -438,6 +446,7 @@ namespace ExitLock
                 sb.AppendLine("subRoutes=" + string.Join(",", ed.SubscriptionRoutes.Select(Mask)));
                 sb.AppendLine("claudeGroup=" + (ed.ClaudeGroup ?? "") + (ed.AiGroups.Count > 0 && ed.AiGroups[0].Missing ? " missing" : ""));
                 sb.AppendLine("aiGroups=" + string.Join(",", ed.AiGroups.Select(a => a.Service.Id + ":" + (a.Group ?? (a.Missing ? (a.NoRules ? "norules" : "missing") : "")))));
+                sb.AppendLine("aiBound=" + string.Join(",", ed.AiGroups.Where(a => a.Bound != null).Select(a => a.Service.Id + ":" + a.Bound)));
                 sb.AppendLine("auto=" + (ed.AutoJumpGroup ?? "") + (ed.AutoJumpGroup != null ? "(" + ed.Jumps.First(j => j.Auto).Type + ":" + string.Join(",", ed.AutoJumpMembers) + ")" : ""));
                 sb.AppendLine("changes=" + ed.Changes.Count);
                 File.WriteAllText(output + ".summary.txt", sb.ToString(), new System.Text.UTF8Encoding(false));
@@ -920,6 +929,18 @@ namespace ExitLock
                   !AiService.Gemini.IsRule("DOMAIN-SUFFIX,google.com,X") && !AiService.Claude.IsRule("DOMAIN-SUFFIX,chatgpt.com,X") &&
                   !AiService.ChatGpt.IsRule("DOMAIN-KEYWORD,openai,X"), "ai service rules");
             check(Conns.Way(conn("gemini.google.com", "DIRECT"), "Overseas") == ConnWay.AiOff && Conns.Way(conn("chatgpt.com", "ChatGPT>Overseas>Res"), "Overseas") == ConnWay.Proxy, "way gemini / chatgpt");
+            {
+                // 一号一出口: a service fixed to its own residential passes that exit, not the exit group; the gate leaves it alone
+                HashSet<string> keep = Conns.BoundExits;
+                Conns.BoundExits = new HashSet<string> { "Res2" };
+                check(Conns.Way(conn("claude.ai", "Claude>Res2"), "Overseas") == ConnWay.Proxy && Conns.Way(conn("claude.ai", "Other>Node"), "Overseas") == ConnWay.AiOff, "way claude via its fixed exit");
+                Conns.BoundExits = keep;
+                var rb = new RouteInfo { ExitGroup = "Overseas" };
+                rb.Ai.Add(new RouteInfo.AiRoute { Service = AiService.Claude, Group = "Claude", Bound = "Res2" });
+                rb.Ai.Add(new RouteInfo.AiRoute { Service = AiService.ChatGpt, Group = "ChatGPT" });
+                List<AiService> heldB = AiGate.Held(rb);
+                check(!heldB.Contains(AiService.Claude) && heldB.Contains(AiService.ChatGpt) == (AiGate.Enabled && AiGate.ServiceOn(AiService.ChatGpt)), "gate does not hold a service fixed to its own exit");
+            }
             {
                 var gx = new ExitState { Domestic = new ExitInfo { Ok = true, Ip = "198.51.100.23", Country = "CN" }, Overseas = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" } };
                 gx.Claude = new ExitInfo { Ok = true, Ip = "203.0.113.45", Country = "US" };

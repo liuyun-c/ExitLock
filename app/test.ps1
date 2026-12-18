@@ -396,6 +396,13 @@ $edits = [ordered]@{
     'edit-090-ai-gate' = @($v090Yaml, @('ai-gate=1'), @('aiGroups=claude:Claude,chatgpt:ChatGPT,gemini:Gemini$', 'groups=Jump,Overseas,Claude,ChatGPT,Gemini$', 'changes=1$'))
     'edit-090-ai-gate-auto-jump' = @($v090Yaml, @('auto-jump=1', 'ai-gate=1'), @('aiGroups=claude:Claude,chatgpt:ChatGPT,gemini:Gemini$', 'groups=Jump,JumpAuto,Overseas,Claude,ChatGPT,Gemini$', 'changes=2$'))
     'edit-cn-no-claude-rules' = @($cnYaml, @('check'), @('claudeGroup=$', 'aiGroups=claude:,chatgpt:,gemini:$'))
+    # One exit per AI service: a gate group's first member becomes one residential exit (and back); deleting that exit unbinds it.
+    'edit-bind-ai' = @($chainYaml, @('add-exit=203.0.113.70:2080:u3:p3', 'bind-ai=claude:ResidentialSOCKS5-2', 'bind-ai=gemini:ResidentialSOCKS5'),
+        @('aiBound=claude:ResidentialSOCKS5-2,gemini:ResidentialSOCKS5$', 'aiGroups=claude:Claude,chatgpt:ChatGPT,gemini:Gemini$', 'groups=Jump,Overseas,Claude,ChatGPT,Gemini$', 'changes=3$'))
+    'edit-bind-ai-back' = @($chainYaml, @('add-exit=203.0.113.70:2080:u3:p3', 'bind-ai=claude:ResidentialSOCKS5-2', 'bind-ai=claude:-'),
+        @('aiBound=$', 'aiGroups=claude:Claude,chatgpt:ChatGPT,gemini:Gemini$', 'changes=3$'))
+    'edit-bind-ai-remove-exit' = @($chainYaml, @('add-exit=203.0.113.70:2080:u3:p3', 'bind-ai=chatgpt:ResidentialSOCKS5-2', 'remove-exit=ResidentialSOCKS5-2'),
+        @('aiBound=$', 'aiGroups=claude:Claude,chatgpt:ChatGPT,gemini:Gemini$', 'exitMembers=ResidentialSOCKS5 jumpOnly=no$'))
     # Subscription addresses through the jump group only (not the residential): a block ExitLock owns, one rule per
     # distinct host (an IP address as IP-CIDR /32), replaced and not added to, gone with no subscription; none without
     # a jump group or with only the jump; never a LAN, IPv6, single-label, AI service or exit check host.
@@ -427,6 +434,8 @@ $editMustFail = [ordered]@{
     'edit-remove-last-exit' = @($chainYaml, @('remove-exit=ResidentialSOCKS5'))
     'edit-add-same-exit' = @($chainYaml, @('add-exit=192.0.2.5:1080:user1:another-password'))
     'edit-add-exit-url-test' = @($urlTestYaml, @('add-exit=203.0.113.70:2080:u3:p3'))
+    'edit-bind-ai-unknown-exit' = @($chainYaml, @('bind-ai=claude:Nope'))
+    'edit-bind-ai-not-an-exit' = @($chainYaml, @('bind-ai=claude:Jump'))
     'edit-exit-route-of-second' = @($chainYaml, @('add-exit=203.0.113.70:2080:u3:p3', 'remove-route=203.0.113.70'))
     'edit-jump-only-twice' = @($chainYaml, @('jump-only=1', 'jump-only=1'))
     'edit-jump-only-direct' = @($directYaml, @('jump-only=1'))

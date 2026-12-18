@@ -190,7 +190,7 @@ namespace ExitLock
             if (c.Node.StartsWith("REJECT", StringComparison.Ordinal)) return ConnWay.Reject;
             bool ai = IsAi(c.Host);
             if (c.Node == "DIRECT") return ai ? ConnWay.AiOff : ConnWay.Direct;
-            if (ai && !string.IsNullOrEmpty(exitGroup) && !c.Chains.Contains(exitGroup)) return ConnWay.AiOff;
+            if (ai && !string.IsNullOrEmpty(exitGroup) && !c.Chains.Contains(exitGroup) && !c.Chains.Any(n => BoundExits.Contains(n))) return ConnWay.AiOff;
             return ConnWay.Proxy;
         }
 
@@ -306,6 +306,9 @@ namespace ExitLock
         static readonly object ExitLock = new object();
         static string _exitKey, _exitGroup;
 
+        /// <summary>一号一出口: the residential exits AI services are fixed to (their connections pass those, not the exit group).</summary>
+        public static HashSet<string> BoundExits = new HashSet<string>(StringComparer.Ordinal);
+
         /// <summary>The current profile's overseas exit group, read again only when the profile changed; null when unknown.</summary>
         static string ExitGroup()
         {
@@ -318,6 +321,7 @@ namespace ExitLock
                 if (key == _exitKey) return _exitGroup;
                 ProfileEditor ed = ProfileEditor.Load(path);
                 _exitGroup = ed.Problem == null && !string.IsNullOrEmpty(ed.ExitGroup) ? ed.ExitGroup : null;
+                BoundExits = new HashSet<string>(ed.Problem == null ? ed.AiGroups.Where(a => a.Bound != null).Select(a => a.Bound) : new string[0], StringComparer.Ordinal);
                 _exitKey = key;
                 return _exitGroup;
             }

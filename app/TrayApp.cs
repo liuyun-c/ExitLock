@@ -623,7 +623,7 @@ namespace ExitLock
             var moves = new List<KeyValuePair<string, string>>();
             foreach (RouteInfo.AiRoute a in r.Ai.Where(a => a.Group != null))
             {
-                string want = held.Contains(a.Service) ? "REJECT" : r.ExitGroup;
+                string want = held.Contains(a.Service) ? "REJECT" : a.Bound ?? r.ExitGroup; // 一号一出口: its own exit
                 if (all || (a.Now != null && a.Now != want)) moves.Add(new KeyValuePair<string, string>(a.Group, want));
             }
             if (moves.Count == 0) return;

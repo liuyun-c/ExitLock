@@ -120,9 +120,9 @@ namespace ExitLock
         }
 
         /// <summary>True when a name is used anywhere but as a member of <paramref name="except"/> (or of <paramref name="also"/>).</summary>
-        bool UsedElsewhere(string name, YamlItem except, YamlItem also = null)
+        bool UsedElsewhere(string name, YamlItem except, YamlItem also = null, ICollection<YamlItem> more = null)
         {
-            if (_groups.Any(g => g != except && g != also && (g.Name == name || g.Members.Contains(name)))) return true;
+            if (_groups.Any(g => g != except && g != also && (more == null || !more.Contains(g)) && (g.Name == name || g.Members.Contains(name)))) return true;
             if (_proxies.Any(p => p.Get("dialer-proxy") == name)) return true;
             if (_rules.Any(r => RuleTarget(r) == name)) return true;
             return UsedOutsideSections(name);

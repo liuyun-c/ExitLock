@@ -181,6 +181,8 @@ namespace ExitLock
             public string Group;
             public bool Missing;
             public bool NoRules;
+            /// <summary>一号一出口: the residential exit the group uses in place of the exit group, or null (it follows the exit group).</summary>
+            public string Bound;
         }
 
         /// <summary>One per <see cref="AiService.All"/>, in that order.</summary>
@@ -727,6 +729,55 @@ namespace ExitLock
             return name;
         }
 
+        /// <summary>
+        /// 一号一出口: an AI service always goes out through one residential exit, whichever the exit group
+        /// uses (null: back to following the exit group). Its gate group's first member becomes that exit,
+        /// so a core without a remembered choice starts on it; REJECT stays for the gate.
+        /// </summary>
+        public void BindAi(AiService s, string exit)
+        {
+            RequireOk();
+            AiGroupInfo info = AiGroups.FirstOrDefault(a => a.Service == s);
+            if (info == null || info.Group == null)
+                throw new InvalidOperationException(L.T("「" + s.Name + "」还没有单独的策略组，请先在「保存并生效」时添加 AI 服务策略组", "\"" + s.Name + "\" has no group of its own yet; add the AI service groups first"));
+            if (exit != null && !Exits.Any(x => x.Name == exit))
+                throw new InvalidOperationException(L.T("住宅出口中没有「", "Residential exits have no \"") + exit + L.T("」", "\""));
+            if (info.Bound == exit) return;
+            string old = info.Bound;
+            Mutate(() =>
+            {
+                SetAiMember(info, exit ?? ExitGroup);
+                Analyze();
+                AiGroupInfo now = AiGroups.First(a => a.Service == s);
+                if (Problem != null || now.Bound != exit)
+                    throw new InvalidOperationException(L.T("修改 " + s.Name + " 的出口失败", "Changing " + s.Name + "'s exit failed") + (Problem != null ? L.T("：", ": ") + Problem : ""));
+            });
+            Changes.Add(exit != null
+                ? L.T(s.Name + " 固定使用住宅出口「", s.Name + " always uses the residential exit \"") + exit + L.T("」，不随海外出口切换", "\", whichever the overseas exit uses")
+                : L.T(s.Name + " 改回跟随海外出口（原固定「", s.Name + " follows the overseas exit again (was fixed to \"") + old + L.T("」）", "\")"));
+        }
+
+        /// <summary>The services fixed to residential exit <paramref name="exit"/>.</summary>
+        public List<AiService> BoundTo(string exit)
+        {
+            return AiGroups.Where(a => a.Bound != null && a.Bound == exit).Select(a => a.Service).ToList();
+        }
+
+        /// <summary>The gate group's member other than REJECT becomes <paramref name="member"/> (inside <see cref="Mutate"/>).</summary>
+        void SetAiMember(AiGroupInfo info, string member)
+        {
+            YamlItem g = Group(info.Group);
+            var members = new List<string> { member, "REJECT" };
+            if (g.MembersFlowLine >= 0) { RewriteFlowMembers(g.MembersFlowLine, members); return; }
+            if (g.MemberLines.Count != 2) throw new InvalidOperationException(L.T("「" + info.Group + "」的节点列表无法识别", "The node list of \"" + info.Group + "\" is not known"));
+            // the first line the exit (it was REJECT second), REJECT on the second; the prefix of each kept
+            for (int i = 0; i < 2; i++)
+            {
+                string prefix = Regex.Match(_lines[g.MemberLines[i]], @"^\s*-\s*").Value;
+                _lines[g.MemberLines[i]] = prefix + (i == 1 ? "REJECT" : Yaml.Q(members[i]));
+            }
+        }
+
         /// <summary>Replaces the first (usually the only) residential exit.</summary>
         public void ReplaceExit(Residential r)
         {
@@ -841,11 +892,21 @@ namespace ExitLock
             if (_exits.Count <= 1 && !JumpOnlyOption)
                 throw new InvalidOperationException(L.T("至少需要保留一个住宅出口（如需更换为其他住宅，请使用「更换选中的」）", "At least one residential exit must stay (to switch to another residential, use Replace selected)"));
             YamlItem eg = Group(ExitGroup);
-            if (UsedElsewhere(name, eg))
+            // 一号一出口: the AI services fixed to it go back to following the exit group
+            List<AiGroupInfo> bound = AiGroups.Where(a => a.Bound == name).ToList();
+            if (UsedElsewhere(name, eg, null, bound.Select(a => Group(a.Group)).ToList()))
                 throw new InvalidOperationException(L.T("「", "\"") + name + L.T("」在其他位置也被引用（其他组、规则或 DNS），ExitLock 无法自动修改此类配置", "\" is used elsewhere too (other groups, rules or DNS); ExitLock cannot change a profile like this by itself"));
             string hp = p.Get("server") + ":" + p.Port.ToString(CultureInfo.InvariantCulture);
             Mutate(() =>
             {
+                if (bound.Count > 0)
+                {
+                    foreach (AiGroupInfo a in bound) SetAiMember(a, ExitGroup);
+                    Analyze();
+                    if (Problem != null) throw new InvalidOperationException(L.T("删除住宅出口失败：", "Deleting the residential exit failed: ") + Problem);
+                    p = _exits.First(x => x.Name == name);
+                    eg = Group(ExitGroup);
+                }
                 var deletes = new List<int>();
                 if (eg.MembersFlowLine >= 0) RewriteFlowMembers(eg.MembersFlowLine, eg.Members.Where(m => m != name).ToList());
                 else deletes.Add(eg.MemberLines[eg.Members.IndexOf(name)]);
@@ -855,7 +916,8 @@ namespace ExitLock
                 if (Problem != null || Exits.Any(x => x.Name == name))
                     throw new InvalidOperationException(L.T("删除住宅出口失败：", "Deleting the residential exit failed: ") + (Problem ?? L.T("仍在海外出口组中", "it is still in the overseas exit group")));
             });
-            Changes.Add(L.T("删除住宅出口「", "Delete residential exit \"") + name + L.T("」（", "\" (") + hp + L.T("）", ")"));
+            Changes.Add(L.T("删除住宅出口「", "Delete residential exit \"") + name + L.T("」（", "\" (") + hp + L.T("）", ")") +
+                        (bound.Count > 0 ? L.T("，" + AiService.Names(bound.Select(a => a.Service)) + " 改回跟随海外出口", "; " + AiService.Names(bound.Select(a => a.Service)) + (bound.Count == 1 ? " follows" : " follow") + " the overseas exit again") : ""));
         }
 
         public string AddRoute(string input)

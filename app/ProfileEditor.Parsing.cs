@@ -219,7 +219,13 @@ namespace ExitLock
                     YamlItem cg = t == ExitGroup ? null : Group(t);
                     if (t == ExitGroup) info.Missing = true;
                     else if (cg != null && string.Equals(cg.Get("type"), "select", StringComparison.OrdinalIgnoreCase) && cg.Members.Count == 2 &&
-                             cg.Members.Contains(ExitGroup) && cg.Members.Contains("REJECT")) info.Group = t;
+                             cg.Members.Contains("REJECT"))
+                    {
+                        // 一号一出口: in place of the exit group, one residential exit of it (the service stays there)
+                        string other = cg.Members.First(m => m != "REJECT");
+                        if (other == ExitGroup) info.Group = t;
+                        else if (Exits.Any(x => x.Name == other)) { info.Group = t; info.Bound = other; }
+                    }
                 }
                 else if (targets.Count == 0 && s != AiService.Claude && ExitGroup != null) info.NoRules = true;
                 AiGroups.Add(info);

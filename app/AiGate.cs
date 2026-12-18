@@ -65,11 +65,14 @@ namespace ExitLock
             lock (SkipLock) _skipped = skip;
         }
 
-        /// <summary>The services a closed gate holds: on in 设置, and with a group in the profile.</summary>
+        /// <summary>
+        /// The services a closed gate holds: on in 设置, and with a group in the profile that follows the
+        /// exit group (one fixed to its own residential exit does not see the overseas exit change).
+        /// </summary>
         public static List<AiService> Held(RouteInfo r)
         {
             if (r == null || !Enabled) return new List<AiService>();
-            return r.Ai.Where(a => a.Group != null && ServiceOn(a.Service)).Select(a => a.Service).ToList();
+            return r.Ai.Where(a => a.Group != null && a.Bound == null && ServiceOn(a.Service)).Select(a => a.Service).ToList();
         }
 
         List<string> _confirmed;
