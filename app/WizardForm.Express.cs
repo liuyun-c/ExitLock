@@ -212,6 +212,8 @@ namespace ExitLock
         {
             _installed = false;
             _waitReady = false;
+            _linesPicked = false; // a new install: its ways out compared again
+            _linesNote = null;
             _p3Detail.Visible = false;
             _p3Stop.Visible = false;
             Phase(0, Mark.Wait, PhaseNames[0]);
@@ -270,13 +272,17 @@ namespace ExitLock
             if (r.All)
             {
                 bool setup = _setupStage != null;
+                // 一个框就能用: before protection, the ways out compared and the steadiest put first (WizardForm.OneBox.cs);
+                // the next check goes on once that is done
+                if (!_setupGoSent && PickLinesFirst(setup)) return;
                 if (setup && !_setupGoSent && !SetupGo()) return; // not written: again at the next check
                 _waitReady = false;
                 if (_page == 3) _poll.Stop();
                 _p3Detail.Visible = false;
                 _p3Stop.Visible = false;
                 _p3Help.Visible = false;
-                Phase(1, Mark.Ok, PhaseNames[1] + L.T("：虚拟网卡已连接，外网测试通过，分流规则集已下载", ": the virtual adapter is up, the overseas test passed, the rule sets are in"));
+                Phase(1, Mark.Ok, PhaseNames[1] + L.T("：虚拟网卡已连接，外网测试通过，分流规则集已下载", ": the virtual adapter is up, the overseas test passed, the rule sets are in") +
+                    (_linesNote != null ? "\n" + _linesNote : ""));
                 App.Log("wizard: the built-in core is ready, turning protection on" + (setup ? " (the setup run goes on)" : ""));
                 if (setup)
                 {
@@ -384,6 +390,7 @@ namespace ExitLock
         void SetupInstalled(bool wait)
         {
             _setupInstalled = true;
+            _setupInstalledAt = DateTime.UtcNow;
             if (_stageTimer != null) _stageTimer.Stop();
             if (_setupClean != null) { _setupClean(); _setupClean = null; }
             CoreHost.Refresh();

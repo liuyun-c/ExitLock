@@ -840,6 +840,7 @@ namespace ExitLock
         Control BuildNodes()
         {
             FlowLayoutPanel p = Page();
+            p.Controls.Add(BuildOneBox()); // 一个框就能用 (WizardForm.OneBox.cs): everything pasted at once, sorted into the boxes below
             Section jump = Card(L.T("跳板节点", "Jump nodes"), L.T("支持 hysteria2://、vless://（含 REALITY）、trojan://、ss://、vmess://、tuic://、anytls:// 分享链接，也可粘贴机场的订阅地址（https://…），或一次粘贴多条链接（每行一条）", "Share links: hysteria2://, vless:// (REALITY too), trojan://, ss://, vmess://, tuic://, anytls://; a provider's subscription address (https://…), or several links at once (one per line), work too"));
             jump.Add(_lblJ1 = Para(J1Label(false), false, true, jump.ContentWidth));
             _tbJ1 = Input(jump, L.T("粘贴分享链接或订阅地址", "Paste a share link or subscription address"));
@@ -1106,6 +1107,8 @@ namespace ExitLock
             string yaml;
             try { yaml = _imported != null ? _imported.Profile : ProfileBuilder.Build(UsesJumps, jumps, UsesResidential ? _res : null); }
             catch (Exception e) { FailInstall(L.T("生成配置失败：", "Building the profile failed: ") + e.Message); return; }
+            // more residentials pasted into the one box: spare exits beside the first (compared once installed)
+            if (_imported == null && UsesJumps && UsesResidential && _res != null) yaml = WithSpareExits(yaml);
             // jumps from a subscription: remembered once installed (管理节点 refreshes them), and its address
             // through the jump alone from the first profile on (the names are the profile's now: Build named them)
             _subEntry = _imported == null && UsesJumps ? SubscriptionEntryNow() : null;
