@@ -766,6 +766,27 @@ namespace ExitLock
             string subText = File.ReadAllText(Path.Combine(testdata, "subscription.yaml"), Encoding.UTF8);
             var sub = new SubscriptionEntry { Url = "https://sub.example.com/api?token=x" };
             foreach (JumpNode n in yaml) sub.Nodes.Add(new KeyValuePair<string, string>(n.Name, n.Name));
+            {
+                // 粘贴说明: text that is not a share link says what it looks like; several links or a subscription's
+                // content pasted into the jump box are taken as nodes to tick
+                string pzTwo = "hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#A\nhysteria2://example-password@hy2.example.com:443/?sni=hy2.example.com#B";
+                string pzB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(pzTwo));
+                string pzGeneric = LinkParser.NotALink("hello world");
+                string pzSub = LinkParser.NotALink(pzB64);
+                string[] pzKinds = { pzGeneric, pzSub, LinkParser.NotALink("proxies:\n  - nothing: here\n"), LinkParser.NotALink("{\"outbounds\": [], \"log\": {}}"),
+                                     LinkParser.NotALink("[Interface]\nPrivateKey = abc\nAddress = 10.0.0.2/32"), LinkParser.NotALink("192.0.2.5:1080:user1:example") };
+                check(pzSub.Contains("2") && pzKinds.Distinct().Count() == 6 && LinkParser.NotALink(subText).Contains(yaml.Count.ToString()), "paste: what text that is not a link looks like");
+                string pzErr = null;
+                try { LinkParser.ParseJump(pzB64); } catch (FormatException pzEx) { pzErr = pzEx.Message; }
+                check(pzErr == pzSub, "paste: a jump box's error names a subscription's content");
+                int pzUnknown;
+                List<JumpNode> pzB = WizardLinks.PastedNodes(pzB64, out pzUnknown), pzL = WizardLinks.PastedNodes(pzTwo, out pzUnknown), pzY = WizardLinks.PastedNodes(subText, out pzUnknown);
+                check(pzB != null && pzB.Count == 2 && pzL != null && pzL.Count == 2 && pzL[1].Name == "B" && pzY != null && pzY.Count == yaml.Count, "paste: several nodes in a jump box");
+                check(WizardLinks.PastedNodes("hysteria2://example-password@hy.example.com:443/?sni=hy.example.com#A", out pzUnknown) == null && WizardLinks.PastedNodes(subAddr, out pzUnknown) == null &&
+                      WizardLinks.PastedNodes("", out pzUnknown) == null && WizardLinks.PastedNodes("hello world", out pzUnknown) == null, "paste: one link, an address or nothing is not a list");
+                check(!SubscriptionSync.TooManyGone(1, 1) && SubscriptionSync.TooManyGone(2, 2) && !SubscriptionSync.TooManyGone(2, 1) && SubscriptionSync.TooManyGone(5, 3) &&
+                      !SubscriptionSync.TooManyGone(10, 5) && !SubscriptionSync.TooManyGone(4, 0), "subscription: most jumps gone at once are left to Nodes");
+            }
             string newer = Regex.Replace(subText.Replace("\"example-pass\"", "\"new-pass\""), @"(?m)^  - \{name: SG-HY2,.*\r?\n", "");
             List<JumpNode> fresh = Subscription.Parse(newer, out unknown);
             ProfileEditor synced = ProfileEditor.Load(Path.Combine(outDir, "subscription-profile.yaml"));

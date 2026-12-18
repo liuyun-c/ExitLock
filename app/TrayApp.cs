@@ -1099,10 +1099,21 @@ namespace ExitLock
                         s.Checked = stamp;
                     }
                     // what changed, on a copy of each entry (the stored lists change only with the profile)
+                    int bulk = 0;
                     foreach (var f in fetched)
                     {
                         SyncResult r = SubscriptionSync.Sync(ed, Copy(f.Key), f.Value);
                         changed += r.Updated + r.Removed;
+                        // most of a subscription gone at once: likely the provider's passing mistake, so the
+                        // user looks it over in 管理节点 rather than it being removed in the background
+                        if (SubscriptionSync.TooManyGone(r.Removed + r.Unchanged + r.Updated + r.Gone.Count, r.Removed)) bulk += r.Removed;
+                    }
+                    if (bulk > 0)
+                    {
+                        mayApply = false;
+                        applyMsg = L.T("订阅一次少了 " + bulk + " 个跳板，可能是机场临时出错，所以没有自动删除",
+                            "the subscription dropped " + bulk + " jumps at once, which is often a provider's passing mistake, so nothing was removed on its own");
+                        App.Log("subscription check: " + bulk + " jumps would go at once; left to Nodes");
                     }
                     // (管理节点 may have opened meanwhile)
                     StatusForm form = _form;
