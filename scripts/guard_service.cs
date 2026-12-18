@@ -124,6 +124,83 @@ namespace ExitLockService
             if (list.Count == 0) list.Add("exitlock-mihomo");
             return list.ToArray();
         }
+
+        // ------------------------------------------------------------ the protection ledger
+        // ledger-YYYY-MM.log (UTC month) in the guard dir: one line when the state changes, and one every
+        // BeatSeconds while it stays, so a stretch without lines is a stretch the PC was off, asleep or
+        // without this service. Each line ends with a hash over the line before's hash and its own text:
+        // a line changed or taken out by hand breaks the chain (an administrator could compute it all
+        // again; it shows edits, it does not stop them). ExitLock's Ledger.cs reads it the same way.
+        //   2026-12-18T17:20:00Z|on|up|beat|<32 hex>
+
+        public const int BeatSeconds = 600;
+        public const int LedgerMonthsKept = 3;
+        public static readonly string Genesis = new string('0', 32);
+
+        /// <summary>on (the filters are on), open (they are not, outside a pause), paused, off (protection turned off), unknown (WFP not read).</summary>
+        public static string LedgerState(Look l)
+        {
+            if (l == null) return "unknown";
+            if (l.Off) return "off";
+            if (l.Paused) return "paused";
+            if (!l.FiltersKnown) return "unknown";
+            return l.FiltersOn ? "on" : "open";
+        }
+
+        /// <summary>up or down for the built-in core, - for another core or protection off.</summary>
+        public static string LedgerCore(Look l)
+        {
+            if (l == null || l.Off || !l.Builtin) return "-";
+            return l.CoreUp ? "up" : "down";
+        }
+
+        public static string ChainHash(string prev, string body)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(new UTF8Encoding(false).GetBytes((prev ?? "") + "\n" + body));
+                var sb = new StringBuilder();
+                for (int i = 0; i < 16; i++) sb.Append(h[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        public static string LedgerLine(string prev, DateTime utc, string state, string core, string why)
+        {
+            string body = utc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) + "|" + state + "|" + core + "|" + why;
+            return body + "|" + ChainHash(prev, body);
+        }
+
+        public static string LedgerFile(DateTime utc)
+        {
+            return "ledger-" + utc.ToUniversalTime().ToString("yyyy-MM", CultureInfo.InvariantCulture) + ".log";
+        }
+
+        /// <summary>The hash a line ends with; null when it does not end with one.</summary>
+        public static string HashOf(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return null;
+            int bar = line.LastIndexOf('|');
+            string h = bar < 0 ? "" : line.Substring(bar + 1).Trim();
+            return Regex.IsMatch(h, "^[0-9a-f]{32}$") ? h : null;
+        }
+
+        /// <summary>A line is due: the state or the core changed, BeatSeconds went by, or the clock went back.</summary>
+        public static bool LedgerDue(string state, string core, string lastState, string lastCore, DateTime now, DateTime lastWrite)
+        {
+            if (state != lastState || core != lastCore) return true;
+            if (lastWrite > now) return true;
+            return (now - lastWrite).TotalSeconds >= BeatSeconds;
+        }
+
+        /// <summary>A ledger file to delete: older than the LedgerMonthsKept months up to <paramref name="nowUtc"/>'s.</summary>
+        public static bool LedgerExpired(string fileName, DateTime nowUtc)
+        {
+            Match m = Regex.Match(fileName ?? "", @"^ledger-(\d{4})-(\d{2})\.log$");
+            if (!m.Success) return false;
+            int months = (nowUtc.Year * 12 + nowUtc.Month) - (int.Parse(m.Groups[1].Value) * 12 + int.Parse(m.Groups[2].Value));
+            return months >= LedgerMonthsKept;
+        }
     }
 
     public sealed class GuardService : ServiceBase
@@ -144,6 +221,10 @@ namespace ExitLockService
         string _lastSaid = "";
         DateTime _hostTime = DateTime.MinValue;
         string[] _hostLines;
+        readonly object _ledgerLock = new object();
+        string _lgPrev, _lgState, _lgCore = "", _lgFile;
+        DateTime _lgWrite = DateTime.MinValue;
+        bool _lgResumed;
 
         public GuardService()
         {
@@ -157,6 +238,8 @@ namespace ExitLockService
         {
             Log("started: looks every " + Logic.PollSeconds + " s, runs the " + Logic.WatchdogTask + " task when protection or the core is gone");
             NetworkChange.NetworkAddressChanged += OnAddressChanged;
+            try { Ledger(See(DateTime.UtcNow), "start", true); }
+            catch (Exception e) { Say("ledger: " + e.Message); }
             _timer = new Timer(Tick, null, 3000, Logic.PollSeconds * 1000);
         }
 
@@ -173,6 +256,7 @@ namespace ExitLockService
                     done.WaitOne(20000);
                 }
             }
+            LedgerAgain("stop");
             Log("stopped");
         }
 
@@ -180,7 +264,12 @@ namespace ExitLockService
 
         protected override bool OnPowerEvent(PowerBroadcastStatus status)
         {
-            if (status == PowerBroadcastStatus.ResumeAutomatic || status == PowerBroadcastStatus.ResumeSuspend) Ask("wake from sleep");
+            if (status == PowerBroadcastStatus.ResumeAutomatic || status == PowerBroadcastStatus.ResumeSuspend)
+            {
+                _lgResumed = true;
+                Ask("wake from sleep");
+            }
+            else if (status == PowerBroadcastStatus.Suspend) LedgerAgain("suspend");
             return true;
         }
 
@@ -208,6 +297,8 @@ namespace ExitLockService
         {
             DateTime now = DateTime.UtcNow;
             Look l = See(now);
+            try { bool resumed = _lgResumed; Ledger(l, resumed ? "resume" : "change", resumed); _lgResumed = false; }
+            catch (Exception e) { Say("ledger: " + e.Message); }
             if (!l.Builtin || l.CoreUp) _coreGoneSince = null;
             else if (!_coreGoneSince.HasValue) _coreGoneSince = now;
             double gone = _coreGoneSince.HasValue ? (now - _coreGoneSince.Value).TotalSeconds : 0;
@@ -312,6 +403,82 @@ namespace ExitLockService
                 }
             }
             catch (Exception e) { Say("watchdog run (" + why + ") not started: " + e.Message); }
+        }
+
+        /// <summary>
+        /// A ledger line for <paramref name="l"/> when one is due (always when <paramref name="force"/>); a line
+        /// only for the time (BeatSeconds) is a "beat". The chain carries on from the newest file's last line.
+        /// </summary>
+        void Ledger(Look l, string why, bool force)
+        {
+            DateTime now = DateTime.UtcNow;
+            string state = Logic.LedgerState(l), core = Logic.LedgerCore(l);
+            lock (_ledgerLock)
+            {
+                bool changed = state != _lgState || core != _lgCore;
+                if (!force && !Logic.LedgerDue(state, core, _lgState, _lgCore, now, _lgWrite)) return;
+                if (!force && !changed && why == "change") why = "beat";
+                Append(now, state, core, why);
+            }
+        }
+
+        /// <summary>The last state again, with why (stop, suspend): the time after it has no record until the next line.</summary>
+        void LedgerAgain(string why)
+        {
+            try
+            {
+                lock (_ledgerLock)
+                {
+                    if (_lgState == null) return;
+                    Append(DateTime.UtcNow, _lgState, _lgCore, why);
+                }
+            }
+            catch (Exception e) { Say("ledger: " + e.Message); }
+        }
+
+        void Append(DateTime now, string state, string core, string why)
+        {
+            string file = Logic.LedgerFile(now);
+            if (_lgPrev == null) _lgPrev = LastLedgerHash();
+            if (file != _lgFile) { Prune(now); _lgFile = file; }
+            string line = Logic.LedgerLine(_lgPrev, now, state, core, why);
+            File.AppendAllText(Path.Combine(Guard, file), line + "\r\n", Utf8);
+            _lgPrev = Logic.HashOf(line);
+            _lgState = state;
+            _lgCore = core;
+            _lgWrite = now;
+        }
+
+        /// <summary>The hash the newest ledger file ends with; Genesis when there is none.</summary>
+        static string LastLedgerHash()
+        {
+            try
+            {
+                string[] files = Directory.GetFiles(Guard, "ledger-*.log");
+                Array.Sort(files, StringComparer.Ordinal);
+                for (int i = files.Length - 1; i >= 0; i--)
+                {
+                    string[] lines = File.ReadAllLines(files[i]);
+                    for (int j = lines.Length - 1; j >= 0; j--)
+                    {
+                        if (lines[j].Trim().Length == 0) continue;
+                        string h = Logic.HashOf(lines[j]);
+                        return h ?? Logic.Genesis;
+                    }
+                }
+            }
+            catch { }
+            return Logic.Genesis;
+        }
+
+        static void Prune(DateTime now)
+        {
+            try
+            {
+                foreach (string f in Directory.GetFiles(Guard, "ledger-*.log"))
+                    if (Logic.LedgerExpired(Path.GetFileName(f), now)) File.Delete(f);
+            }
+            catch { }
         }
 
         /// <summary>A line, unless it is the same as the last one (a problem that stays is logged once).</summary>

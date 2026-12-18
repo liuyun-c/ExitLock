@@ -358,6 +358,17 @@ try {
     $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
     Check ($probe.StartsWith('blocked')) 'a connection around the TUN is blocked again' $probe
 
+    Step 'the guard service keeps a protection ledger the app reads back (the protection report)'
+    $ledgers = @(Get-ChildItem -LiteralPath $guard -Filter 'ledger-*.log' -ErrorAction SilentlyContinue)
+    $lgText = ($ledgers | Sort-Object Name | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join ''
+    Check ($ledgers.Count -ge 1 -and $lgText -match '\|start\|[0-9a-f]{32}') 'a ledger file with the service''s start line' (($ledgers | ForEach-Object { $_.Name }) -join ', ')
+    Check ($lgText -match '\|open\|-\|change\|' -and $lgText -match '\|on\|down\|change\|') 'the removed filters and the dead core are in it' $lgText.Trim()
+    $lgHtml = Join-Path $env:TEMP 'exitlock-e2e-ledger.html'
+    $lgTxt = Join-Path $env:TEMP 'exitlock-e2e-ledger.txt'
+    $p = Start-Process -FilePath (Join-Path $Release 'ExitLock.exe') -ArgumentList @('--ledger-report', ('"' + $guard + '"'), '-', ('"' + $lgHtml + '"'), ('"' + $lgTxt + '"')) -Wait -PassThru
+    $lgSum = if (Test-Path -LiteralPath $lgTxt) { [IO.File]::ReadAllText($lgTxt) } else { '' }
+    Check ($p.ExitCode -eq 0 -and $lgSum -match 'chain=ok' -and $lgSum -match 'openCount=[1-9]') 'the app reads it: the chain is whole, the open stretch counted' ('exit ' + $p.ExitCode + ': ' + $lgSum)
+
     Step 'a core update keeps the new core only once traffic gets through it'
     $coreExe = Join-Path $guard 'core\exitlock-mihomo.exe'
     $newCore = Join-Path $env:TEMP 'exitlock-e2e-core.exe'

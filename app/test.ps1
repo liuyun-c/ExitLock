@@ -1496,17 +1496,64 @@ $pause = @(
 $hostRead = ([ExitLockService.Logic]::IsBuiltin([string[]]@('# made by core_install.ps1', 'kind = builtin'))) -and -not ([ExitLockService.Logic]::IsBuiltin([string[]]@('kind=client'))) -and -not ([ExitLockService.Logic]::IsBuiltin($null))
 $procs = ([ExitLockService.Logic]::CoreProcs([string[]]@('coreproc=exitlock-mihomo', 'coreproc = other', 'coreproc=a b'))) -join '+'
 $none = ([ExitLockService.Logic]::CoreProcs($null)) -join '+'
+# the protection ledger: state and core per look, when a line is due, which files go, a small ledger for the app to read
+function S($Look) { [ExitLockService.Logic]::LedgerState($Look) + '/' + [ExitLockService.Logic]::LedgerCore($Look) }
+$lgStates = @((S $null), (S (L $true $false $true $true $true $true)), (S (L $false $true $true $true $true $false)), (S (L $false $false $true $true $false $false)),
+    (S (L $false $false $true $true $true $true)), (S (L $false $false $true $false $true $false)), (S (L $false $false $false $false $true $true))) -join ','
+$lgDue = @(
+    [ExitLockService.Logic]::LedgerDue('on', 'up', 'on', 'up', $now, $now.AddSeconds(-599)),
+    [ExitLockService.Logic]::LedgerDue('on', 'up', 'on', 'up', $now, $now.AddSeconds(-600)),
+    [ExitLockService.Logic]::LedgerDue('open', '-', 'on', 'up', $now, $now.AddSeconds(-2)),
+    [ExitLockService.Logic]::LedgerDue('on', 'down', 'on', 'up', $now, $now.AddSeconds(-2)),
+    [ExitLockService.Logic]::LedgerDue('on', 'up', 'on', 'up', $now, $now.AddSeconds(30))
+) -join ','
+$lgExp = @([ExitLockService.Logic]::LedgerExpired('ledger-2026-09.log', $now), [ExitLockService.Logic]::LedgerExpired('ledger-2026-10.log', $now),
+    [ExitLockService.Logic]::LedgerExpired('guard-service.log', $now)) -join ','
+$lgDir = Join-Path $Dir 'ledger'
+New-Item -ItemType Directory -Force -Path $lgDir | Out-Null
+$prev = [ExitLockService.Logic]::Genesis
+$lgLines = New-Object System.Collections.Generic.List[string]
+foreach ($e in @(@(0, 'on', 'up', 'start'), @(5, 'open', '-', 'change'), @(8, 'on', 'up', 'change'), @(20, 'on', 'up', 'stop'))) {
+    $line = [ExitLockService.Logic]::LedgerLine($prev, $now.AddMinutes($e[0]), $e[1], $e[2], $e[3])
+    $prev = [ExitLockService.Logic]::HashOf($line)
+    $lgLines.Add($line)
+}
+$lgFile = [ExitLockService.Logic]::LedgerFile($now)
+[IO.File]::WriteAllText((Join-Path $lgDir $lgFile), (($lgLines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($false)))
+$lgHash = ([ExitLockService.Logic]::HashOf('a|b') -eq $null) -and ($prev -match '^[0-9a-f]{32}$')
 Write-Host ('GUARDSVC built=' + ($err -eq '' -and (Test-Path -LiteralPath $exe)) + ' bad=' + ($badErr -ne '' -and -not (Test-Path -LiteralPath (Join-Path $Dir 'bad\guard-service.exe'))) +
     ' hash=' + ($hash -match '^[0-9a-f]{128}$') + ' entry=' + $entry + ' service=' + $isSvc + ' name=' + [ExitLockService.Logic]::Name +
-    ' wrong=' + $wrong + ' waits=' + $waits + ' due=' + $due + ' pause=' + $pause + ' host=' + $hostRead + ' procs=' + $procs + ' none=' + $none)
+    ' wrong=' + $wrong + ' waits=' + $waits + ' due=' + $due + ' pause=' + $pause + ' host=' + $hostRead + ' procs=' + $procs + ' none=' + $none + ' ledger=' + $lgStates + ' lgdue=' + $lgDue + ' lgexp=' + $lgExp + ' lgfile=' + $lgFile + ' lghash=' + $lgHash)
 '@
 [IO.File]::WriteAllText($gsCase, $body, (New-Object Text.UTF8Encoding($true)))
 $o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $gsCase -Scripts (Join-Path (Split-Path $app -Parent) 'scripts') -Dir $gsDir 2>&1 | Out-String)
 $got = $(if ($o -match 'GUARDSVC (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
+# the app reads the ledger the service wrote (ExitLock.exe --ledger-report, Ledger.cs), and finds a line changed by hand
+$lgDir = Join-Path $gsDir 'ledger'
+$lgNow = [DateTime]::Parse('2026-12-18T12:30:00Z', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal).ToLocalTime().ToString('s', [Globalization.CultureInfo]::InvariantCulture)
+$lgHtml = Join-Path $work 'ledger-report.html'
+$lgTxt = Join-Path $work 'ledger-report.txt'
+$lgOk = $false; $lgSum = ''
+if (Test-Path -LiteralPath (Join-Path $lgDir 'ledger-2026-12.log')) {
+    $c1 = Invoke-Exe ('--ledger-report "' + $lgDir + '" ' + $lgNow + ' "' + $lgHtml + '" "' + $lgTxt + '"')
+    $lgSum = [IO.File]::ReadAllText($lgTxt)
+    $lgPage = [IO.File]::ReadAllText($lgHtml, [Text.Encoding]::UTF8)
+    $lgF = Join-Path $lgDir 'ledger-2026-12.log'
+    $lgT = [IO.File]::ReadAllText($lgF)
+    [IO.File]::WriteAllText($lgF, $lgT.Replace('|open|-|change|', '|on|up|change|'), (New-Object Text.UTF8Encoding($false)))
+    $c2 = Invoke-Exe ('--ledger-report "' + $lgDir + '" ' + $lgNow + ' "' + $lgHtml + '" "' + $lgTxt + '"')
+    $lgSum2 = [IO.File]::ReadAllText($lgTxt)
+    $lgOk = $c1 -eq 0 -and $lgSum -match '^lines=4 chain=ok on=17 coredown=0 open=3 openCount=1 openLongest=3 paused=0 off=0 unknown=0 ' -and
+        $lgPage -match '<table>' -and $c2 -ne 0 -and $lgSum2 -match '^lines=4 chain=broken@1 '
+    if (-not $lgOk) { $lgSum = "codes=$c1/$c2 first=[$lgSum] edited=[$lgSum2]" }
+}
+if ($lgOk) { Write-Host 'PASS protection ledger: the app reads the service''s lines and finds a line changed by hand' } else { Write-Host "FAIL protection ledger report: $lgSum"; $fail++ }
 Remove-Item -LiteralPath $gsDir -Recurse -Force -ErrorAction SilentlyContinue
 $want = 'built=True bad=True hash=True entry=ExitLockService.GuardService service=True name=ExitLockGuard' +
     ' wrong=-,-,filters,-,-,core,core,-,- waits=0,15,30,60,120,120,120 due=1001010101 pause=True,False,False,False,False' +
-    ' host=True procs=exitlock-mihomo+other none=exitlock-mihomo'
+    ' host=True procs=exitlock-mihomo+other none=exitlock-mihomo' +
+    ' ledger=unknown/-,off/-,paused/up,unknown/up,on/up,open/down,on/-' +
+    ' lgdue=False,True,True,True,True lgexp=True,False,False lgfile=ledger-2026-12.log lghash=True'
 $sd = Split-Path $app -Parent
 $gsText = @{}
 foreach ($f in 'scripts\killswitch_install.ps1', 'scripts\killswitch_watchdog.ps1', 'scripts\pause.ps1', 'scripts\killswitch_off.ps1', 'scripts\restore.ps1', 'app\Probe.cs', 'app\Program.cs') {

@@ -186,6 +186,8 @@ namespace ExitLock
             // the next start would report about the last update. (Program.UpdateChecks.cs)
             if (args.Length >= 8 && args[0] == "--apply-script") return ApplyScriptTest(args);
             if (args.Length >= 3 && args[0] == "--update-result") return UpdateResultTest(args[1], args[2]);
+            // ExitLock.exe --ledger-report <dir> <nowLocal|-> <out.html> <out.txt>: the 保护报告 on the ledger in dir. (Program.LedgerChecks.cs)
+            if (args.Length >= 5 && args[0] == "--ledger-report") return LedgerReportTest(args[1], args[2], args[3], args[4]);
 
             // ExitLock.exe --preview-nodes <profile.yaml> [<out.png> [ops.txt]]: the node manager
             // without the tray; never writes. With a png path it renders one screenshot and exits.
@@ -1250,6 +1252,7 @@ namespace ExitLock
             WizardChecks(check); // Program.WizardChecks.cs
             AfterUpdateChecks(check); // Program.AfterUpdateChecks.cs
             SubscriptionChecks(check); // Program.SubscriptionChecks.cs
+            LedgerChecks(check); // Program.LedgerChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 

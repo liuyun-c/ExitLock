@@ -153,10 +153,31 @@ namespace ExitLock
             Show(_recordsPage);
         }
 
+        /// <summary>
+        /// 保护报告: the guard service's ledger over the last 30 days as one page in the browser (Ledger.cs).
+        /// </summary>
+        void OpenProtectionReport()
+        {
+            string path;
+            try { path = Ledger.WriteReport(Paths.GuardDir, DateTime.Now); }
+            catch (Exception e)
+            {
+                Dialog.Show(this, L.T("未能生成保护报告：", "Could not make the protection report: ") + e.Message, "ExitLock");
+                return;
+            }
+            if (path == null)
+            {
+                Dialog.Show(this, L.T("还没有保护账本。账本由守护服务写入，安装或升级到这个版本后开始记录。", "There is no protection ledger yet. The guard service writes it, from the install of or update to this version on."), "ExitLock");
+                return;
+            }
+            Shell.Open(path);
+        }
+
         void FillRecords(FlowLayoutPanel col, int w)
         {
             // the 30 days, one at a time: when it was protected, cut off, leaking; how often the exit IP changed
-            var hist = new Section(w, L.T("保护记录", "Protection record"), L.T("绿色：保护中；橙色：断网（保护生效，未泄漏 IP）；红色：IP 泄漏；灰色：ExitLock 未运行或电脑处于睡眠状态。点击日期可查看当天的时间轴和事件。", "Green is protected, orange is cut off (protection worked, the IP did not leak), red is an IP leak, gray is ExitLock not running or the PC asleep. Click a day for its timeline and events; hover over the bar for the times."));
+            var hist = new Section(w, L.T("保护记录", "Protection record"), L.T("绿色：保护中；橙色：断网（保护生效，未泄漏 IP）；红色：IP 泄漏；灰色：ExitLock 未运行或电脑处于睡眠状态。点击日期可查看当天的时间轴和事件。", "Green is protected, orange is cut off (protection worked, the IP did not leak), red is an IP leak, gray is ExitLock not running or the PC asleep. Click a day for its timeline and events; hover over the bar for the times."),
+                Btn(L.T("保护报告", "Protection report"), ButtonKind.Ghost, Theme.GlyphChart, OpenProtectionReport));
             _recHistory = new HistoryView(hist.ContentWidth);
             _recHistory.Pick(_recDay);
             _recHistory.DayPicked += d => PickRecordDay(d, _recHistory);
