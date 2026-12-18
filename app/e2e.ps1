@@ -242,6 +242,9 @@ try {
     Check ($wake.Count -eq 2 -and @($wake | Where-Object { [string]$_.Delay -eq 'PT5S' }).Count -eq 2) 'watchdog runs 5 s after a wake or a network change' ([string]$wake.Count)
     Check ((Get-Nic 'ExitLock') -eq 'Up') 'TUN ExitLock up'
     Check ([bool](Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core exitlock-mihomo runs'
+    $gsvc = Get-CimInstance Win32_Service -Filter "Name='ExitLockGuard'" -ErrorAction SilentlyContinue
+    Check ($gsvc -and $gsvc.State -eq 'Running' -and $gsvc.StartMode -eq 'Auto' -and $gsvc.StartName -eq 'LocalSystem' -and
+        [string]$gsvc.PathName -eq ('"' + (Join-Path $guard 'guard-service.exe') + '"')) 'guard service runs (LocalSystem, automatic, from the guard dir)' $(if ($gsvc) { $gsvc.State + ' ' + $gsvc.StartMode + ' ' + $gsvc.StartName + ' ' + $gsvc.PathName } else { 'none' })
     if ($Scenario -eq 'migrate') {
         # taken over from a version that ran the core itself: the watchdog moves the task to core_start.ps1
         $code = Invoke-Script (Join-Path $guard 'watchdog.ps1') @()
@@ -309,13 +312,38 @@ try {
     $bytes = [IO.File]::ReadAllBytes($wlog)
     $added = if ($bytes.Length -gt $before) { [Text.Encoding]::UTF8.GetString($bytes, [int]$before, $bytes.Length - [int]$before) } else { '' }
     Check (-not ($added -match 'task registered/repaired')) 'no task registered again' $added.Trim()
+    Check (-not ($added -match 'guard service')) 'the guard service left as it is' $added.Trim()
 
-    Step 'a core that died is started again (its task, the watchdog)'
+    Step 'a core that died is started again within seconds (the guard service runs the watchdog)'
+    # The steps above ended the core on purpose; a fresh series, so the watchdog starts it at once.
+    Remove-Item -LiteralPath (Join-Path $guard 'core-crash.txt'), (Join-Path $guard 'core-crashing.txt') -Force -ErrorAction SilentlyContinue
+    $glog = Join-Path $guard 'guard-service.log'
+    $glogBefore = if (Test-Path -LiteralPath $glog) { (Get-Item -LiteralPath $glog).Length } else { 0 }
+    $killed = Get-Date
     Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 3
     Check ((Get-Code 'https://www.google.com/generate_204' 5) -eq '000') 'offline while the core is down'
-    Check (Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 180) 'core back within 3 minutes'
+    $back = Wait-Until { (Get-Nic 'ExitLock') -eq 'Up' } 60
+    $took = [int]((Get-Date) - $killed).TotalSeconds
+    Check $back 'core back within a minute (not at the task''s next minute)' ('after ' + $took + ' s')
     Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online after the core came back'
+    $gbytes = if (Test-Path -LiteralPath $glog) { [IO.File]::ReadAllBytes($glog) } else { [byte[]]@() }
+    $gadded = if ($gbytes.Length -gt $glogBefore) { [Text.Encoding]::UTF8.GetString($gbytes, [int]$glogBefore, $gbytes.Length - [int]$glogBefore) } else { '' }
+    Check ($gadded -match 'watchdog run \(core\)') 'the guard service ran the watchdog for the core' $gadded.Trim()
+
+    Step 'filters removed by another program are back within seconds (the guard service)'
+    $glogBefore = (Get-Item -LiteralPath $glog).Length
+    $removed = Get-Date
+    [void][ExitLockWfp.Guard]::Remove()
+    $on = Wait-Until { [ExitLockWfp.Guard]::Read().On } 30
+    $took = [int]((Get-Date) - $removed).TotalSeconds
+    Check $on 'filters back within 30 s' ('after ' + $took + ' s; ' + [string][ExitLockWfp.Guard]::Read())
+    $gbytes = [IO.File]::ReadAllBytes($glog)
+    $gadded = if ($gbytes.Length -gt $glogBefore) { [Text.Encoding]::UTF8.GetString($gbytes, [int]$glogBefore, $gbytes.Length - [int]$glogBefore) } else { '' }
+    Check ($gadded -match 'watchdog run \(filters\)') 'the guard service ran the watchdog for the filters' $gadded.Trim()
+    Check (Wait-Until { (Get-Code 'https://www.google.com/generate_204') -eq '204' } 40) 'online with the filters back'
+    $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
+    Check ($probe.StartsWith('blocked')) 'a connection around the TUN is blocked again' $probe
 
     Step 'the browser lock: the browsers only through the core'
     $edgeKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
@@ -428,6 +456,7 @@ try {
     Check ($code -eq 0) 'off.ps1' ('exit ' + $code)
     $s = [ExitLockWfp.Guard]::Read()
     Check (-not $s.SubLayer -and $s.Filters -eq 0) 'filters removed' ([string]$s)
+    Check (-not (Get-Service -Name 'ExitLockGuard' -ErrorAction SilentlyContinue)) 'guard service removed'
     $probe = [ExitLockWfp.Guard]::ProbeBypass(5000)
     Check (-not $probe.StartsWith('blocked')) 'a connection around the TUN gets out now' $probe
 
@@ -460,6 +489,7 @@ try {
     Check ($code -eq 0) 'restore.ps1' ('exit ' + $code)
     $tasks = (Get-TaskNames '^(ExitLock|ClashGuard)') -join ','
     Check ($tasks -eq '') 'no task left' $tasks
+    Check (-not (Get-Service -Name 'ExitLockGuard' -ErrorAction SilentlyContinue)) 'no guard service left'
     Check (-not (Get-Process -Name 'exitlock-mihomo' -ErrorAction SilentlyContinue)) 'core stopped'
     Check (-not (Test-Path -LiteralPath (Join-Path $guard 'core'))) 'core removed'
     Check (-not (Test-Path -LiteralPath (Join-Path $guard 'browser-proxy.json'))) 'the browser lock''s record removed'

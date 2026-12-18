@@ -268,6 +268,13 @@ Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -ma
     Stop-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false -ErrorAction SilentlyContinue
 }
+$guardSvc = Get-Service -Name 'ExitLockGuard' -ErrorAction SilentlyContinue
+if ($guardSvc) {
+    Stop-Service -Name 'ExitLockGuard' -Force -ErrorAction SilentlyContinue
+    try { $guardSvc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) } catch { }
+    & sc.exe delete ExitLockGuard | Out-Null
+    Log 'guard service stopped and removed'
+}
 Log 'watchdog stopped'
 
 # 2. Stop the built-in core (its task went above).
@@ -310,7 +317,7 @@ if ($wfpSrc) {
 }
 
 # 4. The helpers and the choice of core go; ExitLock's core program too (its profile stays).
-foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'core_start.ps1', 'core-hash-bad.txt', 'quick.ps1', 'quick-result.txt', 'quick-count.txt', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt', 'core-crash.txt', 'core-crashing.txt') {
+foreach ($f in 'off.ps1', 'watchdog.ps1', 'install.ps1', 'wfp.cs', 'direct-apps.txt', 'pause-until.txt', 'core-host.txt', 'corehost.ps1', 'core_start.ps1', 'core-hash-bad.txt', 'quick.ps1', 'quick-result.txt', 'quick-count.txt', 'plan-good.txt', 'verge-seen.txt', 'verge-uninstalled.txt', 'verge-core-conflict.txt', 'core-crash.txt', 'core-crashing.txt', 'guard_service.cs', 'guard-service.exe', 'guard-service.hash', 'guard-service-failed.txt') {
     $p = Join-Path $guardDir $f
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
 }

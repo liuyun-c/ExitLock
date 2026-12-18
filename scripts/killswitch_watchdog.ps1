@@ -1,10 +1,11 @@
 ﻿<#
   ExitLock watchdog: runs as SYSTEM at startup, every minute (task ExitLock) and every
-  5 minutes (task ExitLockRepair). Puts the WFP filters back in one transaction when any is
+  5 minutes (task ExitLockRepair), and within seconds when the guard service (guard_service.cs)
+  sees the filters or the core gone and runs task ExitLock. Puts the WFP filters back in one transaction when any is
   missing, disabled or different from what this machine needs (a new core path, a TUN address
   that changed, the programs in direct-apps.txt), starts the built-in core again when it stops
   or loses its TUN, stops Clash Verge's core when it takes the TUN from the built-in one, and
-  re-registers its own tasks.
+  re-registers its own tasks and the guard service.
 #>
 $ErrorActionPreference = 'Stop'
 $guard = 'C:\Program Files\ExitLock'
@@ -546,6 +547,18 @@ try {
             Register-ScheduledTask -TaskName $t.Name -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description 'ExitLock watchdog' -Force | Out-Null
             if ($t.Wake) { Set-WakeTriggerMark }
             Log ('task registered/repaired: ' + $t.Name)
+        }
+    }
+    # 3b. The guard service (corehost.ps1 Install-GuardService), which runs this script's task within
+    #     seconds when the filters or the core are gone: set up again when it is missing, stopped, or
+    #     built from other sources than guard_service.cs and wfp.cs here. On its own: a failure is logged.
+    if ((Get-Command Install-GuardService -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath (Join-Path $guard 'guard_service.cs'))) {
+        Stop-IfOff
+        try {
+            $m = Install-GuardService $guard
+            if ($m) { Log $m }
+        } catch {
+            Log ('guard service: ' + $_.Exception.Message)
         }
     }
     # 4. What the filters stopped, for the app's 记录 page: the connections ExitLock's own block

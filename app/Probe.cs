@@ -465,7 +465,7 @@ namespace ExitLock
 
         /// <summary>
         /// A helper script in the guard dir differs from this version's (scripts\pause.ps1 -Helpers
-        /// copies the same nine). Read again only when a file's size or time changes.
+        /// copies the same ten). Read again only when a file's size or time changes.
         /// </summary>
         static bool HelpersOutdated()
         {
@@ -476,10 +476,11 @@ namespace ExitLock
                 { "killswitch_watchdog.ps1", "watchdog.ps1" }, { "wfp.cs", "wfp.cs" }, { "killswitch_off.ps1", "off.ps1" },
                 { "acceptance.ps1", "acceptance.ps1" }, { "restore.ps1", "restore.ps1" }, { "corehost.ps1", "corehost.ps1" },
                 { "browsers.ps1", "browsers.ps1" }, { "core_start.ps1", "core_start.ps1" }, { "quick.ps1", "quick.ps1" },
+                { "guard_service.cs", "guard_service.cs" },
             };
-            // New in this version and not in the guard dir yet (the checked core start, the quick actions): outdated
+            // New in this version and not in the guard dir yet (the checked core start, the quick actions, the guard service): outdated
             // too on a built-in install, where 更新自愈任务 copies them (an install of 0.15.0 or earlier cannot take them).
-            var added = new HashSet<string> { "core_start.ps1", "quick.ps1" };
+            var added = new HashSet<string> { "core_start.ps1", "quick.ps1", "guard_service.cs" };
             try
             {
                 var key = new StringBuilder();

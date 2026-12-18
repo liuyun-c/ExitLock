@@ -486,6 +486,11 @@ try {
     $dnsGw = 'error: ' + $_.Exception.Message
     $info8 += ('DNS and LAN checks could not run: ' + $_.Exception.Message)
 }
+# The guard service (guard_service.cs) speeds the watchdog up; the tasks above are what test 8 asks for.
+$guardSvc = Get-Service -Name 'ExitLockGuard' -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath (Join-Path $guard 'guard_service.cs')) {
+    $info8 += ('guard service: ' + $(if ($guardSvc) { [string]$guardSvc.Status } else { 'not set up yet (the watchdog sets it up within a minute)' }))
+}
 foreach ($infoLine in $info8) { Log ('INFO test 8: ' + $infoLine) }
 $t8 = $wfpOk -and $bypassOk -and $taskOk -and $repairOk -and $dnsOk -and $lanOk
 Add-Result 8 $t8 ("wfp=[" + $wfp + "] bypass=[" + $bypass + "] task=$taskOk repair=$repairOk oldFirewallRules=$oldRules dnsGateway=[" + $dnsGw + "] lan=[" + $lan + "]")

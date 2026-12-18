@@ -1432,6 +1432,96 @@ $wired = ($wd -match 'Import-WfpGuard \(Join-Path \$PSScriptRoot ''wfp\.cs''\) \
     ($wd -match 'Save-GoodPlan \$plan') -and ($ksText -match 'Save-GoodPlan \$plan')
 if ($got -eq $want -and $wired) { Write-Host 'PASS wfp.cs compiled once to a DLL in the guard dir; last plan kept' } else { Write-Host "FAIL wfp.cs DLL wired=$wired : $got"; $fail++ }
 
+# The guard service (scripts\guard_service.cs, corehost.ps1 Build-GuardService): compiled as C# 5 with
+# wfp.cs into a service exe; a source that does not compile gives the compiler's error, not an exe.
+# Its decisions: the watchdog's task at once when the filters are off outside a pause, after 8 s when
+# the core is gone, then further apart (15, 30, 60, 120 s); never within 5 s of the last run, a wake
+# or a network change after 20 s; nothing while protection is off. Wired into the install, the
+# watchdog's self-heal (step 3b), pause.ps1 -Helpers, the app's helper check, off.ps1, restore.ps1
+# and the app's own --wfp-remove.
+$gsDir = Join-Path ([IO.Path]::GetTempPath()) ('exitlock-guardsvc-' + $PID)
+Remove-Item -LiteralPath $gsDir -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path (Join-Path $gsDir 'bad') | Out-Null
+$gsCase = Join-Path $work 'guard-service.ps1'
+$body = @'
+param([string]$Scripts, [string]$Dir)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Scripts 'corehost.ps1')
+foreach ($f in 'guard_service.cs', 'wfp.cs') { Copy-Item -LiteralPath (Join-Path $Scripts $f) -Destination (Join-Path $Dir $f) }
+Copy-Item -LiteralPath (Join-Path $Scripts 'wfp.cs') -Destination (Join-Path $Dir 'bad\wfp.cs')
+[IO.File]::WriteAllText((Join-Path $Dir 'bad\guard_service.cs'), 'namespace X { class Y { void Z( } }')
+$src = Join-Path $Dir 'guard_service.cs'
+$exe = Join-Path $Dir 'guard-service.exe'
+$err = Build-GuardService $src $exe
+$badErr = Build-GuardService (Join-Path $Dir 'bad\guard_service.cs') (Join-Path $Dir 'bad\guard-service.exe')
+$hash = Get-GuardServiceSourceHash $src
+Add-Type -AssemblyName System.ServiceProcess
+$asm = [Reflection.Assembly]::LoadFrom($exe)
+$entry = $asm.EntryPoint.DeclaringType.FullName
+$isSvc = [ExitLockService.GuardService].IsSubclassOf([System.ServiceProcess.ServiceBase])
+$now = New-Object DateTime(2026, 12, 18, 12, 0, 0, [DateTimeKind]::Utc)
+function L([bool]$Off, [bool]$Paused, [bool]$Builtin, [bool]$CoreUp, [bool]$Known, [bool]$On) {
+    $l = New-Object ExitLockService.Look
+    $l.Off = $Off; $l.Paused = $Paused; $l.Builtin = $Builtin; $l.CoreUp = $CoreUp; $l.FiltersKnown = $Known; $l.FiltersOn = $On
+    return $l
+}
+function W($Look, [double]$Gone) { $w = [ExitLockService.Logic]::Wrong($Look, $Gone); if ($w) { $w } else { '-' } }
+$wrong = @(
+    (W $null 0),
+    (W (L $true $false $true $false $true $false) 60),
+    (W (L $false $false $true $true $true $false) 0),
+    (W (L $false $true $true $true $true $false) 0),
+    (W (L $false $false $true $false $true $true) 7),
+    (W (L $false $false $true $false $true $true) 8),
+    (W (L $false $true $true $false $true $false) 8),
+    (W (L $false $false $false $false $true $true) 60),
+    (W (L $false $false $true $true $false $false) 0)
+) -join ','
+$waits = @(0, 1, 2, 3, 4, 5, 40 | ForEach-Object { [ExitLockService.Logic]::WaitBefore($_) }) -join ','
+function D([string]$W, [bool]$Asked, [double]$Ago, [int]$Streak) {
+    $last = $(if ($Ago -lt -1e8) { [DateTime]::MinValue } else { $now.AddSeconds(-$Ago) })
+    if ([ExitLockService.Logic]::Due($W, $Asked, $now, $last, $Streak)) { '1' } else { '0' }
+}
+$due = @(
+    (D 'filters' $false -1e9 0), (D 'filters' $false 3 0), (D 'filters' $false 10 1), (D 'filters' $false 16 1),
+    (D 'core' $false 100 4), (D 'core' $false 130 4), (D '' $true 10 0), (D '' $true 21 0), (D '' $false -1e9 0), (D 'core' $false -3600 3)
+) -join ''
+$pause = @(
+    [ExitLockService.Logic]::PauseActive($now.AddMinutes(10).ToString('o'), $now),
+    [ExitLockService.Logic]::PauseActive($now.AddMinutes(-1).ToString('o'), $now),
+    [ExitLockService.Logic]::PauseActive($now.AddHours(25).ToString('o'), $now),
+    [ExitLockService.Logic]::PauseActive('soon', $now),
+    [ExitLockService.Logic]::PauseActive($null, $now)
+) -join ','
+$hostRead = ([ExitLockService.Logic]::IsBuiltin([string[]]@('# made by core_install.ps1', 'kind = builtin'))) -and -not ([ExitLockService.Logic]::IsBuiltin([string[]]@('kind=client'))) -and -not ([ExitLockService.Logic]::IsBuiltin($null))
+$procs = ([ExitLockService.Logic]::CoreProcs([string[]]@('coreproc=exitlock-mihomo', 'coreproc = other', 'coreproc=a b'))) -join '+'
+$none = ([ExitLockService.Logic]::CoreProcs($null)) -join '+'
+Write-Host ('GUARDSVC built=' + ($err -eq '' -and (Test-Path -LiteralPath $exe)) + ' bad=' + ($badErr -ne '' -and -not (Test-Path -LiteralPath (Join-Path $Dir 'bad\guard-service.exe'))) +
+    ' hash=' + ($hash -match '^[0-9a-f]{128}$') + ' entry=' + $entry + ' service=' + $isSvc + ' name=' + [ExitLockService.Logic]::Name +
+    ' wrong=' + $wrong + ' waits=' + $waits + ' due=' + $due + ' pause=' + $pause + ' host=' + $hostRead + ' procs=' + $procs + ' none=' + $none)
+'@
+[IO.File]::WriteAllText($gsCase, $body, (New-Object Text.UTF8Encoding($true)))
+$o = (& $ps51 -NoProfile -ExecutionPolicy Bypass -File $gsCase -Scripts (Join-Path (Split-Path $app -Parent) 'scripts') -Dir $gsDir 2>&1 | Out-String)
+$got = $(if ($o -match 'GUARDSVC (.+)') { $Matches[1].Trim() } else { 'error: ' + $o.Trim() })
+Remove-Item -LiteralPath $gsDir -Recurse -Force -ErrorAction SilentlyContinue
+$want = 'built=True bad=True hash=True entry=ExitLockService.GuardService service=True name=ExitLockGuard' +
+    ' wrong=-,-,filters,-,-,core,core,-,- waits=0,15,30,60,120,120,120 due=1001010101 pause=True,False,False,False,False' +
+    ' host=True procs=exitlock-mihomo+other none=exitlock-mihomo'
+$sd = Split-Path $app -Parent
+$gsText = @{}
+foreach ($f in 'scripts\killswitch_install.ps1', 'scripts\killswitch_watchdog.ps1', 'scripts\pause.ps1', 'scripts\killswitch_off.ps1', 'scripts\restore.ps1', 'app\Probe.cs', 'app\Program.cs') {
+    $gsText[$f] = [IO.File]::ReadAllText((Join-Path $sd $f), [Text.Encoding]::UTF8)
+}
+$gsWired = ($gsText['scripts\killswitch_install.ps1'] -match "@\('guard_service\.cs', 'guard_service\.cs'\)") -and
+    ($gsText['scripts\killswitch_install.ps1'] -match '(?s)Register-QuickTask.{0,600}Install-GuardService \$guard.{0,300}WARN: guard service not set up') -and
+    ($gsText['scripts\killswitch_watchdog.ps1'] -match '(?s)task registered/repaired.{0,900}Install-GuardService \$guard.{0,600}# 4\. What the filters stopped') -and
+    ($gsText['scripts\pause.ps1'] -match "@\('guard_service\.cs', 'guard_service\.cs'\)") -and
+    ($gsText['scripts\killswitch_off.ps1'] -match '(?s)function Stop-Watchdog.{0,1800}sc\.exe delete ExitLockGuard') -and
+    ($gsText['scripts\restore.ps1'] -match "sc\.exe delete ExitLockGuard") -and ($gsText['scripts\restore.ps1'] -match "'guard-service\.exe'") -and
+    ($gsText['app\Probe.cs'] -match '\{ "guard_service\.cs", "guard_service\.cs" \}') -and
+    ($gsText['app\Program.cs'] -match '"delete ExitLockGuard"')
+if ($got -eq $want -and $gsWired) { Write-Host 'PASS guard service: compiles to a service exe, its decisions, wired in' } else { Write-Host "FAIL guard service wired=$gsWired : $got"; $fail++ }
+
 # A redeploy that fails keeps protection that worked before (the plan before Apply, put back);
 # only with nothing before does it turn protection off. The helpers (off.ps1 first of all) are in
 # the guard dir before the filters go in, and the post-block checks are tried again.

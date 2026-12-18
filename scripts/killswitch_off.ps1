@@ -47,6 +47,15 @@ function Stop-Watchdog {
         Stop-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false -ErrorAction SilentlyContinue
     }
+    # The guard service (guard_service.cs), which runs the watchdog's task when the filters go: stopped
+    # and removed (its files stay; turning protection on sets it up again).
+    $svc = Get-Service -Name 'ExitLockGuard' -ErrorAction SilentlyContinue
+    if ($svc) {
+        Stop-Service -Name 'ExitLockGuard' -Force -ErrorAction SilentlyContinue
+        try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) } catch { }
+        & sc.exe delete ExitLockGuard | Out-Null
+        Log 'guard service stopped and removed'
+    }
 }
 
 Log ('killswitch off start' + $(if ($LegacyFirewallOnly) { ' (old Windows Firewall settings only)' } else { '' }))

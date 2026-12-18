@@ -528,6 +528,13 @@ namespace ExitLock
                     { UseShellExecute = false, CreateNoWindow = true }))
                         p.WaitForExit(15000);
                 }
+                // The guard service (scripts\guard_service.cs) runs the watchdog's task when the filters go.
+                foreach (string sc in new[] { "stop ExitLockGuard", "delete ExitLockGuard" })
+                {
+                    using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("sc.exe", sc)
+                    { UseShellExecute = false, CreateNoWindow = true }))
+                        p.WaitForExit(20000);
+                }
                 int n = ExitLockWfp.Guard.Remove();
                 ExitLockWfp.State s = ExitLockWfp.Guard.Read();
                 bool gone = s.Known && !s.SubLayer && s.Filters == 0 && s.BootFilters == 0;

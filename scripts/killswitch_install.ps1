@@ -110,12 +110,13 @@ $allowFile = Join-Path $guard 'firewall-allow-original.json'
 # the app sees ExitLock as set up. Those new here are removed again if this first install fails.
 $helpers = @(@('wfp.cs', 'wfp.cs'), @('killswitch_watchdog.ps1', 'watchdog.ps1'), @('killswitch_off.ps1', 'off.ps1'),
              @('acceptance.ps1', 'acceptance.ps1'), @('corehost.ps1', 'corehost.ps1'), @('restore.ps1', 'restore.ps1'),
-             @('browsers.ps1', 'browsers.ps1'), @('core_start.ps1', 'core_start.ps1'), @('quick.ps1', 'quick.ps1'))
+             @('browsers.ps1', 'browsers.ps1'), @('core_start.ps1', 'core_start.ps1'), @('quick.ps1', 'quick.ps1'),
+             @('guard_service.cs', 'guard_service.cs'))
 $newHelpers = @()
 foreach ($h in $helpers) {
     $from = Join-Path $PSScriptRoot $h[0]
     $to = Join-Path $guard $h[1]
-    if (($h[0] -eq 'restore.ps1' -or $h[0] -eq 'browsers.ps1' -or $h[0] -eq 'core_start.ps1' -or $h[0] -eq 'quick.ps1') -and -not (Test-Path -LiteralPath $from)) { continue }
+    if (($h[0] -eq 'restore.ps1' -or $h[0] -eq 'browsers.ps1' -or $h[0] -eq 'core_start.ps1' -or $h[0] -eq 'quick.ps1' -or $h[0] -eq 'guard_service.cs') -and -not (Test-Path -LiteralPath $from)) { continue }
     if (-not (Test-Path -LiteralPath $to)) { $newHelpers += $to }
     try { Copy-Item -LiteralPath $from -Destination $to -Force } catch { Fail ('could not copy ' + $h[0] + ' to the guard dir: ' + $_) }
 }
@@ -205,6 +206,12 @@ try {
     if ($UserSid) {
         try { if (Register-QuickTask $UserSid) { Log 'quick-actions task registered' } } catch { Log ('WARN: quick-actions task not registered: ' + $_) }
     }
+    # The guard service (guard_service.cs): runs the watchdog within seconds when the filters or the core
+    # are gone. Protection does not hang on it: without it the tasks above still run every minute.
+    try {
+        $m = Install-GuardService $guard
+        Log $(if ($m) { $m } else { 'guard service up to date' })
+    } catch { Log ('WARN: guard service not set up (the watchdog still runs every minute): ' + $_) }
 
     Save-GoodPlan $plan
     Remove-Item -LiteralPath (Join-Path $guard 'off.flag') -Force -ErrorAction SilentlyContinue

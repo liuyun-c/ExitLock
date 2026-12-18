@@ -620,3 +620,130 @@ function Read-GoodPlan([string]$Path = $GoodPlanFile) {
         return $p
     } catch { return $null }
 }
+
+# The guard service (guard_service.cs): a Windows service, LocalSystem, that runs the watchdog's own
+# task within seconds when the filters are gone outside a pause or the core has ended, not at the
+# task's next minute. Compiled here with wfp.cs into guard-service.exe in the admin-only guard dir;
+# guard-service.hash names the sources it was built from. It takes no request from other programs.
+# killswitch_install.ps1 and the watchdog (step 3) set it up, off.ps1 and restore.ps1 remove it.
+$GuardServiceName = 'ExitLockGuard'
+# The SHA-256 of guard_service.cs and of the wfp.cs beside it, together ('' when either cannot be read).
+function Get-GuardServiceSourceHash([string]$Source) {
+    $wfp = Join-Path (Split-Path -Parent $Source) 'wfp.cs'
+    try {
+        $a = [string](Get-FileHash -LiteralPath $Source -Algorithm SHA256 -ErrorAction Stop).Hash
+        $b = [string](Get-FileHash -LiteralPath $wfp -Algorithm SHA256 -ErrorAction Stop).Hash
+        return ($a + $b).ToLowerInvariant()
+    } catch { return '' }
+}
+# Compiles $Source with the wfp.cs beside it into $Exe (the compiler Add-Type uses, C# 5, as
+# Build-WfpDll does). '' when the exe is there, else what went wrong (the first compiler errors).
+function Build-GuardService([string]$Source, [string]$Exe) {
+    $wfp = Join-Path (Split-Path -Parent $Source) 'wfp.cs'
+    try {
+        $opt = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+        $opt['CompilerVersion'] = 'v4.0'
+        $cp = [Microsoft.CSharp.CSharpCodeProvider]::new($opt)
+        $p = New-Object System.CodeDom.Compiler.CompilerParameters
+        $p.GenerateExecutable = $true
+        $p.GenerateInMemory = $false
+        $p.IncludeDebugInformation = $false
+        $p.OutputAssembly = $Exe
+        $p.MainClass = 'ExitLockService.GuardService'
+        $p.CompilerOptions = '/optimize+ /platform:anycpu'
+        $p.TempFiles = New-Object System.CodeDom.Compiler.TempFileCollection((Split-Path -Parent $Exe), $false)
+        foreach ($a in 'System.dll', 'System.Core.dll', 'System.ServiceProcess.dll') { [void]$p.ReferencedAssemblies.Add($a) }
+        $r = $cp.CompileAssemblyFromFile($p, [string[]]@($Source, $wfp))
+        if ($r.Errors.HasErrors) { return ((@($r.Errors | Where-Object { -not $_.IsWarning } | Select-Object -First 3 | ForEach-Object { [string]$_ })) -join '; ') }
+        if (-not (Test-Path -LiteralPath $Exe)) { return 'no exe written' }
+        return ''
+    } catch {
+        return [string]$_.Exception.Message
+    }
+}
+# The guard service as this version has it, from guard_service.cs in $Dir: built again when its
+# sources changed, registered when missing (LocalSystem, automatic start, started again by Windows
+# when it ends), started when it does not run. Returns what it did ('' for nothing); throws when it
+# could not. A build that failed is not tried again for the same sources within the hour.
+function Install-GuardService([string]$Dir = 'C:\Program Files\ExitLock') {
+    $source = Join-Path $Dir 'guard_service.cs'
+    if (-not (Test-Path -LiteralPath $source)) { return '' }
+    $exe = Join-Path $Dir 'guard-service.exe'
+    $hashFile = Join-Path $Dir 'guard-service.hash'
+    $failFile = Join-Path $Dir 'guard-service-failed.txt'
+    $want = Get-GuardServiceSourceHash $source
+    if (-not $want) { throw 'guard_service.cs or wfp.cs cannot be read' }
+    $did = @()
+    $have = ''
+    try { $have = ([IO.File]::ReadAllText($hashFile)).Trim() } catch { }
+    $svc = Get-Service -Name $GuardServiceName -ErrorAction SilentlyContinue
+    if ($have -ne $want -or -not (Test-Path -LiteralPath $exe)) {
+        $lastFail = ''
+        try {
+            $f = @([IO.File]::ReadAllLines($failFile))
+            if ($f.Count -ge 2 -and $f[0] -eq $want -and ([datetime]::UtcNow - [datetime]::Parse($f[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()).TotalMinutes -lt 60) {
+                $lastFail = $(if ($f.Count -ge 3) { $f[2] } else { 'see guard-service-failed.txt' })
+            }
+        } catch { }
+        if ($lastFail) { throw ('not built again: it failed less than an hour ago (' + $lastFail + ')') }
+        $tmp = Join-Path $Dir ('guard-service.' + $PID + '.tmp.exe')
+        $err = Build-GuardService $source $tmp
+        if ($err) {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            try { [IO.File]::WriteAllLines($failFile, [string[]]@($want, [datetime]::UtcNow.ToString('o'), $err), (New-Object Text.UTF8Encoding($false))) } catch { }
+            throw ('guard_service.cs did not compile: ' + $err)
+        }
+        Remove-Item -LiteralPath $failFile -Force -ErrorAction SilentlyContinue
+        $wasRunning = $svc -and $svc.Status -ne 'Stopped'
+        if ($wasRunning) {
+            Stop-Service -Name $GuardServiceName -Force -ErrorAction SilentlyContinue
+            try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) } catch { }
+        }
+        try {
+            Move-Item -LiteralPath $tmp -Destination $exe -Force
+        } catch {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            if ($wasRunning) { Start-Service -Name $GuardServiceName -ErrorAction SilentlyContinue }
+            throw ('guard-service.exe not replaced: ' + $_.Exception.Message)
+        }
+        [IO.File]::WriteAllText($hashFile, $want, (New-Object Text.UTF8Encoding($false)))
+        $did += 'built'
+    }
+    $bin = '"' + $exe + '"'
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $GuardServiceName
+    if ($svc) {
+        # Set up otherwise (another program, an older version): removed and registered again.
+        $reg = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+        if (-not $reg -or [string]$reg.ImagePath -ne $bin -or [string]$reg.ObjectName -ne 'LocalSystem' -or [int]$reg.Start -ne 2) {
+            [void](Remove-GuardService)
+            $svc = $null
+            $did += 'removed (set up otherwise)'
+        }
+    }
+    if (-not $svc) {
+        New-Service -Name $GuardServiceName -BinaryPathName $bin -DisplayName 'ExitLock Guard' -StartupType Automatic `
+            -Description 'ExitLock: runs the kill switch watchdog within seconds when its filters or the core are gone' | Out-Null
+        $did += 'registered'
+        & sc.exe failure $GuardServiceName reset= 86400 actions= restart/5000/restart/10000/restart/60000 | Out-Null
+    }
+    $svc = Get-Service -Name $GuardServiceName -ErrorAction Stop
+    if ($svc.Status -ne 'Running') {
+        Start-Service -Name $GuardServiceName -ErrorAction Stop
+        try { $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(20)) } catch { throw ('the guard service did not start within 20 s (' + $svc.Status + ')') }
+        $did += 'started'
+    }
+    if ($did.Count -eq 0) { return '' }
+    return ('guard service ' + ($did -join ', '))
+}
+# Stops the guard service and removes its registration (its files stay; restore.ps1 removes them).
+# $true when there was one.
+function Remove-GuardService {
+    $svc = Get-Service -Name $GuardServiceName -ErrorAction SilentlyContinue
+    if (-not $svc) { return $false }
+    if ($svc.Status -ne 'Stopped') {
+        Stop-Service -Name $GuardServiceName -Force -ErrorAction SilentlyContinue
+        try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20)) } catch { }
+    }
+    & sc.exe delete $GuardServiceName | Out-Null
+    return $true
+}

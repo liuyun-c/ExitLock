@@ -53,16 +53,17 @@ if ($Helpers -and -not $builtin) { Fail 'this install still guards the core of 0
 
 # The watchdog in the guard dir must know about pauses (an install before 0.7 has one that does
 # not, and it would put the filters straight back): bring it and its wfp.cs up to this version, and
-# the other helpers deploy copies there (the app's 更新自愈任务 compares the same nine files).
+# the other helpers deploy copies there (the app's 更新自愈任务 compares the same ten files; the watchdog run below sets up the guard service).
 $pairs = @()
 if ($builtin) { $pairs = @(@('killswitch_watchdog.ps1', 'watchdog.ps1'), @('wfp.cs', 'wfp.cs'), @('killswitch_off.ps1', 'off.ps1'),
            @('acceptance.ps1', 'acceptance.ps1'), @('restore.ps1', 'restore.ps1'), @('corehost.ps1', 'corehost.ps1'),
-           @('browsers.ps1', 'browsers.ps1'), @('core_start.ps1', 'core_start.ps1'), @('quick.ps1', 'quick.ps1')) }
+           @('browsers.ps1', 'browsers.ps1'), @('core_start.ps1', 'core_start.ps1'), @('quick.ps1', 'quick.ps1'),
+           @('guard_service.cs', 'guard_service.cs')) }
 foreach ($pair in $pairs) {
     $from = Join-Path $PSScriptRoot $pair[0]
     $to = Join-Path $guard $pair[1]
     if (-not (Test-Path -LiteralPath $from)) {
-        if ($pair[0] -eq 'restore.ps1' -or $pair[0] -eq 'browsers.ps1' -or $pair[0] -eq 'core_start.ps1' -or $pair[0] -eq 'quick.ps1') { continue } # (deploy copies them only when they are there too)
+        if ($pair[0] -eq 'restore.ps1' -or $pair[0] -eq 'browsers.ps1' -or $pair[0] -eq 'core_start.ps1' -or $pair[0] -eq 'quick.ps1' -or $pair[0] -eq 'guard_service.cs') { continue } # (deploy copies them only when they are there too)
         Fail ('missing next to this script: ' + $pair[0])
     }
     if (-not (Test-Path -LiteralPath $to) -or (Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $to).Hash) {

@@ -319,8 +319,9 @@ function Test-10Builtin {
 }
 
 # Test 13: the built-in core's process ended without warning, as in a
-# crash. Nothing may go out while it is gone, and the watchdog (every minute) has to start it again
-# by itself: this test starts it only when that has not happened within 150 s, and fails then.
+# crash. Nothing may go out while it is gone, and the watchdog has to start it again by itself (the
+# guard service runs it about 8 s after the core went; without the service, the task every minute):
+# this test starts it only when that has not happened within 150 s, and fails then.
 function Test-13 {
     Log 'TEST13 start'
     if (-not (Test-Admin)) { Log 'TEST13 SKIP not admin'; return $false }
