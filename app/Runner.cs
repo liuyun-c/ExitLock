@@ -450,6 +450,29 @@ namespace ExitLock
             };
         }
 
+        /// <summary>
+        /// 局域网网关: the Windows Firewall rule that lets devices on the local network reach the core's LAN
+        /// port (scripts\lan_gateway.ps1); <paramref name="port"/> 0 takes the rule away. The port itself
+        /// comes and goes with the core's config (LanGateway.Refresh), without the administrator prompt.
+        /// </summary>
+        public static ScriptAction LanGateway(int port, string phone)
+        {
+            bool on = port > 0;
+            return new ScriptAction
+            {
+                Key = "lan-gateway", Title = on ? L.T("开启局域网网关", "Turn the LAN gateway on") : L.T("关闭局域网网关", "Turn the LAN gateway off"),
+                Script = RepoScript("lan_gateway.ps1"), Args = on ? "-Port " + port : "-Off", Elevated = true,
+                Running = on ? L.T("正在为局域网网关添加 Windows 防火墙规则…", "Adding the LAN gateway's Windows Firewall rule…")
+                             : L.T("正在删除局域网网关的 Windows 防火墙规则…", "Removing the LAN gateway's Windows Firewall rule…"),
+                Success = on ? L.T("局域网网关已开启。在手机上连同一个 Wi-Fi，把这个 Wi-Fi 的代理改成「手动」，填：\n", "The LAN gateway is on. On the phone, join the same Wi-Fi and set that Wi-Fi's proxy to Manual with:\n") + phone +
+                               L.T("\n日志里有 NOTE 说网络是公用网络时，手机连不上：在 Windows 设置 → 网络和 Internet 里把这个网络的类型改成「专用网络」。",
+                                   "\nIf the log has a NOTE that the network is Public, the phone cannot connect: in Windows Settings → Network & internet, set this network's type to Private.")
+                             : L.T("局域网网关已关闭，防火墙规则已删除。", "The LAN gateway is off and its firewall rule is gone."),
+                Failure = on ? L.T("防火墙规则没有添加，局域网网关保持关闭。请查看日志中的 FAIL 行。", "The firewall rule was not added, so the LAN gateway stays off. See the FAIL lines in the log.")
+                             : L.T("防火墙规则没有删除；局域网端口已经关闭，手机已连不上。请查看日志。", "The firewall rule was not removed; the LAN port is already closed, so no phone can connect. See the log."),
+            };
+        }
+
         /// <param name="listFile">one full .exe path per line; empty for none</param>
         public static ScriptAction DirectApps(string listFile)
         {

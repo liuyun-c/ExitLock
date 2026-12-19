@@ -712,6 +712,7 @@ namespace ExitLock
             }
             ai.Add(services);
             col.Controls.Add(ai);
+            FillLanGateway(col, w);
             FillCore(col, w);
 
             var deploy = new Section(w, L.T("部署", "Setup"));

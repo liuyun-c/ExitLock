@@ -466,6 +466,8 @@ namespace ExitLock
                 string text = ComposeBuiltin(profile, BuiltinSecret(), Current.MixedPort);
                 // the residentials HTTP was confirmed for (ResidentialHttp)
                 text = ResidentialHttp.Apply(text, new ProfileEditor(profilePath, bytes), ResidentialHttp.Confirmed());
+                // the LAN gateway's port, when it is on (LanGateway)
+                text = LanGateway.ApplyNow(text);
                 lock (ConfigGate)
                 {
                     if (!string.Equals(Path.GetFullPath(profilePath), Path.GetFullPath(BuiltinProfilePath), StringComparison.OrdinalIgnoreCase))

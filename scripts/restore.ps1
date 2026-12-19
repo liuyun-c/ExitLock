@@ -354,6 +354,8 @@ if ($hadAutostart) {
         Log 'Clash Verge started'
     }
 }
+# The LAN gateway's inbound rule for the core (lan_gateway.ps1), if it was turned on.
+Get-NetFirewallRule -Name 'ExitLockLanGateway' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $guardDir 'core') -Recurse -Force -ErrorAction SilentlyContinue
 Log 'ExitLock core removed; its profile stays in C:\ProgramData\ExitLock\core'
 Log 'restore OK'

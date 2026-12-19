@@ -1094,6 +1094,16 @@ $lw = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\lookb
 if ($lw.Contains('const TOKEN = "__EXITLOCK_TOKEN__";') -and $bp.Contains("'lookback-worker.js'")) { Write-Host "PASS lookback-worker.js carries the key placeholder and ships with the release" }
 else { Write-Host "FAIL lookback-worker.js lost its key placeholder, or build.ps1 does not ship it"; $fail++ }
 
+# The LAN gateway's firewall rule (scripts\lan_gateway.ps1): inbound, TCP, only from the local subnet and only on
+# private and domain networks, for the built-in core alone; restore.ps1 takes it away with the rest.
+$lg = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\lan_gateway.ps1'))
+$rs = [IO.File]::ReadAllText((Join-Path (Split-Path $app -Parent) 'scripts\restore.ps1'), [Text.Encoding]::UTF8)
+if ($lg.Contains('-Direction Inbound') -and $lg.Contains('-Protocol TCP') -and $lg.Contains('-RemoteAddress LocalSubnet') -and $lg.Contains('-Profile Private, Domain') -and
+    $lg.Contains('-Program $exe') -and -not $lg.Contains('-Profile Any') -and $rs.Contains("Get-NetFirewallRule -Name 'ExitLockLanGateway'") -and $lg.Contains("'ExitLockLanGateway'")) {
+    Write-Host "PASS lan_gateway.ps1 opens the core's LAN port to the local subnet on private networks only, and restore removes it"
+}
+else { Write-Host "FAIL lan_gateway.ps1 firewall rule is wider than the local subnet and private networks, or restore.ps1 leaves it"; $fail++ }
+
 # Program folder permissions: a release-like folder that Authenticated Users may change. The app's
 # check and harden_appdir.ps1 must agree; the fix runs without admin rights here (we own the folder).
 $aclDir = Join-Path $work 'ExitLock-acl'

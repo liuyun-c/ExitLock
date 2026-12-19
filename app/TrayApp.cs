@@ -169,6 +169,9 @@ namespace ExitLock
             ThreadPool.QueueUserWorkItem(_ => Shell.RepairShortcuts());
             // then each residential tried both ways (HTTP asks once, SOCKS5 three times); the core may still be starting
             ThreadPool.QueueUserWorkItem(_ => { CoreHost.DropStoredFakeIp(); Thread.Sleep(5000); ResidentialHttp.Check(3); });
+            // the LAN gateway on this PC's address now (it may have changed since the last start), and when it changes
+            ThreadPool.QueueUserWorkItem(_ => { string err = LanGateway.Refresh(); if (err != null) App.Log("LAN gateway: " + err); });
+            LanGateway.Watch();
             ShowOnTaskbar(0);
         }
 
@@ -2033,6 +2036,59 @@ namespace ExitLock
             ShowStatus();
             _form.OpenRunner(_runner);
             return true;
+        }
+
+        /// <summary>
+        /// 设置 → 局域网网关 → 开启: a password made the first time, the firewall rule put in place (the
+        /// administrator prompt), then the core's config given the port on this PC's address. Declined or
+        /// failed, it stays off. <paramref name="done"/> runs on the UI thread at the end.
+        /// </summary>
+        public void LanGatewayOn(IWin32Window owner, Action done)
+        {
+            string ip = LanGateway.LanAddress();
+            if (ip == null)
+            {
+                Dialog.Show(owner, L.T("这台电脑现在没有局域网地址（10.x、172.16-31.x 或 192.168.x），局域网网关只在家里或办公室的局域网里开启。", "This PC has no local-network address now (10.x, 172.16-31.x or 192.168.x); the LAN gateway opens only on a home or office network."),
+                    "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            LanGateway.Settings s = LanGateway.Read();
+            if (!LanGateway.PasswordOk(s.Password)) s.Password = LanGateway.NewPassword();
+            if (s.Port == CoreApi.MixedPort) s.Port = s.Port == LanGateway.DefaultPort ? LanGateway.DefaultPort - 1 : LanGateway.DefaultPort;
+            s.On = false;
+            LanGateway.Save(s); // the password now, so the page can show it; on only once the rule is there
+            RunAction(ScriptAction.LanGateway(s.Port, LanGateway.PhoneText(ip, s)), owner, code =>
+            {
+                if (code == 0)
+                {
+                    LanGateway.Settings now = LanGateway.Read();
+                    now.On = true;
+                    LanGateway.Save(now);
+                    string err = LanGateway.Refresh();
+                    if (err != null) Balloon(8000, L.T("局域网网关", "LAN gateway"), err, ToolTipIcon.Warning);
+                }
+                if (done != null) done();
+            });
+        }
+
+        /// <summary>局域网网关 → 关闭: the port out of the core's config at once, then the firewall rule removed (the prompt).</summary>
+        public void LanGatewayOff(IWin32Window owner, Action done)
+        {
+            LanGateway.Settings s = LanGateway.Read();
+            s.On = false;
+            LanGateway.Save(s);
+            string err = LanGateway.Refresh();
+            if (err != null) Balloon(8000, L.T("局域网网关", "LAN gateway"), err, ToolTipIcon.Warning);
+            if (!RunAction(ScriptAction.LanGateway(0, ""), owner, code => { if (done != null) done(); }) && done != null) done();
+        }
+
+        /// <summary>局域网网关 → 换密码: a new password in the core's config at once (no prompt); phones must be given it.</summary>
+        public string LanGatewayNewPassword()
+        {
+            LanGateway.Settings s = LanGateway.Read();
+            s.Password = LanGateway.NewPassword();
+            LanGateway.Save(s);
+            return LanGateway.Refresh();
         }
 
         /// <summary>

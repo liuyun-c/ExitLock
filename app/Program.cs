@@ -1277,6 +1277,7 @@ namespace ExitLock
             OneBoxChecks(check); // Program.OneBoxChecks.cs
             VpsChecks(check); // Program.VpsChecks.cs
             LookbackChecks(check); // Program.LookbackChecks.cs
+            LanChecks(check); // Program.LanChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 
