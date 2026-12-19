@@ -1278,6 +1278,7 @@ namespace ExitLock
             VpsChecks(check); // Program.VpsChecks.cs
             LookbackChecks(check); // Program.LookbackChecks.cs
             LanChecks(check); // Program.LanChecks.cs
+            FriendChecks(check); // Program.FriendChecks.cs
             return (bad.Count == 0 ? "PASS " : "FAIL ") + n + " checks" + (bad.Count > 0 ? ": " + string.Join("; ", bad) : "");
         }
 

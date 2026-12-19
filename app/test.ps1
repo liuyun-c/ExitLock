@@ -2003,6 +2003,7 @@ $cjkAllow = @{
     'Probe.cs'            = @('FirewallSource')                        # a marker for the diagnostics, never shown
     'TrayApp.cs'          = @('FirewallSource ==')
     'Shell.cs'            = @('EmergencyShortcutName = "')             # the desktop shortcut's file name
+    'FriendPack.cs'       = @('\\r\\n" \+')                          # the note in the friend's zip, in both languages
     'CoreHost.cs'         = @('written by ExitLock from profile\.yaml') # a comment line in the composed YAML
     'Widgets.cs'          = @('new Pill\("')                           # measures a Chinese character's height
     'History.cs'          = @('string\[\] w = \{', 'd\.Month \+ "', 'History\.Duration\(d\.Running\)', '" \+ cuts\.Count \+ "', '\+ d\.Leaks \+ "') # Chinese branch of if (L.English)

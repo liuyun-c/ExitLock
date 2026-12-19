@@ -82,6 +82,7 @@ namespace ExitLock
         Section _jumpBox, _resBox;
         Label _lblJ1;
         Section _importBox;
+        static string FriendImportText { get { return L.T("导入朋友给的节点…", "Import the nodes from your friend…"); } }
         static string ImportTitle { get { return L.T("从其他电脑迁移（可选）", "From another PC (optional)"); } }
         BackupContent _imported;   // 从迁移文件导入: its profile is written instead of one built from the boxes
         bool _carried;             // _imported is this PC's current profile (set up again), not a migration file
@@ -877,6 +878,13 @@ namespace ExitLock
             import.Add(importRow);
             _lbImport = Hint(import);
             p.Controls.Add(import);
+            // 给朋友的安装包: the friend's nodes next to the exe; one click and the password instead of the links
+            if (FriendPack.Found() != null)
+            {
+                _btnImport.Text = FriendImportText;
+                SetCheck(_lbImport, null, L.T("找到了朋友给你的节点（" + FriendPack.NodesFile + "）：点上面的按钮，输入朋友另外告诉你的密码，就不用填写上方信息。",
+                                              "Found the nodes from your friend (" + FriendPack.NodesFile + "): click the button above and type the password your friend told you; the boxes above are not needed then."));
+            }
 
             var privacy = new StatusLine(_cw) { AutoHide = false };
             privacy.Set(Mark.Info, L.T("以上信息仅保存在本机（代理配置文件，订阅地址另存于 ExitLock 的数据文件夹），不会上传，也不会出现在诊断包中。", "These details stay on this PC (in the proxy profile; a subscription address in ExitLock's data folder); they are never uploaded and never appear in diagnostics."));
@@ -947,7 +955,7 @@ namespace ExitLock
         void ImportBackup()
         {
             if (_preview) return;
-            BackupContent c = Backup.ImportInteractive(this);
+            BackupContent c = Backup.ImportInteractive(this, _carried || _imported == null ? FriendPack.Found() : null);
             if (c != null) UseImport(c);
         }
 
@@ -975,7 +983,7 @@ namespace ExitLock
             _importBox.Title = ImportTitle;
             _installed = false;
             _lbImport.Set(null, "");
-            _btnImport.Text = L.T("从迁移文件导入…", "Import a migration file…");
+            _btnImport.Text = FriendPack.Found() != null ? FriendImportText : L.T("从迁移文件导入…", "Import a migration file…");
             _btnImportClear.Visible = false;
             AutoPickMode();
             ShowNodeBoxes();

@@ -726,6 +726,13 @@ namespace ExitLock
             deploy.Add(Setting(dw, L.T("换机迁移", "Move to another PC"),
                 L.T("将节点、住宅和直连程序导出为加密文件，在新电脑的部署向导中导入。", "Exports the nodes, residentials and direct programs to an encrypted file for the setup wizard on the new PC."),
                 export, false));
+            // 给朋友的安装包 (FriendPack.cs): this version and the nodes, sealed with a password
+            FlatButton friend = Btn(L.T("生成安装包…", "Make a package…"), ButtonKind.Secondary, Theme.GlyphPackage, () => FriendPack.ExportInteractive(this));
+            friend.Enabled = _app != null && local != null && local.Deployed && Paths.RootDir != null;
+            deploy.Add(Setting(dw, L.T("给朋友的安装包", "Package for a friend"),
+                L.T("把这个版本的 ExitLock 和你的节点打成一个压缩包，节点用密码加密。朋友解压运行，在部署向导里输入密码即可，不用再贴链接。不含直连程序、日志和设置。",
+                    "Packs this version of ExitLock and your nodes into one zip, the nodes encrypted with a password. Your friend unzips it, runs it and types the password in the setup wizard; no links to paste. No direct programs, logs or settings go in."),
+                friend, false));
             // 程序文件夹权限: only when other accounts can change the folder (or the check failed).
             FolderAcl.Result folder = _l != null ? _l.Folder : null;
             if (folder != null && (folder.Error != null || folder.Writers.Count > 0))

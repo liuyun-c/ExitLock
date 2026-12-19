@@ -197,10 +197,14 @@ namespace ExitLock
             }
         }
 
-        /// <summary>The wizard's 从迁移文件导入: asks for the file and its password. Null when cancelled.</summary>
-        public static BackupContent ImportInteractive(IWin32Window owner)
+        /// <summary>
+        /// The wizard's 从迁移文件导入: asks for the file (unless <paramref name="known"/>, the nodes a friend
+        /// packed next to the exe) and its password. Null when cancelled.
+        /// </summary>
+        public static BackupContent ImportInteractive(IWin32Window owner, string known = null)
         {
-            string path;
+            string path = known;
+            if (path == null)
             using (var d = new OpenFileDialog
             {
                 Title = L.T("选择迁移文件", "Pick the migration file"),
@@ -216,7 +220,8 @@ namespace ExitLock
             catch (Exception e) { Dialog.Show(owner, e.Message, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return null; }
             while (true)
             {
-                string pw = PasswordForm.Ask(owner, L.T("导入迁移文件", "Import a migration file"), Path.GetFileName(path), false);
+                string pw = PasswordForm.Ask(owner, known != null ? L.T("导入朋友给的节点", "Import the nodes from your friend") : L.T("导入迁移文件", "Import a migration file"),
+                    known != null ? L.T("输入朋友另外告诉你的密码。", "Type the password your friend told you separately.") : Path.GetFileName(path), false);
                 if (pw == null) return null;
                 try
                 {
