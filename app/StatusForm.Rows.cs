@@ -149,11 +149,11 @@ namespace ExitLock
                 if (_app == null) return;
                 bool autoOnly = !r.OfferTaipei;
                 if (Dialog.Show(this, (autoOnly
-                            ? L.T("关闭 Windows 的「自动设置时区」？\n\n开着时 Windows 可能根据位置自动把时区改回北京时间（网页读到 Asia/Shanghai）。当前时区保持不变。\n\n",
+                            ? L.T("关闭 Windows 的「自动设置时区」？\n\n开启时，Windows 可能根据位置自动将时区改回北京时间（网页读到 Asia/Shanghai）。当前时区保持不变。\n\n",
                                   "Turn off Windows' Set time zone automatically?\n\nWhile it is on, Windows may put Beijing time back by itself (pages read Asia/Shanghai). The current zone stays.\n\n")
-                            : L.T("将 Windows 的时区改为台北时间（UTC+08:00），并关闭「自动设置时区」？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。自动设置时区开着时 Windows 可能自动改回北京时间，所以一并关闭。\n\n",
+                            : L.T("将 Windows 的时区改为台北时间（UTC+08:00），并关闭「自动设置时区」？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。「自动设置时区」开启时，Windows 可能自动改回北京时间，因此一并关闭。\n\n",
                                   "Set Windows to Taipei time (UTC+08:00) and turn off Set time zone automatically?\n\nThe clock stays the same; pages read the zone as Asia/Taipei instead of Asia/Shanghai. While automatic time zone is on, Windows may put Beijing time back, so it goes off too.\n\n")) +
-                        L.T("「自动设置时间」（时钟同步）保持开启。设置中的「恢复到部署前」会还原原来的时区设置。接下来将弹出管理员确认（UAC）。",
+                        L.T("「自动设置时间」（时钟同步）保持开启。设置中的「恢复到部署前」将还原原来的时区设置。接下来将弹出管理员确认（UAC）。",
                             "Set time automatically (the clock's sync) stays on. Restore the pre-install state (Settings) puts the old time zone settings back. Windows asks for administrator approval (UAC) next."),
                         autoOnly ? L.T("ExitLock · 关闭自动设置时区？", "ExitLock · Turn off automatic time zone?") : L.T("ExitLock · 改为台北时区", "ExitLock · Use Taipei time"),
                         MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1,
@@ -161,7 +161,7 @@ namespace ExitLock
                 _app.RunAction(ScriptAction.TimeZoneFix(autoOnly), this);
                 return;
             }
-            if (Dialog.Show(this, L.T("将 Windows 的时区改为台北时间（UTC+08:00）？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。以后可在 Windows 设置 → 时间和语言 → 日期和时间 中改回。",
+            if (Dialog.Show(this, L.T("将 Windows 的时区改为台北时间（UTC+08:00）？\n\n时间显示不变，网页读到的时区由 Asia/Shanghai 变为 Asia/Taipei。之后可在 Windows 设置 → 时间和语言 → 日期和时间中改回。",
                                       "Set Windows to Taipei time (UTC+08:00)?\n\nThe clock stays the same; pages read the zone as Asia/Taipei instead of Asia/Shanghai. Windows Settings → Time & language → Date & time changes it back."),
                     L.T("ExitLock · 改为台北时区", "ExitLock · Use Taipei time"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button1, L.T("改为台北时区", "Use Taipei time"), L.T("取消", "Cancel")) != DialogResult.OK) return;
@@ -283,7 +283,7 @@ namespace ExitLock
             if (_langFixShown == want) return;
             _langFixShown = want;
             _langFix.Visible = want != 0;
-            if (want != 0) _langFix.Text = want == 1 ? L.T("把英语设为首选…", "Put English first…") : L.T("改回原来的语言…", "Put the languages back…");
+            if (want != 0) _langFix.Text = want == 1 ? L.T("将英语设为首选…", "Put English first…") : L.T("恢复原来的语言…", "Put the languages back…");
         }
 
         /// <summary>The language button: English first (or back), elevated, only after the dialog says what changes.</summary>
@@ -293,19 +293,19 @@ namespace ExitLock
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             if (_langFixShown == 2)
             {
-                if (Dialog.Show(this, L.T("把 Chrome、Edge、Brave 和 Firefox 的首选语言改回 ExitLock 修改之前的设置？浏览器重启后生效。接下来将弹出管理员确认（UAC）。",
+                if (Dialog.Show(this, L.T("将 Chrome、Edge、Brave 和 Firefox 的首选语言恢复为 ExitLock 修改之前的设置？浏览器重启后生效。接下来将弹出管理员确认（UAC）。",
                                           "Put the first language of Chrome, Edge, Brave and Firefox back to what it was before ExitLock changed it? It applies after a browser restart. Windows asks for administrator approval (UAC) next."),
-                        L.T("ExitLock · 改回原来的语言？", "ExitLock · Put the languages back?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
-                        MessageBoxDefaultButton.Button1, L.T("改回", "Put back"), L.T("取消", "Cancel")) != DialogResult.OK) return;
+                        L.T("ExitLock · 恢复原来的语言？", "ExitLock · Put the languages back?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button1, L.T("恢复", "Put back"), L.T("取消", "Cancel")) != DialogResult.OK) return;
                 _app.RunAction(ScriptAction.LanguageEnglish(appData, true), this);
                 return;
             }
-            if (Dialog.Show(this, L.T("把英语设为浏览器的首选语言，网站读到的语言与海外出口一致：\n\n", "Put English first in the browsers, so sites read a language that fits the overseas exit:\n\n") +
+            if (Dialog.Show(this, L.T("将浏览器的首选语言设为英语，使网站读到的语言与海外出口一致：\n\n", "Put English first in the browsers, so sites read a language that fits the overseas exit:\n\n") +
                                   L.T("• Chrome、Edge、Brave：设置策略，首选语言为 en-US、en（浏览器设置中会显示「由你的组织管理」）\n", "• Chrome, Edge and Brave: a policy with en-US, en as the languages (their settings show it as managed by your organization)\n") +
                                   L.T("• Firefox：在每个配置文件的 user.js 中加入一行，原有的设置保持不变\n\n", "• Firefox: one line in each profile's user.js; your own lines are kept\n\n") +
-                                  L.T("此后网站默认显示英文版（例如 Google 的界面），中文网页照常显示。Windows 的显示语言不变。浏览器重启后生效；可随时用同一位置的按钮改回，「恢复到部署前」也会改回。接下来将弹出管理员确认（UAC）。",
+                                  L.T("此后网站默认显示英文版（例如 Google 的界面），中文网页照常显示。Windows 的显示语言不变。浏览器重启后生效；可随时通过同一位置的按钮恢复，「恢复到部署前」也会还原。接下来将弹出管理员确认（UAC）。",
                                       "Sites then show their English version by default (Google's pages, for one); Chinese pages still show as they are. Windows' display language stays. It applies after a browser restart; the same button puts it back at any time, and so does Restore the pre-install state. Windows asks for administrator approval (UAC) next."),
-                    L.T("ExitLock · 把英语设为首选？", "ExitLock · Put English first?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
+                    L.T("ExitLock · 将英语设为首选？", "ExitLock · Put English first?"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button1, L.T("设为英语", "Put English first"), L.T("取消", "Cancel")) != DialogResult.OK) return;
             _app.RunAction(ScriptAction.LanguageEnglish(appData, false), this);
         }
@@ -346,7 +346,7 @@ namespace ExitLock
             if (_lockOffer == BrowserLock.Offer.None) return;
             if (Dialog.Show(this, L.T("让浏览器只经本机内核联网：\n\n", "Let the browsers connect only through the core here:\n\n") +
                                   L.T("• Chrome、Edge、Brave、Firefox：设置策略，代理固定为本机内核，网页里的代理设置和代理扩展改不了\n", "• Chrome, Edge, Brave and Firefox: a policy pins the proxy to the core here; their own proxy settings and proxy extensions cannot change it\n") +
-                                  L.T("• 没有直连的退路：内核停止或卡住时浏览器打不开网页，不会改用真实 IP\n", "• No direct fallback: with the core stopped or stuck the browsers open no pages, rather than use the real IP\n") +
+                                  L.T("• 无直连退路：内核停止或卡顿时浏览器无法打开网页，不会改用真实 IP\n", "• No direct fallback: with the core stopped or stuck the browsers open no pages, rather than use the real IP\n") +
                                   L.T("• 局域网页面（路由器后台、NAS 等）照常直连\n\n", "• LAN pages (the router's page, a NAS and so on) go direct as before\n\n") +
                                   L.T("关闭并退出时自动放开，开启断网保护时重新固定；设置中的「恢复到部署前」会还原浏览器原来的设置。浏览器的改动在重启浏览器后生效。接下来将弹出管理员确认（UAC）。",
                                       "Turn off and quit lifts it, and turning protection on locks them again; Restore the pre-install state (Settings) puts the browsers' own settings back. The browsers apply it after a restart. Windows asks for administrator approval (UAC) next."),

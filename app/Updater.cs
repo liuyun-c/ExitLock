@@ -682,7 +682,7 @@ namespace ExitLock
                     else if (Detail.StartsWith("self-test ", StringComparison.Ordinal))
                         why = L.T("新版本在这台电脑上没有通过自检，没有启用。", "The new version did not pass its self-test on this PC, so it was not used.");
                     else if (quit.Success && quit.Groups[1].Value == ProbationExitCode.ToString())
-                        why = L.T("新版本刚启动就出错，按你的选择退回。", "The new version ran into an error right after it started, and you chose to go back.");
+                        why = L.T("新版本启动后出错，已按所选方式退回。", "The new version ran into an error right after it started, and you chose to go back.");
                     else if (quit.Success)
                         why = L.T("新版本启动后 " + Math.Max(1, (int.Parse(quit.Groups[2].Value) + 59) / 60) + " 分钟内意外退出（退出代码 " + quit.Groups[1].Value + "）。",
                             "The new version quit unexpectedly within " + Math.Max(1, (int.Parse(quit.Groups[2].Value) + 59) / 60) + " minutes of starting (exit code " + quit.Groups[1].Value + ").");

@@ -31,9 +31,9 @@ namespace ExitLock
             StartPosition = FormStartPosition.CenterParent;
             int pad = Ui.Px(24), width = Ui.Px(480), cw = width - pad * 2;
             var body = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(pad, pad, pad, Ui.Px(12)) };
-            body.Controls.Add(new Label { Text = L.T("用我的 VPS 装一个跳板", "Make a jump on my VPS"), Font = Theme.H2, AutoSize = true, ForeColor = Theme.Text, UseMnemonic = false, Margin = Ui.Pad(0, 0, 0, 8) });
-            body.Controls.Add(Ui.Text(L.T("填上海外 VPS 的 SSH 登录信息，ExitLock 会登录上去，装好一个只给你用的跳板（VLESS REALITY，和 ExitLock 同版本的内核），再把它填进跳板框。密码只在这次安装时使用，不会保存。",
-                                          "Type your overseas VPS's SSH login: ExitLock logs in, installs a jump only you use (VLESS REALITY, the same core version as ExitLock's) and puts it into a jump box. The password is only used for this install and is not kept."),
+            body.Controls.Add(new Label { Text = L.T("在 VPS 上安装跳板", "Install a jump on a VPS"), Font = Theme.H2, AutoSize = true, ForeColor = Theme.Text, UseMnemonic = false, Margin = Ui.Pad(0, 0, 0, 8) });
+            body.Controls.Add(Ui.Text(L.T("填写海外 VPS 的 SSH 登录信息，ExitLock 将登录并安装一个专用跳板（VLESS REALITY，内核版本与 ExitLock 相同），随后填入跳板输入框。密码仅用于本次安装，不会保存。",
+                                          "Enter the overseas VPS's SSH login: ExitLock logs in, installs a jump for your use only (VLESS REALITY, the same core version as ExitLock's) and puts it into a jump box. The password is used only for this install and is not kept."),
                                     cw, Theme.Text2, Ui.Pad(0, 0, 0, 12)));
             _host = Box(body, cw, L.T("VPS 地址（IP 或域名）", "VPS address (IP or domain)"));
             int half = (cw - Ui.Px(8)) / 2;
@@ -43,7 +43,7 @@ namespace ExitLock
             row.Controls.Add(_user);
             row.Controls.Add(_port);
             body.Controls.Add(row);
-            _pass = Box(body, cw, L.T("root 密码（用私钥时填私钥的密码，没有就留空）", "root password (with a key: its passphrase, or empty)"));
+            _pass = Box(body, cw, L.T("root 密码（使用私钥时填写私钥口令，无口令则留空）", "root password (with a key: its passphrase, or empty)"));
             _pass.Box.UseSystemPasswordChar = true;
             _key = new FlatButton(L.T("改用私钥文件…", "Use a key file instead…"), ButtonKind.Ghost, Theme.GlyphFolder) { Margin = Ui.Pad(0, 0, 0, 4) };
             _key.Size = _key.GetPreferredSize(Size.Empty);
@@ -54,7 +54,7 @@ namespace ExitLock
             body.Controls.Add(_keyLine);
             _sni = Box(body, cw, L.T("伪装网站（默认 " + VpsJump.DefaultSni + "）", "Site it looks like (" + VpsJump.DefaultSni + " by default)"));
             _hint = new StatusLine(cw) { AutoHide = false, MinHeight = Ui.Px(40), Margin = Padding.Empty };
-            _hint.Set(Mark.Info, L.T("需要 Debian、Ubuntu、CentOS 等常见 Linux，用 root 登录。装完后如果连不上，请在 VPS 服务商控制台的防火墙（安全组）里放行跳板端口。",
+            _hint.Set(Mark.Info, L.T("需要 Debian、Ubuntu、CentOS 等常见 Linux 系统，以 root 登录。安装后如无法连接，请在 VPS 服务商控制台的防火墙（安全组）中放行跳板端口。",
                                      "It needs a common Linux (Debian, Ubuntu, CentOS…) and a root login. If the jump cannot be reached afterwards, open its port in the provider's firewall (security group)."));
             body.Controls.Add(_hint);
 
@@ -100,11 +100,11 @@ namespace ExitLock
         {
             if (_busy) return;
             string host = VpsJump.CleanHost(_host.Box.Text);
-            if (host == null) { _hint.Set(Mark.Warn, L.T("请填写 VPS 的 IP 或域名。", "Type the VPS's IP or domain.")); _host.Box.Focus(); return; }
+            if (host == null) { _hint.Set(Mark.Warn, L.T("请填写 VPS 的 IP 或域名。", "Enter the VPS's IP or domain.")); _host.Box.Focus(); return; }
             int port = 22;
             string ps = _port.Box.Text.Trim();
             if (ps.Length > 0 && (!int.TryParse(ps, out port) || port < 1 || port > 65535)) { _hint.Set(Mark.Warn, L.T("SSH 端口应是 1 到 65535 的数字。", "The SSH port is a number from 1 to 65535.")); _port.Box.Focus(); return; }
-            if (_pass.Box.Text.Length == 0 && _keyPath.Length == 0) { _hint.Set(Mark.Warn, L.T("请填写 root 密码，或选择私钥文件。", "Type the root password, or pick a key file.")); _pass.Box.Focus(); return; }
+            if (_pass.Box.Text.Length == 0 && _keyPath.Length == 0) { _hint.Set(Mark.Warn, L.T("请填写 root 密码，或选择私钥文件。", "Enter the root password, or pick a key file.")); _pass.Box.Focus(); return; }
             var t = new VpsTarget
             {
                 Host = host,
@@ -144,7 +144,7 @@ namespace ExitLock
             SetBusy(false);
             if (!r.Ok)
             {
-                _hint.Set(Mark.Fail, r.Error ?? L.T("安装没有完成。", "The install did not finish."));
+                _hint.Set(Mark.Fail, r.Error ?? L.T("安装未完成。", "The install did not finish."));
                 return;
             }
             _pass.Box.Text = "";
@@ -181,9 +181,9 @@ namespace ExitLock
         /// <summary>The line shown once the jump is in a box: the host key to compare, and the port when it did not answer.</summary>
         public static string Summary(VpsJumpResult r)
         {
-            string s = L.T("已在 VPS 上装好自建跳板（端口 " + r.JumpPort + "）。", "Your jump is installed on the VPS (port " + r.JumpPort + ").");
+            string s = L.T("已在 VPS 上安装跳板（端口 " + r.JumpPort + "）。", "The jump is installed on the VPS (port " + r.JumpPort + ").");
             if (!r.PortReachable)
-                s += L.T(" 但这台电脑暂时连不上这个端口：请在 VPS 服务商控制台的防火墙（安全组）里放行 TCP " + r.JumpPort + "。",
+                s += L.T(" 但本机暂时无法连接此端口：请在 VPS 服务商控制台的防火墙（安全组）中放行 TCP " + r.JumpPort + "。",
                          " This PC cannot reach that port yet: open TCP " + r.JumpPort + " in the provider's firewall (security group).");
             if (!string.IsNullOrEmpty(r.HostKey)) s += L.T(" 服务器指纹 ", " Host key ") + r.HostKey;
             return s;

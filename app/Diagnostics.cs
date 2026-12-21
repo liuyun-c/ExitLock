@@ -220,7 +220,7 @@ namespace ExitLock
                     foreach (StunReply r in x.Udp.Domestic.Concat(x.Udp.Overseas))
                         sb.AppendLine("  " + r.Server + "  " + (r.Ok ? r.Mapped : "无回应: " + r.Error));
                     StunReply leak = Probe.UdpLeak(x);
-                    sb.AppendLine("UDP 泄漏判定: " + (leak != null ? "是（" + leak.Server + "）" : "否") + "（海外 STUN 看到真实 IP、或看到的不是住宅出口，即判为泄漏）");
+                    sb.AppendLine("UDP 泄漏判定: " + (leak != null ? "是（" + leak.Server + "）" : "否") + "（海外 STUN 看到真实 IP、或看到的不是住宅出口，即判为泄漏；国内 STUN 的回应来自 ExitLock 自己的检测，STUN 规则对 ExitLock.exe 豁免，不代表其他程序也能访问国内 STUN，其他程序见普通验收第 9 项）");
                 }
                 if (x.Dns != null)
                 {

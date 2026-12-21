@@ -82,7 +82,7 @@ namespace ExitLock
         Section _jumpBox, _resBox;
         Label _lblJ1;
         Section _importBox;
-        static string FriendImportText { get { return L.T("导入朋友给的节点…", "Import the nodes from your friend…"); } }
+        static string FriendImportText { get { return L.T("从安装包导入…", "Import from the package…"); } }
         static string ImportTitle { get { return L.T("从其他电脑迁移（可选）", "From another PC (optional)"); } }
         BackupContent _imported;   // 从迁移文件导入: its profile is written instead of one built from the boxes
         bool _carried;             // _imported is this PC's current profile (set up again), not a migration file
@@ -716,7 +716,7 @@ namespace ExitLock
 
             bool standard = _fakeStandard || CoreCheck.StandardAccount();
             SetCheck(_p0Account, !standard, standard
-                ? L.T("当前 Windows 账户不是管理员，ExitLock 无法在这个账户下部署（用其他账户的密码授权，改的会是那个账户的设置）。请让这台电脑的管理员把你的账户改为管理员（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署；在此之前 ExitLock 不会开机自动启动",
+                ? L.T("当前 Windows 账户不是管理员，ExitLock 无法在这个账户下部署（用其他账户的密码授权，改的会是那个账户的设置）。请让本机管理员将当前账户改为管理员账户（设置 → 账户 → 其他用户 → 更改账户类型），注销并重新登录后再部署；在此之前 ExitLock 不会开机自动启动",
                       "This Windows account is not an administrator, so ExitLock cannot be set up in it (approving with another account's password would set up that account instead). Ask this PC's administrator to make your account an administrator (Settings → Accounts → Other users → Change account type), then sign out and back in and set up again; until then ExitLock does not start at login")
                 : L.T("当前 Windows 账户是管理员", "This Windows account is an administrator"));
 
@@ -806,7 +806,7 @@ namespace ExitLock
                 L.T("本机 → 住宅 SOCKS5 → 网站\n只需住宅 SOCKS5，前提是服务商支持从本地网络直接连接住宅。SOCKS5 本身不加密：账号密码和访问的域名会以明文经过本地网络，住宅服务商能看到真实 IP，跨境 SOCKS5 也更容易受到干扰、出现断流。", "PC → Residential SOCKS5 → Site\nNeeds only the residential SOCKS5, if the provider accepts direct connections from your network. SOCKS5 itself is not encrypted: the username, password and the domains you visit cross the local network in plain text, the residential provider sees your real IP, and cross-border SOCKS5 is more prone to interference and drops."), _cw)
             { Margin = Ui.Pad(0, 0, 0, 10) };
             _rbJump = new ChoiceCard(L.T("B. 只用跳板（不用住宅）", "B. Jump only (no residential)"),
-                L.T("本机 → 跳板节点 → 网站\n只需跳板节点，无需住宅。网站看到的是跳板的 IP（通常为机房 IP，而非住宅 IP），重视 IP 类型的网站可能区别对待。断网保护同样有效；之后获得住宅时，在「管理节点」中添加即可改为链式代理，无需重新部署。", "PC → Jump node → Site\nNeeds only a jump node, no residential. Sites see the jump's IP (usually a datacenter IP, not a residential one), and sites that care about the IP type may treat you differently. Protection works the same; once you have a residential, add it in Nodes to switch to Chained without setting up again."), _cw)
+                L.T("本机 → 跳板节点 → 网站\n只需跳板节点，无需住宅。网站看到的是跳板的 IP（通常为机房 IP，而非住宅 IP），对 IP 类型敏感的网站可能区别对待。断网保护同样有效；之后获得住宅时，在「管理节点」中添加即可改为链式代理，无需重新部署。", "PC → Jump node → Site\nNeeds only a jump node, no residential. Sites see the jump's IP (usually a datacenter IP, not a residential one), and sites that care about the IP type may treat you differently. Protection works the same; once you have a residential, add it in Nodes to switch to Chained without setting up again."), _cw)
             { Margin = Ui.Pad(0, 0, 0, 10) };
             // picked here: the built-in core's automatic mode (from what is pasted) gives way to it
             _rbChain.Click += (s, e) => { _modeExplicit = true; PickMode(Mode.Chain); };
@@ -842,7 +842,7 @@ namespace ExitLock
         {
             FlowLayoutPanel p = Page();
             p.Controls.Add(BuildOneBox()); // 一个框就能用 (WizardForm.OneBox.cs): everything pasted at once, sorted into the boxes below
-            Section jump = Card(L.T("跳板节点", "Jump nodes"), L.T("支持 hysteria2://、vless://（含 REALITY）、trojan://、ss://、vmess://、tuic://、anytls:// 分享链接，也可粘贴机场的订阅地址（https://…），或一次粘贴多条链接（每行一条）", "Share links: hysteria2://, vless:// (REALITY too), trojan://, ss://, vmess://, tuic://, anytls://; a provider's subscription address (https://…), or several links at once (one per line), work too"));
+            Section jump = Card(L.T("跳板节点", "Jump nodes"), L.T("支持 hysteria2://、vless://（含 REALITY）、trojan://、ss://、vmess://、tuic://、anytls:// 分享链接，也可粘贴服务商的订阅地址（https://…），或一次粘贴多条链接（每行一条）", "Share links: hysteria2://, vless:// (REALITY too), trojan://, ss://, vmess://, tuic://, anytls://; a provider's subscription address (https://…), or several links at once (one per line), work too"));
             jump.Add(_lblJ1 = Para(J1Label(false), false, true, jump.ContentWidth));
             _tbJ1 = Input(jump, L.T("粘贴分享链接或订阅地址", "Paste a share link or subscription address"));
             _lbJ1 = Hint(jump);
@@ -882,8 +882,8 @@ namespace ExitLock
             if (FriendPack.Found() != null)
             {
                 _btnImport.Text = FriendImportText;
-                SetCheck(_lbImport, null, L.T("找到了朋友给你的节点（" + FriendPack.NodesFile + "）：点上面的按钮，输入朋友另外告诉你的密码，就不用填写上方信息。",
-                                              "Found the nodes from your friend (" + FriendPack.NodesFile + "): click the button above and type the password your friend told you; the boxes above are not needed then."));
+                SetCheck(_lbImport, null, L.T("已找到安装包中的节点（" + FriendPack.NodesFile + "）：点击上方按钮，输入另行收到的密码，无需填写上方信息。",
+                                              "Found the nodes in the package (" + FriendPack.NodesFile + "): click the button above and enter the password you received separately; the boxes above are not needed."));
             }
 
             var privacy = new StatusLine(_cw) { AutoHide = false };
@@ -1402,14 +1402,14 @@ namespace ExitLock
             if (code == null) _p5Status.Set(Mark.Warn, L.T("未开始：管理员确认（UAC）中未选择「是」\n请再次点击「开始部署」，弹出确认时选择「是」。", "Not started: Yes was not chosen when Windows asked for approval (UAC)\nClick Start setup again and choose Yes when asked."));
             else
             {
-                _p5Status.Set(Mark.Fail, L.T("部署未全部成功（退出码 ", "Setup did not fully succeed (exit code ") + code + L.T("）\n执行窗口中标红的即为未通过的项目。如仅个别验收项未通过，保护可能已开启，可在主界面确认；修正后请再次点击「开始部署」。", ")\nThe items in red in the run window failed. If only a few acceptance checks failed, protection may be on already; confirm it in the main window. After fixing, click Start setup again."));
+                _p5Status.Set(Mark.Fail, L.T("部署未全部成功（退出码 ", "Setup did not fully succeed (exit code ") + code + L.T("）\n执行窗口中红色显示的项目即未通过的项目。如仅个别验收项未通过，保护可能已开启，可在主界面确认；修正后请再次点击「开始部署」。", ")\nThe items in red in the run window failed. If only a few acceptance checks failed, protection may be on already; confirm it in the main window. After fixing, click Start setup again."));
                 _p5Help.Visible = true;
             }
             {
                 if (code == null) Phase(2, Mark.Warn, PhaseNames[2] + L.T("：未开始，管理员确认（UAC）中未选择「是」。请点击「开启保护」，弹出确认时选择「是」。", ": not started, Yes was not chosen when Windows asked for approval (UAC). Click Turn protection on and choose Yes when asked."));
                 else
                 {
-                    Phase(2, Mark.Fail, PhaseNames[2] + L.T("：未全部成功（退出码 ", ": did not fully succeed (exit code ") + code + L.T("）。执行窗口中标红的即为未通过的项目；如仅个别验收项未通过，保护可能已开启，可在主界面确认。修正后请点击「开启保护」重试。", "). The items in red in the run window failed; if only a few acceptance checks failed, protection may be on already, confirm it in the main window. After fixing, click Turn protection on to try again."));
+                    Phase(2, Mark.Fail, PhaseNames[2] + L.T("：未全部成功（退出码 ", ": did not fully succeed (exit code ") + code + L.T("）。执行窗口中红色显示的项目即未通过的项目；如仅个别验收项未通过，保护可能已开启，可在主界面确认。修正后请点击「开启保护」重试。", "). The items in red in the run window failed; if only a few acceptance checks failed, protection may be on already, confirm it in the main window. After fixing, click Turn protection on to try again."));
                     _p3Help.Visible = true;
                 }
             }

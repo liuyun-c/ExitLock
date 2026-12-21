@@ -118,18 +118,18 @@ namespace ExitLock
             string code = (fail ?? "").Split(' ')[0];
             switch (code)
             {
-                case "not-root": return L.T("这个账号不是 root，也不能免密使用 sudo：请用 root 登录", "this account is not root and cannot use sudo without a password: log in as root");
-                case "no-systemd": return L.T("这台 VPS 的系统没有 systemd（需要 Debian、Ubuntu、CentOS 等常见 Linux）", "this VPS's system has no systemd (it needs a common Linux such as Debian, Ubuntu or CentOS)");
-                case "arch": return L.T("这台 VPS 的处理器不是 x86-64 或 ARM64", "this VPS's processor is neither x86-64 nor ARM64");
-                case "download": return L.T("VPS 下载内核失败：它可能连不上 GitHub，稍后再试", "the VPS could not download the core: it may not reach GitHub; try again later");
-                case "sha256": return L.T("VPS 下载的内核校验不对，没有安装", "the core the VPS downloaded did not match its checksum, so nothing was installed");
-                case "no-free-port": return L.T("VPS 上 443、8443 等常用端口都被占用了", "443, 8443 and the other usual ports are all taken on the VPS");
+                case "not-root": return L.T("该账号不是 root，且无法免密使用 sudo：请使用 root 登录", "this account is not root and cannot use sudo without a password: log in as root");
+                case "no-systemd": return L.T("该 VPS 的系统没有 systemd（需要 Debian、Ubuntu、CentOS 等常见 Linux）", "this VPS's system has no systemd (it needs a common Linux such as Debian, Ubuntu or CentOS)");
+                case "arch": return L.T("该 VPS 的处理器架构不是 x86-64 或 ARM64", "this VPS's processor is neither x86-64 nor ARM64");
+                case "download": return L.T("VPS 下载内核失败：可能无法连接 GitHub，请稍后重试", "the VPS could not download the core: it may not reach GitHub; try again later");
+                case "sha256": return L.T("VPS 下载的内核校验失败，未安装", "the core the VPS downloaded did not match its checksum, so nothing was installed");
+                case "no-free-port": return L.T("VPS 上的 443、8443 等常用端口均已被占用", "443, 8443 and the other usual ports are all taken on the VPS");
                 case "port-busy": return L.T("指定的端口已被占用", "the port asked for is taken");
-                case "not-listening": case "start": return L.T("跳板装好了但没能启动，可在 VPS 上运行 journalctl -u exitlock-jump 查看原因", "the jump was installed but did not start; journalctl -u exitlock-jump on the VPS says why");
+                case "not-listening": case "start": return L.T("跳板已安装但未能启动，可在 VPS 上运行 journalctl -u exitlock-jump 查看原因", "the jump was installed but did not start; journalctl -u exitlock-jump on the VPS says why");
                 case "keys": case "config": case "core-run": case "unpack": return L.T("VPS 上生成配置失败（" + code + "）", "making the configuration failed on the VPS (" + code + ")");
-                case "user": return L.T("VPS 上没能建立运行跳板的系统账号", "the VPS could not make the system account the jump runs as");
-                case "bad-output": return L.T("VPS 返回的结果看不懂", "what the VPS sent back could not be read");
-                default: return L.T("VPS 上的安装没有完成（" + code + "）", "the install on the VPS did not finish (" + code + ")");
+                case "user": return L.T("VPS 上未能创建运行跳板的系统账号", "the VPS could not make the system account the jump runs as");
+                case "bad-output": return L.T("无法识别 VPS 返回的结果", "what the VPS sent back could not be read");
+                default: return L.T("VPS 上的安装未完成（" + code + "）", "the install on the VPS did not finish (" + code + ")");
             }
         }
 
@@ -145,9 +145,9 @@ namespace ExitLock
         {
             var r = new VpsJumpResult();
             string host = CleanHost(t.Host);
-            if (host == null) { r.Error = L.T("VPS 地址格式不对", "the VPS address is not a host name or IP"); return r; }
+            if (host == null) { r.Error = L.T("VPS 地址格式不正确", "the VPS address is not a host name or IP"); return r; }
             string user = string.IsNullOrWhiteSpace(t.User) ? "root" : t.User.Trim();
-            if (string.IsNullOrEmpty(t.Password) && string.IsNullOrEmpty(t.KeyPath)) { r.Error = L.T("请填写密码或选择私钥文件", "type the password or pick a private key file"); return r; }
+            if (string.IsNullOrEmpty(t.Password) && string.IsNullOrEmpty(t.KeyPath)) { r.Error = L.T("请填写密码或选择私钥文件", "enter the password or pick a private key file"); return r; }
             try
             {
                 var methods = new System.Collections.Generic.List<AuthenticationMethod>();
@@ -170,7 +170,7 @@ namespace ExitLock
                     c.HostKeyReceived += (s, e) => { r.HostKey = Fingerprint(e.HostKey); e.CanTrust = true; };
                     if (progress != null) progress(L.T("正在登录 VPS…", "Logging in to the VPS…"));
                     c.Connect();
-                    if (progress != null) progress(L.T("已登录，正在安装跳板（下载内核约 20 MB，通常不到一分钟）…", "Logged in; installing the jump (the core is about 20 MB, usually under a minute)…"));
+                    if (progress != null) progress(L.T("已登录，正在安装跳板（需下载内核约 20 MB，通常不到一分钟）…", "Logged in; installing the jump (the core is about 20 MB, usually under a minute)…"));
                     SshCommand cmd = c.CreateCommand(Command(script, user, t.Sni));
                     cmd.CommandTimeout = TimeSpan.FromSeconds(ScriptSeconds);
                     string output = cmd.Execute() + (cmd.Error ?? "");
@@ -179,7 +179,7 @@ namespace ExitLock
                     if (!ParseOutput(output, out port, out uuid, out pbk, out sid, out sni, out fail))
                     {
                         r.Fail = fail.Length > 0 ? fail : (output.IndexOf("sudo", StringComparison.Ordinal) >= 0 ? "not-root" : "no-result");
-                        r.Error = fail.Length > 0 || r.Fail == "not-root" ? Reason(r.Fail) : L.T("VPS 上的安装没有完成，也没有给出原因", "the install on the VPS did not finish and gave no reason");
+                        r.Error = fail.Length > 0 || r.Fail == "not-root" ? Reason(r.Fail) : L.T("VPS 上的安装未完成，且未返回原因", "the install on the VPS did not finish and gave no reason");
                         App.Log("vps jump: failed: " + r.Fail);
                         return r;
                     }
@@ -188,12 +188,12 @@ namespace ExitLock
                     r.Ok = true;
                 }
             }
-            catch (SshAuthenticationException) { r.Error = L.T("登录被拒绝：用户名、密码或私钥不对", "the login was refused: the user name, password or key is wrong"); }
-            catch (SshPassPhraseNullOrEmptyException) { r.Error = L.T("这个私钥有密码保护：请在密码框里填私钥的密码", "this key has a passphrase: type it in the password box"); }
-            catch (SshOperationTimeoutException) { r.Error = L.T("连接 VPS 超时：检查地址和 SSH 端口，或稍后再试", "connecting to the VPS timed out: check the address and SSH port, or try again later"); }
-            catch (SocketException) { r.Error = L.T("连不上 VPS 的 SSH 端口：检查地址和端口", "the VPS's SSH port could not be reached: check the address and port"); }
+            catch (SshAuthenticationException) { r.Error = L.T("登录被拒绝：用户名、密码或私钥不正确", "the login was refused: the user name, password or key is wrong"); }
+            catch (SshPassPhraseNullOrEmptyException) { r.Error = L.T("该私钥设有口令：请在密码框中填写私钥口令", "this key has a passphrase: enter it in the password box"); }
+            catch (SshOperationTimeoutException) { r.Error = L.T("连接 VPS 超时：请检查地址和 SSH 端口，或稍后重试", "connecting to the VPS timed out: check the address and SSH port, or try again later"); }
+            catch (SocketException) { r.Error = L.T("无法连接 VPS 的 SSH 端口：请检查地址和端口", "the VPS's SSH port could not be reached: check the address and port"); }
             catch (SshConnectionException e) { r.Error = L.T("SSH 连接断开：", "the SSH connection dropped: ") + e.Message; }
-            catch (SshException e) { r.Error = L.T("SSH 出错：", "SSH error: ") + e.Message; }
+            catch (SshException e) { r.Error = L.T("SSH 错误：", "SSH error: ") + e.Message; }
             catch (IOException e) { r.Error = L.T("读取私钥文件失败：", "the key file could not be read: ") + e.Message; }
             catch (UnauthorizedAccessException e) { r.Error = L.T("读取私钥文件失败：", "the key file could not be read: ") + e.Message; }
             if (!r.Ok)

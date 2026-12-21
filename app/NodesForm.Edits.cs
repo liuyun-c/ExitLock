@@ -552,6 +552,20 @@ namespace ExitLock
         {
             string t = _tbRoute.Text.Trim();
             if (t.Length == 0) { SetHint(_hintRoute, null, ""); return; }
+            string[] tokens = ProfileEditor.SplitRouteInput(t);
+            if (tokens.Length > 1)
+            {
+                int ok = 0;
+                string bad = null;
+                foreach (string token in tokens)
+                {
+                    try { ProfileEditor.RouteHost(token); ok++; }
+                    catch (Exception e) { if (bad == null) bad = token + L.T("：", ": ") + e.Message; }
+                }
+                if (bad == null) SetHint(_hintRoute, true, L.T("将加入 " + ok + " 个地址", "Will add " + ok + " addresses"));
+                else SetHint(_hintRoute, false, bad);
+                return;
+            }
             try { SetHint(_hintRoute, true, L.T("地址 ", "Address ") + ProfileEditor.RouteHost(t)); }
             catch (Exception e) { SetHint(_hintRoute, false, e.Message); }
         }
@@ -561,9 +575,31 @@ namespace ExitLock
             if (!_btnAddRoute.Enabled) return;
             try
             {
-                string host = _ed.AddRoute(_tbRoute.Text);
-                ShowInput(2, false);
-                SetHint(_hintRoute, true, L.T("已加入 ", "Added ") + host);
+                string[] tokens = ProfileEditor.SplitRouteInput(_tbRoute.Text);
+                if (tokens.Length <= 1)
+                {
+                    string host = _ed.AddRoute(_tbRoute.Text);
+                    ShowInput(2, false);
+                    SetHint(_hintRoute, true, L.T("已加入 ", "Added ") + host);
+                }
+                else
+                {
+                    ProfileEditor.RouteBatch r = _ed.AddRoutes(_tbRoute.Text);
+                    if (r.Failed.Count == 0)
+                    {
+                        ShowInput(2, false);
+                        SetHint(_hintRoute, true, L.T("已加入 " + r.Added.Count + " 个地址", "Added " + r.Added.Count + " addresses") +
+                            (r.Present.Count > 0 ? L.T("，" + r.Present.Count + " 个已在列表中", ", " + r.Present.Count + " already on the list") : ""));
+                    }
+                    else
+                    {
+                        // the box stays as typed so the failed ones can be fixed; the addresses already added are skipped on the next try
+                        string more = r.Failed.Count > 1 ? L.T("（共 " + r.Failed.Count + " 个未能加入）", " (" + r.Failed.Count + " could not be added)") : "";
+                        string why = r.Failed[0].Value + more;
+                        if (r.Added.Count > 0) why = L.T("已加入 " + r.Added.Count + " 个；", "Added " + r.Added.Count + "; ") + r.Failed[0].Key + L.T(" 未能加入：", " could not be added: ") + why;
+                        SetHint(_hintRoute, false, why);
+                    }
+                }
             }
             catch (Exception e) { SetHint(_hintRoute, false, e.Message); }
             Render();

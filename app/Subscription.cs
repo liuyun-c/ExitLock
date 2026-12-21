@@ -101,13 +101,13 @@ namespace ExitLock
                 if (code == 429)
                     return L.T("订阅服务器说请求太频繁（429），请过几分钟再试", "The subscription server says too many requests (429). Try again in a few minutes");
                 if (code >= 500)
-                    return L.T("机场的订阅服务器出错（" + code + "），通常是对方的问题，请稍后再试", "The provider's subscription server failed (" + code + "), usually on their side. Try again later");
+                    return L.T("服务商的订阅服务器出错（" + code + "），通常是对方的问题，请稍后再试", "The provider's subscription server failed (" + code + "), usually on their side. Try again later");
                 return L.T("订阅服务器返回错误（" + code + "）", "The subscription server answered with an error (" + code + ")");
             }
             switch (we.Status)
             {
                 case WebExceptionStatus.Timeout:
-                    return L.T("连接订阅服务器超时：订阅网址可能在本地网络被屏蔽，可稍后再试，或在机场网站换用备用订阅地址",
+                    return L.T("连接订阅服务器超时：订阅网址可能在本地网络被屏蔽，可稍后再试，或在服务商网站换用备用订阅地址",
                                "Connecting to the subscription server timed out: the address may be blocked on this network. Try later, or use the provider's backup subscription address");
                 case WebExceptionStatus.NameResolutionFailure:
                     return L.T("找不到订阅网址的服务器（域名无法解析）：地址可能写错，或该域名已被屏蔽",

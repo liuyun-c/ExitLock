@@ -29,7 +29,7 @@ Usually the proxy itself has a problem: a node is down, the residential plan ran
 There are two possible causes:
 
 - **The program needs to connect directly.** The kill switch blocks every connection that goes around the proxy. Add its `.exe` in the Direct programs card on the Overview: it then goes around the proxy with the real IP, and everything else stays protected. If the program connects through a separate updater or service, add those processes as well.
-- **The program needs overseas UDP.** A residential SOCKS5 carries TCP only, so overseas UDP is refused, and overseas games and voice or video calls do not work. This is by design, not a fault. Domestic UDP is unaffected, and browsers fall back to TCP by themselves.
+- **The program needs overseas UDP.** A residential SOCKS5 carries TCP only, so overseas UDP is refused, and overseas games and voice or video calls do not work. This is by design, not a fault. Domestic UDP is unaffected (except UDP to the usual STUN ports, refused to everything but ExitLock's own check), and browsers fall back to TCP by themselves.
 
 ## Are domestic sites slower?
 

@@ -28,9 +28,9 @@ namespace ExitLock
 
         Control BuildOneBox()
         {
-            Section all = Card(L.T("一个框就能用", "One box will do"),
-                L.T("跳板链接、订阅地址、住宅代理一起粘贴到这里，ExitLock 会自动分到下面对应的框里；从聊天里复制的整段文字也可以。装好后会自动比较各条线路，选用最稳的。",
-                    "Paste jump links, a subscription address and residential proxies here together, and ExitLock sorts them into the boxes below; a whole chat message copied with them works too. Once installed, the lines are compared and the steadiest is used."));
+            Section all = Card(L.T("一次粘贴全部节点", "Paste every node at once"),
+                L.T("可将跳板链接、订阅地址与住宅代理一并粘贴到此处，ExitLock 会自动填入下方对应的输入框；也可粘贴包含这些内容的整段文字。安装后将自动比较各条线路并选用最稳定的一条。",
+                    "Paste jump links, subscription addresses and residential proxies here together, and ExitLock fills them into the matching boxes below; a whole message containing them works too. Once installed, the lines are compared and the most stable one is used."));
             _tbAll = Input(all, L.T("粘贴全部节点信息", "Paste all your node details"));
             _lbAll = Hint(all);
             _tbAll.KeyDown += (s, e) =>
@@ -59,7 +59,7 @@ namespace ExitLock
             if (text.Trim().Length == 0 || r.Empty)
             {
                 if (text.Trim().Length == 0) _lbAll.Set(null, "");
-                else SetCheck(_lbAll, false, L.T("没有找到跳板链接、订阅地址或住宅代理", "No jump link, subscription address or residential proxy found"));
+                else SetCheck(_lbAll, false, L.T("未找到跳板链接、订阅地址或住宅代理", "No jump link, subscription address or residential proxy was found"));
                 Fill(_tbJ1, ref _allJ1, "");
                 Fill(_tbJ2, ref _allJ2, "");
                 Fill(_tbRes, ref _allRes, "");

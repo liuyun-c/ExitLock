@@ -15,7 +15,7 @@ namespace ExitLock
         Control BuildVpsRow(int width)
         {
             var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Ui.Pad(0, 4, 0, 0) };
-            FlatButton b = Btn(L.T("用我的 VPS 装一个跳板…", "Make a jump on my VPS…"), (s, e) => MakeVpsJump(), ButtonKind.Ghost, Theme.GlyphServer);
+            FlatButton b = Btn(L.T("在 VPS 上安装跳板…", "Install a jump on a VPS…"), (s, e) => MakeVpsJump(), ButtonKind.Ghost, Theme.GlyphServer);
             b.Margin = Ui.Pad(0, 0, 0, 4);
             panel.Controls.Add(b);
             _lbVps = new StatusLine(width) { Margin = Padding.Empty };

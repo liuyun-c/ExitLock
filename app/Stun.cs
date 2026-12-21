@@ -19,7 +19,8 @@ namespace ExitLock
 
     /// <summary>
     /// UDP through the TUN the way a browser's WebRTC (and QUIC) goes: STUN servers in
-    /// China (DIRECT by design: the control that shows UDP works at all) and abroad (must
+    /// China (the control that shows UDP works at all: the STUN rule refuses those ports to
+    /// every program but ExitLock.exe, and this check runs in ExitLock.exe) and abroad (must
     /// see the residential IP or nothing, never the real one).
     /// </summary>
     sealed class UdpState

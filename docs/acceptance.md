@@ -16,7 +16,7 @@
 | 6 | 1.1.1.1 trace 出口=住宅，loc 不是 CN；核心日志 `Match -> 海外出口` | PASS |
 | 7 | 安装段无 FAIL，off.flag 不存在 | PASS |
 | 8 | ExitLock 的 WFP 过滤规则全部就位（含开机副本；设置了直连程序时，直连放行规则和它的开机副本条数一致）；绑定物理网卡、绕过 TUN 的连接被过滤规则拒绝；两个自愈任务都在。旧版防火墙方案留下的规则只记录条数 | PASS |
-| 12 | 海外 UDP：国内 STUN（对照）有回应；海外 STUN 按域名、按真实 IP、绑物理网卡、IPv6 都没回应或只看到住宅 IP；Chrome、Edge 的 WebRTC 策略、QuicAllowed=0 和 Firefox 的 relay_only 设置就位 | PASS |
+| 12 | 海外 UDP：国内 STUN 对脚本（非 ExitLock.exe）也没有回应（STUN 规则对除 ExitLock 自己的检测以外的程序拒绝 STUN 常用端口，且排在国内直连规则之前）；海外 STUN 按域名、按真实 IP、绑物理网卡、IPv6 都没回应或只看到住宅 IP；Chrome、Edge 的 WebRTC 策略、QuicAllowed=0 和 Firefox 的 relay_only 设置就位 | PASS |
 | 9 | 死节点：claude/ipify 失败、baidu 200、无 DIRECT 回退 | PASS |
 | 10 | 停止内置内核（TUN 消失）：普通 curl 被拦（exit 6/7/28） | PASS |
 | 13 | 强制结束内核：普通 curl 被拦；自愈任务 150 秒内把内核拉起来并恢复 204 | PASS |
@@ -39,7 +39,7 @@
 
 `acceptance.ps1` 在 8 之后跑，用 `scripts/stun.ps1` 发 STUN Binding 请求（RFC 5389）。STUN 服务器回报它看到的公网地址，浏览器的 WebRTC 就是这样拿到地址交给网页的。
 
-- **对照**：国内 STUN（`stun.miwifi.com`、`stun.qq.com`、`stun.chat.bilibili.com`，按规则直连）。有回应说明 UDP 探测本身能用，回应里的地址就是真实 IP（和测试 3 的 myip 一起作为“真实 IP”集合）。
+- **国内 STUN**（`stun.miwifi.com`、`stun.qq.com`、`stun.chat.bilibili.com`）：脚本自己（PowerShell，不是 ExitLock.exe）发，应当都没有回应。规则里 STUN 常用端口对除 ExitLock.exe 以外的程序一律拒绝，且这条规则排在国内直连规则（`bilibili.com` 等）之前；任何一个有回应，说明 STUN 规则缺失或排在直连规则后面（如 `stun.chat.bilibili.com` 先命中 `DOMAIN-SUFFIX,bilibili.com,DIRECT`），回应里的地址就是真实 IP（和测试 3 的 myip 一起作为“真实 IP”集合）。ExitLock.exe 自己的检测不受这条规则限制，仍用国内 STUN 服务器作对照。
 - **海外，按域名**（`stun.l.google.com:19302`、`stun.cloudflare.com:3478`，系统解析拿到 fake-ip，和浏览器一样）。
 - **海外，按真实 IP**：用 DoH（经海外出口）查到 Cloudflare STUN 的真实地址再发，走规则里的 IP 匹配。
 - **绕 TUN**：同一个真实地址，socket 绑定物理网卡的 IPv4 并设 `IP_UNICAST_IF`，模拟程序绕过 TUN；断网保护在时应该超时或被拒。
@@ -51,9 +51,9 @@
   - Chrome、Edge：两者的 `QuicAllowed`（DWORD）都必须是 `0`，关闭 QUIC：海外 UDP 被规则拒绝，开着 QUIC 时网页要先等 QUIC 失败才改用 TCP，打开明显变慢；
   - Firefox：没有管 WebRTC 的企业策略，所以在当前用户每个配置文件（`%APPDATA%\Mozilla\Firefox\profiles.ini` 里列出的）的 `user.js` 中写 `user_pref("media.peerconnection.ice.relay_only", true);`，所有配置文件都要有。没有装 Firefox 时这一条不计。
 
-判定：任何一个海外探测回应里的地址属于“真实 IP”集合、或者和测试 4 的住宅 IP 不同 → FAIL；IPv6 有回应 → FAIL；任何一个浏览器设置不对 → FAIL。连国内对照都没有一个回应、海外也都没回应 → SKIP（无法判断，不当成通过）。其余 PASS：海外 UDP 没回应（被规则拒绝）或只看到住宅 IP。
+判定：国内 STUN 任何一个有回应 → FAIL；任何一个海外探测回应里的地址属于“真实 IP”集合、或者和测试 4 的住宅 IP 不同 → FAIL；IPv6 有回应 → FAIL；任何一个浏览器设置不对 → FAIL。其余 PASS：国内 STUN 都被拒绝，海外 UDP 没回应（被规则拒绝）或只看到住宅 IP。
 
-为什么需要这一项：住宅 SOCKS5 是 `udp: false`。mihomo 匹配规则时，规则指向的代理不支持 UDP 就跳过这条规则，全部跳过后用 `DIRECT`；内核本身是断网保护放行的，所以测试 1-8 全过的机器上，QUIC（HTTP/3）、WebRTC 也会用真实 IP 连海外网站。模板里的三条规则（`AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT`、`AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT`、`MATCH` 前的 `NETWORK,UDP,REJECT`）把去海外的 UDP 改成拒绝。旧配置 FAIL 时打开托盘的「管理节点」，它会自动补上这三条，点「保存并生效」。
+为什么需要这一项：住宅 SOCKS5 是 `udp: false`。mihomo 匹配规则时，规则指向的代理不支持 UDP 就跳过这条规则，全部跳过后用 `DIRECT`；内核本身是断网保护放行的，所以测试 1-8 全过的机器上，QUIC（HTTP/3）、WebRTC 也会用真实 IP 连海外网站。模板里的 UDP 规则（`AND,((NETWORK,UDP),(DST-PORT,123),...),DIRECT`、`AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT`、`AND,((NETWORK,UDP),(DST-PORT,3478-...),(NOT,((PROCESS-NAME,ExitLock.exe)))),REJECT`、`MATCH` 前的 `NETWORK,UDP,REJECT`）把去海外的 UDP 改成拒绝，国内 STUN 端口也拒绝；STUN 规则必须排在国内直连规则之前。旧配置 FAIL 时打开托盘的「管理节点」或「一键补齐」，它会自动补上这几条并调整位置，点「保存并生效」。
 
 托盘程序也会做同样的检查（只有按域名的国内对照和海外两项，最多 5 分钟一次，点「立即检查」马上查；连国内对照都没回应时 1 分钟后重测，最多连续 3 次），结果在主界面「断网保护」卡片的「防泄漏 · WebRTC」一行；漏了会把整体状态变成红色的“检测到泄漏”。
 

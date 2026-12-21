@@ -65,7 +65,7 @@ namespace ExitLock
               .Append(L.T("）保留。", ") stays."));
             if (!ExeDirIsOurs)
                 sb.Append(L.T("\n程序所在的文件夹（", "\nThe folder the program is in (")).Append(Paths.ExeDir)
-                  .Append(L.T("）可能还放着别的文件，不会删除，请在 ExitLock 退出后手动删除。", ") may hold other files and is not deleted; delete it by hand once ExitLock has quit."));
+                  .Append(L.T("）可能还包含其他文件，不予删除，请在 ExitLock 退出后手动删除。", ") may hold other files and is not deleted; delete it by hand once ExitLock has quit."));
             sb.Append(L.T("\n\n删除需要管理员确认（UAC），ExitLock 随后退出。", "\n\nDeleting needs administrator approval (UAC); ExitLock quits afterwards."));
             return sb.ToString();
         }

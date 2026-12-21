@@ -1114,8 +1114,8 @@ namespace ExitLock
                     if (bulk > 0)
                     {
                         mayApply = false;
-                        applyMsg = L.T("订阅一次少了 " + bulk + " 个跳板，可能是机场临时出错，所以没有自动删除",
-                            "the subscription dropped " + bulk + " jumps at once, which is often a provider's passing mistake, so nothing was removed on its own");
+                        applyMsg = L.T("订阅中少了 " + bulk + " 个跳板，可能是服务商临时异常，因此未自动删除",
+                            "the subscription came back with " + bulk + " fewer jumps, which is often a provider's passing mistake, so nothing was removed on its own");
                         App.Log("subscription check: " + bulk + " jumps would go at once; left to Nodes");
                     }
                     // (管理节点 may have opened meanwhile)
@@ -1186,7 +1186,7 @@ namespace ExitLock
                         foreach (var t in tell)
                             parts.Add(Tuple.Create(L.T("订阅下载失败", "The subscription could not be downloaded"),
                                 L.T("「", "\"") + t.Key + L.T("」已连续 ", "\" failed ") + SubFailsToTell + L.T(" 次下载失败：", " times in a row: ") + t.Value +
-                                L.T("\n订阅可能已过期或地址已更换，请到机场官网确认。现有跳板照常使用。", "\nThe subscription may have expired or moved; check with your provider. The jumps you have keep working.")));
+                                L.T("\n订阅可能已过期或地址已更换，请到服务商官网确认。现有跳板照常使用。", "\nThe subscription may have expired or moved; check with your provider. The jumps you have keep working.")));
                         if (parts.Count == 0) return;
                         string title = parts.Count == 1 ? parts[0].Item1 : L.T("ExitLock：订阅检查", "ExitLock: subscription check");
                         string body = parts.Count == 1 ? parts[0].Item2 : string.Join("\n", parts.Select(x => "• " + x.Item1 + L.T("：", ": ") + FirstLine(x.Item2)));
@@ -1523,7 +1523,7 @@ namespace ExitLock
                     {
                         App.Log("a pause started that this app did not ask for");
                         Balloon(15000, L.T("断网保护被暂停了", "Protection was paused"),
-                            L.T("这次暂停不是在 ExitLock 里发起的。如果不是你操作的，点击此通知立即恢复。", "This pause was not started from ExitLock. If it was not you, click this notice to resume now."),
+                            L.T("本次暂停并非由 ExitLock 发起。若非本人操作，请点击此通知立即恢复。", "This pause was not started from ExitLock. If it was not you, click this notice to resume now."),
                             ToolTipIcon.Warning, () => { ShowStatus(); ResumeProtection(_form); });
                         return true;
                     }
@@ -1653,7 +1653,7 @@ namespace ExitLock
             {
                 // the same tests already run in the background: a second run beside it would only disturb both
                 Balloon(6000, L.T("普通验收正在后台运行", "The acceptance tests are running in the background"),
-                    L.T("通常不到 1 分钟，结果出来后会提示。", "Usually under a minute; you are told the result."), ToolTipIcon.Info);
+                    L.T("通常不到 1 分钟，完成后会提示。", "Usually under a minute; you are told the result."), ToolTipIcon.Info);
                 return;
             }
             RunAction(ScriptAction.Acceptance(), owner);
@@ -1823,7 +1823,7 @@ namespace ExitLock
                 L.T("• 接下来将弹出管理员确认（UAC），选择「是」后立即执行，中途无法停止。\n", "• Windows asks for administrator approval (UAC) next; after Yes it runs at once and cannot be stopped.\n") +
                 L.T("• 如为误操作，可在执行页面点击「重新开启保护」，约 30 秒即可恢复。\n\n", "• If this is a mistake, the run page has Turn protection back on, which takes about 30 seconds.\n\n") +
                 L.T("如仅为无法上网，请先等待约 1 分钟，自愈任务会自动重新启动内置内核。", "If you only cannot get online, wait about a minute first: the watchdog starts the built-in core again."),
-                L.T("ExitLock · 确定要关闭断网保护吗？", "ExitLock · Turn protection off?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
+                L.T("ExitLock · 关闭断网保护？", "ExitLock · Turn protection off?"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2,
                 L.T("关闭保护", "Turn off"), L.T("暂不关闭", "Keep it on"));
             return r == DialogResult.Yes;
         }
@@ -2048,7 +2048,7 @@ namespace ExitLock
             string ip = LanGateway.LanAddress();
             if (ip == null)
             {
-                Dialog.Show(owner, L.T("这台电脑现在没有局域网地址（10.x、172.16-31.x 或 192.168.x），局域网网关只在家里或办公室的局域网里开启。", "This PC has no local-network address now (10.x, 172.16-31.x or 192.168.x); the LAN gateway opens only on a home or office network."),
+                Dialog.Show(owner, L.T("本机当前没有局域网地址（10.x、172.16-31.x 或 192.168.x）；局域网网关仅在专用网络中开启。", "This PC has no local-network address now (10.x, 172.16-31.x or 192.168.x); the LAN gateway opens only on a private network."),
                     "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

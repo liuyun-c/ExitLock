@@ -270,12 +270,12 @@ namespace ExitLock
                 bool other = File.Exists(Path.Combine(target, "ExitLock.exe"));
                 Dialog.Show(why + L.T("。\n\n", ".\n\n") + (other
                         ? L.T(target + " 里已经有一份 ExitLock：请直接运行那里的 ExitLock.exe（更新请在「设置」中检查更新），这份可以删除。", "There is an ExitLock in " + target + " already: run the ExitLock.exe there (updates: Settings → check for updates); this copy can be deleted.")
-                        : L.T("请把整个 ExitLock 文件夹移动到 D:\\ExitLock 这类位置（文件夹名以 ExitLock 开头，里面只放 ExitLock），再重新打开。", "Move the whole ExitLock folder somewhere like D:\\ExitLock (a name starting with ExitLock, holding only ExitLock), then open it again.")),
+                        : L.T("请将整个 ExitLock 文件夹移动到 D:\\ExitLock 这类位置（文件夹名以 ExitLock 开头，仅存放 ExitLock），再重新打开。", "Move the whole ExitLock folder somewhere like D:\\ExitLock (a name starting with ExitLock, holding only ExitLock), then open it again.")),
                     L.T("ExitLock · 位置不合适", "ExitLock · Poor location"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             DialogResult a = Dialog.Show(why + L.T("。\n\n放在这里，部分安全软件会拦截它启动的脚本，程序文件夹的权限也无法收紧，断网保护会变弱。\n\n要把 ExitLock 搬到 ", ".\n\nHere, some antivirus blocks the scripts it starts, and the program folder's permissions cannot be tightened, so the kill switch is weaker.\n\nMove ExitLock to ") + target +
-                    L.T(" 吗？会复制过去并从新位置重新打开，然后删除这里的程序文件（只删它复制过去的那些，别的文件不动）。", "? It is copied there and opened from there, then the program files here are deleted (only those copied; nothing else is touched)."),
+                    L.T("？将复制到该位置并从新位置重新打开，然后删除此处的程序文件（仅删除复制过去的文件，其他文件不受影响）。", "? It is copied there and opened from there, then the program files here are deleted (only those copied; nothing else is touched)."),
                 L.T("ExitLock · 位置不合适", "ExitLock · Poor location"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1,
                 L.T("搬到 ", "Move to ") + target, L.T("留在这里", "Keep it here"));
             RememberAsked(dir);
@@ -294,7 +294,7 @@ namespace ExitLock
             catch (Exception e)
             {
                 App.Log("location: move failed: " + e);
-                Dialog.Show(L.T("没能搬过去：", "Could not move it: ") + e.Message + L.T("\n\n这份 ExitLock 照常运行；也可以手动把整个文件夹移动到 D:\\ExitLock。", "\n\nThis ExitLock runs as usual; you can also move the whole folder to D:\\ExitLock by hand."),
+                Dialog.Show(L.T("没能搬过去：", "Could not move it: ") + e.Message + L.T("\n\n此份 ExitLock 可照常运行；也可手动将整个文件夹移动到 D:\\ExitLock。", "\n\nThis ExitLock runs as usual; you can also move the whole folder to D:\\ExitLock by hand."),
                     L.T("ExitLock · 搬移失败", "ExitLock · Move failed"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }

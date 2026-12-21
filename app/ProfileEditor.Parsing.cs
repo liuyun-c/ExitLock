@@ -183,11 +183,13 @@ namespace ExitLock
                 }
             }
 
+            var strictLines = StrictLines(); // 严格模式's own rules (its domestic IP check is DOMAIN ... DIRECT): not residential routes
             for (int i = 0; i < _rules.Count; i++)
             {
                 string[] parts = _rules[i].Split(',');
                 if (parts.Length < 3 || parts[2].Trim() != RouteTarget) continue;
                 if (_subRuleLines.Contains(_ruleLines[i])) continue; // a subscription address (ExitLock's own block), not a residential
+                if (strictLines.Contains(_ruleLines[i])) continue;
                 string kind = parts[0].Trim().ToUpperInvariant(), val = parts[1].Trim();
                 string host = null;
                 if (kind == "IP-CIDR" && val.EndsWith("/32", StringComparison.Ordinal)) host = val.Substring(0, val.Length - 3);

@@ -56,7 +56,7 @@ namespace ExitLock
                 _clipFilled = t;
                 if (!_inputs[0].Visible) ShowInput(0, true);
                 _tbJump.Text = t;
-                SetHint(_hintJump, true, L.T("已从剪贴板填入机场的一键导入链接：点击「添加」下载订阅 ", "From the clipboard, a provider's one-click import link: click Add to download the subscription from ") + SafeHost(sub));
+                SetHint(_hintJump, true, L.T("已从剪贴板填入服务商的一键导入链接：点击「添加」下载订阅 ", "From the clipboard, a provider's one-click import link: click Add to download the subscription from ") + SafeHost(sub));
                 _body.ScrollControlIntoView(_tbJump.Parent ?? _tbJump);
                 return;
             }

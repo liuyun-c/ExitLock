@@ -56,8 +56,8 @@ namespace ExitLock
             // 外部回看: the user's own look-back site sees each way out of this PC from the outside
             var look = new Section(w, L.T("外部回看", "Look-back"), null,
                 Btn(L.T("打开", "Open"), ButtonKind.Secondary, Theme.GlyphGlobe, () => LookbackForm.Open(this, _x)));
-            look.Add(Ui.Text(L.T("用你自己的 Cloudflare 免费回看站，从外面检查普通连接、代理端口、直连 IPv6 和绕开 TUN 的直连各自露出什么地址；在浏览器里打开它还能查 WebRTC。",
-                                 "With your own free Cloudflare look-back site, see from the outside what address the normal way, the proxy port, straight IPv6 and a connection around the TUN each show; opened in a browser it checks WebRTC too."),
+            look.Add(Ui.Text(L.T("使用自己的 Cloudflare 免费回看站，从外部检查普通连接、代理端口、直连 IPv6 和绕过 TUN 的直接连接各自显示的地址；在浏览器中打开还可检测 WebRTC。",
+                                 "With a free Cloudflare look-back site of your own, see from outside which address the normal way, the proxy port, direct IPv6 and a connection around the TUN each show; opened in a browser it checks WebRTC too."),
                 cw, Theme.Muted, Ui.Pad(0, 0, 0, 4)) );
             look.Add(Ui.Text(Lookback.Site.Length > 0 ? L.T("回看站：", "Look-back site: ") + new Uri(Lookback.Site).Host : L.T("尚未设置回看站。", "No look-back site yet."), cw, Theme.Muted, Ui.Pad(0, 0, 0, 4)));
             col.Controls.Add(look);
@@ -176,7 +176,7 @@ namespace ExitLock
             }
             if (path == null)
             {
-                Dialog.Show(this, L.T("还没有保护账本。账本由守护服务写入，安装或升级到这个版本后开始记录。", "There is no protection ledger yet. The guard service writes it, from the install of or update to this version on."), "ExitLock");
+                Dialog.Show(this, L.T("尚无保护记录。保护记录由守护服务写入，安装或升级到此版本后开始记录。", "There is no protection record yet. The guard service writes it, from the install of or update to this version on."), "ExitLock");
                 return;
             }
             Shell.Open(path);
@@ -227,7 +227,7 @@ namespace ExitLock
 
             // AI 出口一致性: how many exits each AI service saw in 30 days (masked addresses only)
             var aiExits = new Section(w, L.T("AI 出口一致性", "AI exit consistency"),
-                L.T("每个 AI 服务最近 30 天看到的出口：用过几个、换了几次。只记录打码后的地址（例如 203.0.113.*），仅保存在本机。账号频繁从新地点登录更容易被要求验证或封禁。", "The exit each AI service saw over the last 30 days: how many, and how often it changed. Only masked addresses are kept (203.0.113.*, for one), on this PC only. An account that keeps signing in from new places is more likely to be checked or stopped."));
+                L.T("各 AI 服务最近 30 天使用的出口数量及变更次数。仅记录打码后的地址（例如 203.0.113.*），只保存在本机。账号频繁从新地点登录更容易触发验证或封禁。", "The exits each AI service saw over the last 30 days: how many, and how often they changed. Only masked addresses are kept (203.0.113.*, for one), on this PC only. An account that keeps signing in from new places is more likely to be challenged or blocked."));
             _recAiExits = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
             aiExits.Add(_recAiExits);
             col.Controls.Add(aiExits);
@@ -726,12 +726,12 @@ namespace ExitLock
             deploy.Add(Setting(dw, L.T("换机迁移", "Move to another PC"),
                 L.T("将节点、住宅和直连程序导出为加密文件，在新电脑的部署向导中导入。", "Exports the nodes, residentials and direct programs to an encrypted file for the setup wizard on the new PC."),
                 export, false));
-            // 给朋友的安装包 (FriendPack.cs): this version and the nodes, sealed with a password
+            // 分享安装包 (FriendPack.cs): this version and the nodes, sealed with a password
             FlatButton friend = Btn(L.T("生成安装包…", "Make a package…"), ButtonKind.Secondary, Theme.GlyphPackage, () => FriendPack.ExportInteractive(this));
             friend.Enabled = _app != null && local != null && local.Deployed && Paths.RootDir != null;
-            deploy.Add(Setting(dw, L.T("给朋友的安装包", "Package for a friend"),
-                L.T("把这个版本的 ExitLock 和你的节点打成一个压缩包，节点用密码加密。朋友解压运行，在部署向导里输入密码即可，不用再贴链接。不含直连程序、日志和设置。",
-                    "Packs this version of ExitLock and your nodes into one zip, the nodes encrypted with a password. Your friend unzips it, runs it and types the password in the setup wizard; no links to paste. No direct programs, logs or settings go in."),
+            deploy.Add(Setting(dw, L.T("分享安装包", "Share package"),
+                L.T("将当前版本的 ExitLock 与节点配置打包为压缩包，节点信息使用密码加密。对方解压后运行，在部署向导中输入密码即可导入，无需粘贴节点链接。压缩包不包含直连程序、日志和设置。",
+                    "Packs this version of ExitLock and the nodes into one zip, the nodes encrypted with a password. The recipient unzips it, runs it and enters the password in the setup wizard; no links to paste. Direct programs, logs and settings are left out."),
                 friend, false));
             // 程序文件夹权限: only when other accounts can change the folder (or the check failed).
             FolderAcl.Result folder = _l != null ? _l.Folder : null;

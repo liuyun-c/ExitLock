@@ -20,8 +20,8 @@ namespace ExitLock
     {
         public const string NodesFile = "friend-nodes" + Backup.Extension;
         public const string Folder = "ExitLock";
-        /// <summary>给朋友-先看这里.txt, the note next to ExitLock.exe in the zip.</summary>
-        public const string NoteFile = "\u7ed9\u670b\u53cb-\u5148\u770b\u8fd9\u91cc.txt";
+        /// <summary>分享说明.txt, the note next to ExitLock.exe in the zip.</summary>
+        public const string NoteFile = "\u5206\u4eab\u8bf4\u660e.txt";
 
         /// <summary>The folders of a release, taken whole (scripts only as build.ps1 ships them).</summary>
         static readonly string[] Dirs = { "runtimes", "scripts", "config", "docs", "core" };
@@ -80,14 +80,14 @@ namespace ExitLock
         public static string Readme(string version)
         {
             return "ExitLock " + version + "\r\n\r\n" +
-                   "1. 把整个 ExitLock 文件夹解压到一个固定的位置（例如 D:\\ExitLock），不要直接在压缩包里运行。\r\n" +
-                   "2. 双击 ExitLock.exe，部署向导会打开。\r\n" +
-                   "3. 在填写节点的一步，点「导入朋友给的节点…」，输入朋友另外告诉你的密码，然后按向导一步步完成。\r\n\r\n" +
-                   "节点文件 " + NodesFile + " 里有账号密码，已加密；没有密码打不开。用完可以删掉它。\r\n\r\n" +
-                   "1. Unzip the whole ExitLock folder to a place it can stay (such as D:\\ExitLock); do not run it from inside the zip.\r\n" +
-                   "2. Double-click ExitLock.exe; the setup wizard opens.\r\n" +
-                   "3. On the step for the nodes, click Import the nodes from your friend…, type the password your friend told you separately, and follow the wizard.\r\n\r\n" +
-                   "The node file " + NodesFile + " holds credentials, encrypted; it does not open without the password. You may delete it afterwards.\r\n";
+                   "1. 将整个 ExitLock 文件夹解压到固定位置（例如 D:\\ExitLock），请勿直接在压缩包内运行。\r\n" +
+                   "2. 双击 ExitLock.exe，打开部署向导。\r\n" +
+                   "3. 在填写节点的一步，点击「从安装包导入…」，输入另行收到的密码，然后按向导完成后续步骤。\r\n\r\n" +
+                   "节点文件 " + NodesFile + " 包含账号密码，已加密，没有密码无法打开。导入后可删除该文件。\r\n\r\n" +
+                   "1. Unzip the whole ExitLock folder to a permanent location (such as D:\\ExitLock); do not run it from inside the zip.\r\n" +
+                   "2. Double-click ExitLock.exe to open the setup wizard.\r\n" +
+                   "3. On the nodes step, click Import from the package…, enter the password you received separately, and follow the wizard.\r\n\r\n" +
+                   "The node file " + NodesFile + " holds the credentials, encrypted; it cannot be opened without the password. You may delete it after importing.\r\n";
         }
 
         /// <summary>Writes the zip: the files under ExitLock\, the sealed nodes and the note next to the exe.</summary>
@@ -140,23 +140,23 @@ namespace ExitLock
             catch (Exception e) { Dialog.Show(owner, e.Message, L.T("ExitLock · 无法打包", "ExitLock · Cannot pack"), MessageBoxButtons.OK, MessageBoxIcon.Warning); return null; }
             ProfileEditor ed = c.Editor();
             DialogResult go = Dialog.Show(owner,
-                L.T("将生成一个压缩包，里面是这个版本的 ExitLock 和你现在的节点（" + Backup.Summary(c) + "），节点用你设的密码加密。\n\n", "This makes a zip with this version of ExitLock and your nodes now (" + Backup.Summary(c) + "), the nodes encrypted with a password you set.\n\n") +
-                L.T("不会放进去：直连程序、确认过的出口 IP、日志和设置。\n\n", "Left out: direct programs, confirmed exit IPs, logs and settings.\n\n") +
+                L.T("将生成一个压缩包，包含当前版本的 ExitLock 与当前节点（" + Backup.Summary(c) + "），节点信息使用所设密码加密。\n\n", "This makes a zip with this version of ExitLock and the current nodes (" + Backup.Summary(c) + "), the nodes encrypted with a password you set.\n\n") +
+                L.T("压缩包不包含直连程序、已确认的出口 IP、日志和设置。\n\n", "The zip leaves out direct programs, confirmed exit IPs, logs and settings.\n\n") +
                 (ed.Exits.Count > 0
-                    ? L.T("朋友会和你用同一个住宅出口：AI 服务会看到两个人在用同一个 IP。最好给朋友另买一个住宅，装好后在「管理节点」里换掉。\n\n", "Your friend will use the same residential exit as you: AI services see two people on one IP. Better to get your friend a residential of their own and swap it in under Nodes after the install.\n\n")
+                    ? L.T("对方将与当前电脑使用同一个住宅出口，AI 服务会看到同一 IP 上有两人使用。建议为对方另行购买住宅出口，安装后在「管理节点」中更换。\n\n", "The recipient will use the same residential exit as this PC: AI services will see two people on one IP. Consider buying the recipient a residential exit of their own and swapping it in under Nodes after installation.\n\n")
                     : "") +
-                L.T("密码请用电话或当面告诉朋友，不要和压缩包一起发。", "Tell your friend the password by phone or in person, not with the zip."),
-                L.T("ExitLock · 给朋友的安装包", "ExitLock · Package for a friend"), MessageBoxButtons.OKCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
+                L.T("请通过电话或当面告知对方密码，不要与压缩包一同发送。", "Tell the recipient the password by phone or in person, not together with the zip."),
+                L.T("ExitLock · 分享安装包", "ExitLock · Share package"), MessageBoxButtons.OKCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1,
                 L.T("继续", "Continue"), L.T("取消", "Cancel"));
             if (go != DialogResult.OK) return null;
-            string pw = PasswordForm.Ask(owner, L.T("给节点设一个密码", "A password for the nodes"),
-                L.T("朋友在部署向导里输入同一密码才能导入节点。", "Your friend types the same password in the setup wizard to import the nodes."), true);
+            string pw = PasswordForm.Ask(owner, L.T("设置节点密码", "Set a password for the nodes"),
+                L.T("对方需在部署向导中输入同一密码方可导入节点。", "The recipient enters the same password in the setup wizard to import the nodes."), true);
             if (pw == null) return null;
             using (var d = new SaveFileDialog
             {
                 Title = L.T("保存安装包", "Save the package"),
                 Filter = L.T("压缩包", "Zip file") + " (*.zip)|*.zip",
-                FileName = "ExitLock-" + L.T("给朋友", "for-a-friend") + "-" + DateTime.Now.ToString("yyyyMMdd") + ".zip",
+                FileName = "ExitLock-" + L.T("分享", "share") + "-" + DateTime.Now.ToString("yyyyMMdd") + ".zip",
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                 OverwritePrompt = true,
             })
@@ -178,8 +178,8 @@ namespace ExitLock
                 }
                 finally { Cursor.Current = was; }
                 Dialog.Show(owner, L.T("已保存：", "Saved: ") + d.FileName + "\n\n" +
-                    L.T("把压缩包发给朋友，密码另外告诉他。朋友解压后运行 ExitLock.exe，在部署向导里点「导入朋友给的节点…」并输入密码。", "Send the zip to your friend and tell them the password separately. They unzip it, run ExitLock.exe and click Import the nodes from your friend… in the setup wizard, then type the password."),
-                    L.T("ExitLock · 安装包已生成", "ExitLock · Package made"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    L.T("将压缩包发送给对方，密码另行告知。对方解压后运行 ExitLock.exe，在部署向导中点击「从安装包导入…」并输入密码。", "Send the zip to the recipient and tell them the password separately. They unzip it, run ExitLock.exe, click Import from the package… in the setup wizard and enter the password."),
+                    L.T("ExitLock · 安装包已生成", "ExitLock · Package created"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return d.FileName;
             }
         }

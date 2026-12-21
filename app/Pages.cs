@@ -154,10 +154,11 @@ namespace ExitLock
 
         /// <summary>
         /// Every page's WebRTC gathers relay (TURN) candidates only: no host or STUN ones. The
-        /// rules send UDP to a STUN server in China DIRECT, so it would see the real IP, and
-        /// IPPure's leak check asks exactly such servers (and stun.voip.blackberry.com, abroad but
-        /// in geosite:cn). Chrome is kept from it by the WebRtcIPHandling policy (docs/manual.md
-        /// step 1); WebView2 reads neither that policy nor
+        /// STUN rule refuses UDP to the usual STUN ports in China for every program but ExitLock.exe
+        /// (it sits ahead of the domestic DIRECT rules), but a server on another port would go
+        /// DIRECT and see the real IP, and IPPure's leak check asks exactly such servers (and
+        /// stun.voip.blackberry.com, abroad but in geosite:cn). Chrome is kept from it by the
+        /// WebRtcIPHandling policy (docs/manual.md step 1); WebView2 reads neither that policy nor
         /// --force-webrtc-ip-handling-policy (the browser process gets it, renderers do not), so
         /// the page's own RTCPeerConnection is wrapped instead.
         /// </summary>

@@ -220,8 +220,8 @@ namespace ExitLock
             catch (Exception e) { Dialog.Show(owner, e.Message, "ExitLock", MessageBoxButtons.OK, MessageBoxIcon.Warning); return null; }
             while (true)
             {
-                string pw = PasswordForm.Ask(owner, known != null ? L.T("导入朋友给的节点", "Import the nodes from your friend") : L.T("导入迁移文件", "Import a migration file"),
-                    known != null ? L.T("输入朋友另外告诉你的密码。", "Type the password your friend told you separately.") : Path.GetFileName(path), false);
+                string pw = PasswordForm.Ask(owner, known != null ? L.T("导入安装包中的节点", "Import the nodes from the package") : L.T("导入迁移文件", "Import a migration file"),
+                    known != null ? L.T("请输入另行收到的密码。", "Enter the password you received separately.") : Path.GetFileName(path), false);
                 if (pw == null) return null;
                 try
                 {

@@ -99,7 +99,7 @@ If you cannot get online, double-click "ExitLock 恢复网络" (restore network)
 
 **Not for:**
 
-- Overseas UDP: overseas games, voice and video calls (a residential SOCKS5 carries TCP only, so overseas UDP is refused; domestic UDP is unaffected).
+- Overseas UDP: overseas games, voice and video calls (a residential SOCKS5 carries TCP only, so overseas UDP is refused; domestic UDP is unaffected apart from the usual STUN ports, refused to everything but ExitLock's own check).
 - macOS, Linux or phones: Windows 10 22H2 and later and Windows 11 only.
 - PCs that must never go offline: when the proxy has a problem, ExitLock takes the whole PC offline (single programs can be set to go direct, and protection can be paused).
 - PCs without administrator rights (such as company-managed PCs).
@@ -337,7 +337,7 @@ The tests come in two groups. Run them from the Acceptance page of the main wind
 | Regular 6 | 6 | Connecting to 1.1.1.1 directly also leaves through the overseas exit |
 | Regular 7 | 7 | The kill switch install log has no failures, and protection is not turned off |
 | Regular 8 | 8 | All WFP filters and their boot-time copies are in place (the direct programs' permits included); a connection bound to the physical adapter (bypassing the TUN) is blocked; the self-healing tasks are healthy |
-| Regular 9 | 12 | Overseas UDP (WebRTC, QUIC) never leaves with the real IP; the Chrome and Edge (and, when installed, Brave) WebRTC policies, `QuicAllowed=0` and the Firefox relay setting are in place |
+| Regular 9 | 12 | Overseas UDP (WebRTC, QUIC) never leaves with the real IP; other programs cannot see the real IP through a STUN server in China (the usual STUN ports are refused to everything but ExitLock's own check, ahead of the domestic DIRECT rules); the Chrome and Edge (and, when installed, Brave) WebRTC policies, `QuicAllowed=0` and the Firefox relay setting are in place |
 | Disruptive 1 | 9 | With the exit down, overseas sites fail and domestic ones work; no fallback to direct |
 | Disruptive 2 | 10 | With the built-in core stopped (TUN gone), ordinary programs cannot connect |
 | Disruptive 3 | 13 | With the core ended without warning (as in a crash), ordinary programs cannot connect, and the watchdog starts it again within 150 seconds |
@@ -447,7 +447,7 @@ ExitLock/
 - The kill switch stops programs from connecting around the proxy: ToDesk, Steam and other apps that rely on direct connections may not work. Set them as direct programs (they then use the real IP), or turn protection off for a while.
 - Direct programs are permitted by path: when an update moves a program to a new folder, click Choose again in the Direct programs card (the tray says when a file is gone); helper processes it connects through (a separate updater or service) have to be added as well.
 - Firefox is set to use WebRTC relay servers only: video calls on pages that configure no TURN server may fail to connect in Firefox; Chrome and Edge are not affected.
-- The residential proxy is TCP only, so overseas UDP is refused: overseas games and voice or video calls that require UDP do not work (browsers fall back to TCP; domestic UDP is unaffected).
+- The residential proxy is TCP only, so overseas UDP is refused: overseas games and voice or video calls that require UDP do not work (browsers fall back to TCP; domestic UDP is unaffected apart from the usual STUN ports, refused to everything but ExitLock's own check).
 - The released exe is not code-signed yet (that takes a paid certificate; `build.ps1` signs it when one is set up), so SmartScreen may warn on first run.
 - The embedded IP check pages need the WebView2 runtime; without it only those pages are unavailable.
 

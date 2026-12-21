@@ -59,9 +59,9 @@ namespace ExitLock
                 if (Content != null) parts.Add(L.T("订阅内容 " + ContentNodes + " 个节点", "subscription content with " + ContentNodes + " nodes"));
                 if (Jumps.Count > 0) parts.Add(L.T(Jumps.Count + " 个跳板节点", Jumps.Count + (Jumps.Count == 1 ? " jump node" : " jump nodes")));
                 if (Residentials.Count > 0) parts.Add(L.T(Residentials.Count + " 个住宅出口", Residentials.Count + (Residentials.Count == 1 ? " residential exit" : " residential exits")));
-                string s = parts.Count == 0 ? L.T("没有找到节点", "No node found") : L.T("找到：", "Found: ") + string.Join(L.T("、", ", "), parts);
-                if (Residentials.Count > 1) s += L.T("。住宅先用第 1 个，其余作为备用出口一起加入，安装后自动比较选最稳的", ". The first residential is used, the others go in as spares; once installed the steadiest is picked");
-                else if (Jumps.Count + (Subscription != null ? 2 : 0) > 1) s += L.T("。安装后自动比较各个跳板，选最稳的", ". Once installed the jumps are compared and the steadiest is picked");
+                string s = parts.Count == 0 ? L.T("未找到节点", "No node found") : L.T("找到：", "Found: ") + string.Join(L.T("、", ", "), parts);
+                if (Residentials.Count > 1) s += L.T("。住宅使用第 1 个，其余作为备用出口一并加入，安装后自动比较并选用最稳定的一条", ". The first residential is used; the others go in as spare exits, and the steadiest is picked once installed");
+                else if (Jumps.Count + (Subscription != null ? 2 : 0) > 1) s += L.T("。安装后自动比较各跳板节点，选用最稳定的一个", ". Once installed the jump nodes are compared and the steadiest is picked");
                 if (MoreSubscriptions > 0) s += L.T("。另有 " + MoreSubscriptions + " 个订阅地址未使用（可在「管理节点」添加）", ". " + MoreSubscriptions + " more subscription address(es) not used (add them in Nodes)");
                 if (LinksLeftOut > 0) s += L.T("。另有 " + LinksLeftOut + " 条链接未使用（订阅之外最多再用一条，其余可在「管理节点」添加）", ". " + LinksLeftOut + " more link(s) not used (beside a subscription one more is used; add the rest in Nodes)");
                 if (Unknown.Count > 0) s += L.T("。无法识别：", ". Not recognized: ") + string.Join(L.T("；", "; "), Unknown.Take(3)) + (Unknown.Count > 3 ? L.T(" 等 " + Unknown.Count + " 处", " and " + (Unknown.Count - 3) + " more") : "");

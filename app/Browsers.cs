@@ -80,7 +80,8 @@ namespace ExitLock
 
         // Chromium browsers ExitLock sets no policy for (none of theirs is known to hold): the program's
         // App Paths name, then its usual folders. Their WebRTC may still show the real IP to a page that
-        // names a domestic STUN server on a port the STUN rule does not cover (domestic UDP goes direct), so the WebRTC row warns about them.
+        // names a domestic STUN server: the STUN rule refuses the usual STUN ports (ahead of the domestic
+        // DIRECT rules), but a server on another port goes direct with domestic UDP, so the WebRTC row warns about them.
         static readonly string[][] Unset =
         {
             new[] { "360se.exe", @"%APPDATA%\360se6\Application\360se.exe", @"%ProgramFiles(x86)%\360\360se6\Application\360se.exe" },
@@ -292,7 +293,7 @@ namespace ExitLock
             {
                 string root = r.TrimEnd('\\') + "\\";
                 if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                    return L.T("注意：该程序位于用户可写的文件夹中，以你的身份运行的任何程序都能替换它，从而借直连绕过断网保护。建议只添加安装在 Program Files 中的程序。",
+                    return L.T("注意：该程序位于用户可写的文件夹中，以当前用户身份运行的任何程序均可替换它，从而借直连绕过断网保护。建议只添加安装在 Program Files 中的程序。",
                                "Note: this program is in a folder your own programs can write to, so anything running as you could replace it and get out directly around protection. Programs installed in Program Files are safer.");
             }
             return null;

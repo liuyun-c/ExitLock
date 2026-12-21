@@ -251,7 +251,7 @@ namespace ExitLock
                 tls.CopyTo(ms);
                 string body = Body(ms.ToArray());
                 LookbackProbe p = body == null ? null : ParseSeen(body);
-                if (p == null) throw new InvalidOperationException(L.T("回看站的回答不对，请检查地址和代码", "the look-back site answered something else; check its address and code"));
+                if (p == null) throw new InvalidOperationException(L.T("回看站返回的内容无法识别，请检查地址和代码", "the look-back site's answer was not recognized; check its address and code"));
                 return p;
             }
         }
@@ -383,7 +383,7 @@ namespace ExitLock
                 string name = p.Key == "tun" ? L.T("普通连接", "Normal connection")
                             : p.Key == "proxy" ? L.T("经代理端口", "Through the proxy port")
                             : p.Key == "v6" ? L.T("直连 IPv6", "Straight over IPv6")
-                            : L.T("绕开 TUN、走物理网卡", "Around the TUN, out of the physical adapter");
+                            : L.T("绕过 TUN，走物理网卡", "Around the TUN, out of the physical adapter");
                 var l = new LookbackLine();
                 bool real = p.Reached && Same(p.Ip, realIp);
                 bool exit = p.Reached && Same(p.Ip, exitIp);
@@ -392,17 +392,17 @@ namespace ExitLock
                 {
                     bool expected = p.Key == "bypass" && !guarded;
                     l.Mark = expected ? Mark.Info : Mark.Fail;
-                    l.Text = name + L.T("：外部看到你的真实地址 ", ": the outside sees your real address ") + Where(p) +
+                    l.Text = name + L.T("：外部看到真实地址 ", ": the outside sees the real address ") + Where(p) +
                              (expected ? L.T("（断网保护未开启）", " (protection is off)") : L.T("，发生泄漏", ": a leak"));
                 }
                 else if (p.Key == "tun" || p.Key == "proxy")
                 {
-                    if (!p.Reached) { l.Mark = Mark.Warn; l.Text = name + L.T("：回看站没有回答（", ": the look-back site did not answer (") + p.Error + L.T("）", ")"); }
-                    else if (exit || exitIp.Length == 0) { l.Mark = exitIp.Length == 0 ? Mark.Info : Mark.Ok; l.Text = name + L.T("：外部看到 ", ": the outside sees ") + Where(p) + (exit ? L.T("，就是海外出口", ", the overseas exit") : ""); }
-                    else { l.Mark = Mark.Warn; l.Text = name + L.T("：外部看到 ", ": the outside sees ") + Where(p) + L.T("，不是刚才查到的海外出口", ", not the overseas exit seen in the last check"); }
+                    if (!p.Reached) { l.Mark = Mark.Warn; l.Text = name + L.T("：回看站无响应（", ": the look-back site did not answer (") + p.Error + L.T("）", ")"); }
+                    else if (exit || exitIp.Length == 0) { l.Mark = exitIp.Length == 0 ? Mark.Info : Mark.Ok; l.Text = name + L.T("：外部看到 ", ": the outside sees ") + Where(p) + (exit ? L.T("，即海外出口", ", the overseas exit") : ""); }
+                    else { l.Mark = Mark.Warn; l.Text = name + L.T("：外部看到 ", ": the outside sees ") + Where(p) + L.T("，与上次查到的海外出口不一致", ", not the overseas exit seen in the last check"); }
                 }
-                else if (!p.Reached) { l.Mark = Mark.Ok; l.Text = name + L.T("：出不去（", ": cannot get out (") + p.Error + L.T("），没有绕过出口", "), nothing goes around the exit"); }
-                else if (exit) { l.Mark = Mark.Ok; l.Text = name + L.T("：也经过海外出口 ", ": goes through the overseas exit too, ") + Where(p); }
+                else if (!p.Reached) { l.Mark = Mark.Ok; l.Text = name + L.T("：无法连接（", ": cannot get out (") + p.Error + L.T("），未绕过出口", "), nothing goes around the exit"); }
+                else if (exit) { l.Mark = Mark.Ok; l.Text = name + L.T("：同样经过海外出口 ", ": goes through the overseas exit too, ") + Where(p); }
                 else { l.Mark = Mark.Warn; l.Text = name + L.T("：外部看到另一个地址 ", ": the outside sees another address, ") + Where(p); }
                 lines.Add(l);
             }

@@ -33,10 +33,10 @@ namespace ExitLock
             int pad = Ui.Px(24), width = Ui.Px(560), cw = width - pad * 2;
             var body = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(pad, pad, pad, Ui.Px(12)) };
             body.Controls.Add(new Label { Text = L.T("外部回看", "Look-back"), Font = Theme.H2, AutoSize = true, ForeColor = Theme.Text, UseMnemonic = false, Margin = Ui.Pad(0, 0, 0, 8) });
-            body.Controls.Add(Ui.Text(L.T("在你自己的 Cloudflare 免费账号上放一个「回看站」，从外面看这台电脑的每条出路：普通连接、代理端口、直连 IPv6、绕开 TUN 直接走网卡。每条都应显示海外出口，或者根本出不去。回看站只认你的密钥，不保存任何内容。",
-                                          "Put a look-back site on your own free Cloudflare account and see each way out of this PC from the outside: the normal way, the proxy port, straight IPv6, and around the TUN straight out of the adapter. Each should show the overseas exit, or not get out at all. The site answers only your key and keeps nothing."),
+            body.Controls.Add(Ui.Text(L.T("在自己的 Cloudflare 免费账户上部署一个「回看站」，从外部查看本机每条出路显示的地址：普通连接、代理端口、直连 IPv6、绕过 TUN 直接走网卡。每条出路都应显示海外出口，或无法连接。回看站只接受对应的密钥，不保存任何内容。",
+                                          "Deploy a look-back site on a free Cloudflare account of your own and see from outside which address each way out of this PC shows: the normal way, the proxy port, direct IPv6, and around the TUN straight out of the adapter. Each should show the overseas exit, or not connect at all. The site answers only its key and keeps nothing."),
                                     cw, Theme.Text2, Ui.Pad(0, 0, 0, 12)));
-            body.Controls.Add(Ui.Text(L.T("第一次使用：点「复制回看站代码」，在 Cloudflare 控制台的 Workers 里新建一个 Worker，粘贴代码并部署，再把它的地址（xxx.workers.dev）填到下面。",
+            body.Controls.Add(Ui.Text(L.T("首次使用：点击「复制回看站代码」，在 Cloudflare 控制台的 Workers 中新建一个 Worker，粘贴代码并部署，再将其地址（xxx.workers.dev）填入下方。",
                                           "The first time: click Copy the site's code, create a Worker under Workers in the Cloudflare dashboard, paste the code and deploy it, then put its address (xxx.workers.dev) below."),
                                     cw, Theme.Muted, Ui.Pad(0, 0, 0, 8)));
             _copy = new FlatButton(L.T("复制回看站代码", "Copy the site's code"), ButtonKind.Secondary, Theme.GlyphPaste) { Margin = Ui.Pad(0, 0, 0, 8) };
@@ -58,7 +58,7 @@ namespace ExitLock
 
             var bar = new Panel { Dock = DockStyle.Bottom, Height = Ui.Px(64), BackColor = Theme.Rail };
             _run = new FlatButton(L.T("开始回看", "Look back"), ButtonKind.Primary, Theme.GlyphPlay) { MinimumSize = new Size(Ui.Px(84), 0) };
-            _page = new FlatButton(L.T("在浏览器里回看", "Check in a browser"), ButtonKind.Secondary, Theme.GlyphGlobe) { MinimumSize = new Size(Ui.Px(84), 0) };
+            _page = new FlatButton(L.T("在浏览器中回看", "Check in a browser"), ButtonKind.Secondary, Theme.GlyphGlobe) { MinimumSize = new Size(Ui.Px(84), 0) };
             _close = new FlatButton(L.T("关闭", "Close"), ButtonKind.Ghost) { MinimumSize = new Size(Ui.Px(84), 0) };
             foreach (FlatButton b in new[] { _run, _page, _close }) b.Size = b.GetPreferredSize(Size.Empty);
             _close.Location = new Point(width - pad - _close.Width, (bar.Height - _close.Height) / 2);
@@ -85,7 +85,7 @@ namespace ExitLock
             {
                 string code = Lookback.WorkerCode(System.IO.File.ReadAllText(Lookback.ScriptPath), Lookback.Token);
                 Clipboard.SetText(code);
-                _hint.Set(Mark.Ok, L.T("代码已复制（含你的密钥），去 Cloudflare 粘贴并部署。", "The code is copied (with your key); paste and deploy it in Cloudflare."));
+                _hint.Set(Mark.Ok, L.T("代码已复制（含密钥），请在 Cloudflare 中粘贴并部署。", "The code is copied (with the key); paste and deploy it in Cloudflare."));
             }
             catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException || e is System.Runtime.InteropServices.ExternalException)
             {
@@ -98,7 +98,7 @@ namespace ExitLock
         {
             if (!Lookback.SetSite(_site.Box.Text))
             {
-                _hint.Set(Mark.Warn, L.T("请填写回看站的 https 地址（xxx.workers.dev）。", "Type the look-back site's https address (xxx.workers.dev)."));
+                _hint.Set(Mark.Warn, L.T("请填写回看站的 https 地址（xxx.workers.dev）。", "Enter the look-back site's https address (xxx.workers.dev)."));
                 _site.Box.Focus();
                 return null;
             }
@@ -113,7 +113,7 @@ namespace ExitLock
             string site = SiteOrSay();
             if (site == null) return;
             Shell.Open(Lookback.PageUrl(site, Lookback.Token, ExitIp));
-            _hint.Set(Mark.Info, L.T("已在默认浏览器中打开。要检查指纹浏览器，把地址复制到它里面打开。", "Opened in your default browser. To check an antidetect browser, open the same address in it."));
+            _hint.Set(Mark.Info, L.T("已在默认浏览器中打开。如需检查指纹浏览器，请将该地址复制到其中打开。", "Opened in the default browser. To check an antidetect browser, open the same address in it."));
         }
 
         void Run()
@@ -127,7 +127,7 @@ namespace ExitLock
             int port = CoreApi.MixedPort;
             string tun = CoreApi.TunDevice();
             SetBusy(true);
-            _hint.Set(Mark.Wait, L.T("正在从外面回看…", "Looking back from the outside…"));
+            _hint.Set(Mark.Wait, L.T("正在从外部回看…", "Looking back from the outside…"));
             foreach (StatusLine l in _lines) l.Set(null, "");
             string token = Lookback.Token;
             ThreadPool.QueueUserWorkItem(_ =>
@@ -143,14 +143,14 @@ namespace ExitLock
         void Done(List<LookbackLine> lines, string err, bool noExit)
         {
             SetBusy(false);
-            if (lines == null) { _hint.Set(Mark.Fail, L.T("回看没有完成：", "The look-back did not finish: ") + err); return; }
+            if (lines == null) { _hint.Set(Mark.Fail, L.T("回看未完成：", "The look-back did not finish: ") + err); return; }
             for (int i = 0; i < _lines.Length; i++) _lines[i].Set(i < lines.Count ? lines[i].Mark : Mark.None, i < lines.Count ? lines[i].Text : "");
             bool bad = lines.Exists(l => l.Mark == Mark.Fail), warn = lines.Exists(l => l.Mark == Mark.Warn);
             _hint.Set(bad ? Mark.Fail : warn ? Mark.Warn : Mark.Ok,
-                bad ? L.T("有出路让外部看到了你的真实地址。", "A way out showed the outside your real address.")
-                    : warn ? L.T("没有看到真实地址，但有的出路结果不对，请看下面。", "Your real address did not show, but some ways out look wrong; see below.")
-                    : noExit ? L.T("没有看到真实地址（概览尚未查到海外出口，无法逐一对比）。", "Your real address did not show (the overview has not seen the overseas exit yet, so nothing was compared).")
-                    : L.T("每条出路都只显示海外出口，或根本出不去。", "Every way out shows only the overseas exit, or does not get out at all."));
+                bad ? L.T("有出路向外部暴露了真实地址。", "A way out showed the outside the real address.")
+                    : warn ? L.T("未发现真实地址，但部分出路结果异常，详见下方。", "The real address did not show, but some ways out look wrong; see below.")
+                    : noExit ? L.T("未发现真实地址（概览尚未获取海外出口，无法逐一对比）。", "The real address did not show (the overview has not seen the overseas exit yet, so nothing was compared).")
+                    : L.T("每条出路均只显示海外出口，或无法连接。", "Every way out shows only the overseas exit, or does not connect at all."));
         }
 
         void OnUi(Action a)

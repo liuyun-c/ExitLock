@@ -607,8 +607,13 @@ if (-not (Test-Path -LiteralPath $stunLib)) {
     }
     if (-not $quicOk) { $detail12 += ' (QuicAllowed not 0: the tray''s Fix browser settings under the WebRTC row sets it)' }
     if ($leaks12.Count -gt 0) { $detail12 += ' (overseas UDP left DIRECT: profile lacks the UDP rules? open 管理节点, 保存并生效)' }
-    # STUN in China answering this script (not ExitLock.exe) sees the real IP: the profile lacks the STUN rule.
-    if ($control12 -gt 0) { $detail12 += ' (STUN in China answered: profile lacks the STUN rule? the tray''s 一键补齐, or 管理节点 保存并生效)' }
+    # STUN in China answering this script (not ExitLock.exe) sees the real IP: the STUN rule is missing,
+    # or sits behind a DIRECT rule (bilibili.com was DIRECT ahead of it in 0.17.0's templates, and
+    # stun.chat.bilibili.com is a STUN server in China).
+    if ($control12 -gt 0) {
+        $answered12 = @($dom12 | Where-Object { $_.Mapped } | ForEach-Object { $_.Server })
+        $detail12 += ' (STUN in China answered: ' + ($answered12 -join ', ') + '; the STUN rule is missing or behind a DIRECT rule; the tray''s 一键补齐, or 管理节点 保存并生效)'
+    }
     if ($leaks12.Count -gt 0 -or $control12 -gt 0 -or $v6 -like 'ANSWERED*' -or -not $policyOk) {
         Add-Result 12 $false $detail12
     } else {

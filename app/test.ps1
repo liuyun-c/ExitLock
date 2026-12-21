@@ -197,12 +197,42 @@ if (Test-Path $chainYaml) {
     if ($t -match 'NETWORK,UDP') { throw 'could not build the no-UDP-rules fixture' }
     [IO.File]::WriteAllText($noUdpYaml, $t, (New-Object Text.UTF8Encoding($false)))
 }
+# The same for the direct template.
+$noUdpDirectYaml = Join-Path $work 'direct-no-udp-rules.yaml'
+if (Test-Path $directYaml) {
+    $t = (Get-Content $directYaml -Raw -Encoding UTF8) -replace '(?m)^  - (AND,\(\(NETWORK,UDP\),\(DST-PORT,123\),\(OR,[^\r\n]*\)\)\),DIRECT|AND,\(\(NETWORK,UDP\),\(GEOSITE,geolocation-!cn\)\),REJECT|AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*,REJECT|NETWORK,UDP,REJECT)\r?\n', ''
+    if ($t -match 'NETWORK,UDP') { throw 'could not build the no-UDP-rules fixture (direct)' }
+    [IO.File]::WriteAllText($noUdpDirectYaml, $t, (New-Object Text.UTF8Encoding($false)))
+}
 # A profile from before the STUN rule: UDP to STUN ports in China went DIRECT.
 $stunOpenYaml = Join-Path $work 'chain-stun-open.yaml'
 if (Test-Path $chainYaml) {
     $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*,REJECT\r?\n', ''
     if ($t -match 'DST-PORT,3478') { throw 'could not build the STUN-open fixture' }
     [IO.File]::WriteAllText($stunOpenYaml, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# A profile from 0.17.0: the STUN rule sat after the domestic DIRECT rules (bilibili.com ...), so UDP to
+# stun.chat.bilibili.com:3478 went DIRECT. The generated profile with the rule moved back down.
+$stunLateYaml = Join-Path $work 'chain-stun-late.yaml'
+if (Test-Path $chainYaml) {
+    $t = Get-Content $chainYaml -Raw -Encoding UTF8
+    $m = [regex]::Match($t, '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*\r?\n')
+    if (-not $m.Success) { throw 'could not build the STUN-late fixture' }
+    $t = $t.Remove($m.Index, $m.Length)
+    $geo = [regex]::Match($t, '(?m)^  - AND,\(\(NETWORK,UDP\),\(GEOSITE,geolocation-!cn\)\),REJECT\r?\n')
+    if (-not $geo.Success) { throw 'could not build the STUN-late fixture' }
+    $t = $t.Insert($geo.Index + $geo.Length, $m.Value)
+    if ($t -notmatch '(?m)GEOSITE,geolocation-!cn\)\),REJECT\r?\n  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478') { throw 'could not build the STUN-late fixture' }
+    [IO.File]::WriteAllText($stunLateYaml, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# A profile without the domestic DIRECT domain rules (bilibili/weixin) and without the STUN rule: with strict
+# mode on, the STUN rule must not go inside the strict block (its first rule, the domestic IP check, is DIRECT).
+$strictNoStunYaml = Join-Path $work 'chain-strict-no-stun.yaml'
+if (Test-Path $chainYaml) {
+    $t = (Get-Content $chainYaml -Raw -Encoding UTF8) -replace '(?m)^  - DOMAIN-SUFFIX,(bilibili\.com|bilivideo\.com|hdslb\.com|weixin\.qq\.com|wechat\.com|weixin\.com|wx\.qq\.com),DIRECT\r?\n', ''
+    $t = [regex]::Replace($t, '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*,REJECT\r?\n', '')
+    if ($t -match 'DOMAIN-SUFFIX,bilibili' -or $t -match 'DST-PORT,3478') { throw 'could not build the strict-no-STUN fixture' }
+    [IO.File]::WriteAllText($strictNoStunYaml, $t, (New-Object Text.UTF8Encoding($false)))
 }
 # A profile from 0.14 and earlier: any UDP to port 123 went DIRECT.
 $wideNtpYaml = Join-Path $work 'chain-wide-ntp.yaml'
@@ -253,6 +283,14 @@ $edits = [ordered]@{
     'edit-add-jump-and-routes' = @($chainYaml,
         @('add-jump=trojan://pass@tj.example.com:443?sni=tj.example.com#TJ', 'add-route=198.51.100.20', 'add-route=res2.example.com', 'add-route=203.0.113.9:1080:a:b'),
         @('jumps=HY2 Tokyo\(hysteria2\),VLESS-R\(vless\),TJ\(trojan\),Dead\(dead\)$', 'routes=192\.x\.x\.5\(exit\),198\.x\.x\.20,\*\.example\.com,203\.x\.x\.9$'))
+    # Several residential addresses at once (the list pasted into 管理节点): commas, semicolons and spaces split them.
+    'edit-add-routes-batch' = @($chainYaml,
+        @('add-routes=198.51.100.20, 198.51.100.21;res2.example.com  203.0.113.9:1080:a:b'),
+        @('routes=192\.x\.x\.5\(exit\),198\.x\.x\.20,198\.x\.x\.21,\*\.example\.com,203\.x\.x\.9$', 'changes=4$'))
+    # A pasted list with the exit address again, a repeat and something that is not an address: only the new address is added.
+    'edit-add-routes-batch-mixed' = @($chainYaml,
+        @('add-routes=192.0.2.5,not-an-address,198.51.100.22,198.51.100.22'),
+        @('routes=192\.x\.x\.5\(exit\),198\.x\.x\.22$', 'changes=1$'))
     'edit-duplicate-name-gets-suffix' = @($chainYaml, @('add-jump=hysteria2://x@other.example.com:443#VLESS-R'), @('jumps=.*,VLESS-R-2\(hysteria2\),Dead\(dead\)$'))
     # Another account (password) on a jump's server is a jump of its own; the same account is refused below.
     'edit-same-server-other-account' = @($chainYaml, @('add-jump=hysteria2://other@hy.example.com:443#Again'), @('jumps=.*,Again\(hysteria2\),Dead\(dead\)$', 'changes=1$'))
@@ -342,6 +380,8 @@ $edits = [ordered]@{
     'edit-template-stun-blocked' = @($chainYaml, @('check'), @('stun=ok$'))
     'edit-direct-template-stun-blocked' = @($directYaml, @('check'), @('stun=ok$'))
     'edit-stun-open-found' = @($stunOpenYaml, @('check'), @('stun=open$', 'changes=0$'))
+    # 0.17.0's layout: the STUN rule is there, but behind the domestic DIRECT rules (bilibili.com ...).
+    'edit-stun-late-found' = @($stunLateYaml, @('check'), @('stun=open$', 'changes=0$'))
     'edit-cn-udp-guard-blocks-stun' = @($cnYaml, @('udp-guard=1'), @('stun=ok$', 'changes=1$'))
     # Strict mode: nothing direct past the overseas rule; with saving its rules stay first.
     'edit-strict-on' = @($chainYaml, @('strict=1'), @('strict=on$', 'changes=1$', 'udpGuard=ok$'))
@@ -486,11 +526,15 @@ $r = Invoke-Edit 'edit-jump-only-undo' $cnYaml @('jump-only=1', 'jump-only=0')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($cnYaml))) {
     Write-Host 'FAIL edit-jump-only-undo : adding only-the-jump and taking it out changed the file'; $fail++
 } else { Write-Host 'PASS edit-jump-only-undo (byte-identical)' }
-# Adding the UDP rules to a profile without them gives exactly what the template generates.
+# Adding the UDP rules to a profile without them gives exactly what the templates generate (chain and direct).
 $r = Invoke-Edit 'edit-udp-guard-matches-template' $noUdpYaml @('udp-guard=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
     Write-Host 'FAIL edit-udp-guard-matches-template : the added UDP rules differ from the template''s'; $fail++
 } else { Write-Host 'PASS edit-udp-guard-matches-template (byte-identical to the generated profile)' }
+$r = Invoke-Edit 'edit-direct-udp-guard-matches-template' $noUdpDirectYaml @('udp-guard=1')
+if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($directYaml))) {
+    Write-Host 'FAIL edit-direct-udp-guard-matches-template : the added UDP rules differ from the direct template''s'; $fail++
+} else { Write-Host 'PASS edit-direct-udp-guard-matches-template (byte-identical to the generated profile)' }
 # Strict mode on and off again: no change at all; on: right after the overseas rule, the overseas exit last.
 $r = Invoke-Edit 'edit-strict-on-off' $chainYaml @('strict=1', 'strict=0')
 if ($r.Code -ne 0 -or (Get-Content ($r.Out + '.summary.txt') -Raw -Encoding UTF8) -notmatch '(?m)^changes=0\r?$' -or
@@ -522,6 +566,50 @@ $r = Invoke-Edit 'edit-stun-guard-matches-template' $stunOpenYaml @('stun-guard=
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
     Write-Host 'FAIL edit-stun-guard-matches-template : the added STUN rule differs from the template''s'; $fail++
 } else { Write-Host 'PASS edit-stun-guard-matches-template (byte-identical to the generated profile)' }
+# A profile from 0.17.0 (the STUN rule behind the domestic DIRECT rules: bilibili.com hosts a STUN server
+# in China): moved ahead of them, byte-identical to the generated profile.
+$r = Invoke-Edit 'edit-stun-late-moved-matches-template' $stunLateYaml @('stun-guard=1')
+if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {
+    Write-Host 'FAIL edit-stun-late-moved-matches-template : the moved STUN rule differs from the template''s'; $fail++
+} else { Write-Host 'PASS edit-stun-late-moved-matches-template (byte-identical to the generated profile)' }
+# Both templates and the jump-only profile: the STUN rule right before the domestic DIRECT rules (bilibili.com
+# first), after the LAN ranges and the residential's own route, with no DIRECT rule ahead of it but those.
+foreach ($y in $chainYaml, $directYaml, $jumpYaml) {
+    $name = [IO.Path]::GetFileName($y)
+    $lines = @((Get-Content $y -Raw -Encoding UTF8) -replace "`r`n", "`n" -split "`n")
+    $s = [Array]::IndexOf($lines, @($lines | Where-Object { $_ -match '^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478' })[0])
+    $b = [Array]::IndexOf($lines, @($lines | Where-Object { $_ -match '^  - DOMAIN-SUFFIX,bilibili\.com,DIRECT' })[0])
+    $lan = [Array]::IndexOf($lines, @($lines | Where-Object { $_ -match '^  - IP-CIDR,100\.64\.0\.0/10,DIRECT,no-resolve' })[0])
+    $prev = if ($s -gt 0) { $lines[$s - 1] } else { '' }
+    $prevOk = $prev -match '^  - (IP-CIDR,192\.0\.2\.5/32,(Jump|DIRECT),no-resolve|DOMAIN,res\.example\.com,DIRECT|IP-CIDR,100\.64\.0\.0/10,DIRECT,no-resolve)$'
+    $bad = @()
+    if ($s -gt 0) {
+        $bad = @($lines[0..($s - 1)] | Where-Object { $_ -match ',DIRECT(,|$)' -and $_ -notmatch '^  - IP-CIDR,(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)' -and $_ -notmatch '^  - (IP-CIDR,192\.0\.2\.5/32,DIRECT,no-resolve|DOMAIN,res\.example\.com,DIRECT)$' })
+    }
+    if ($s -gt $lan -and $lan -gt 0 -and $b -eq ($s + 1) -and $prevOk -and $bad.Count -eq 0) {
+        Write-Host "PASS stun-before-domestic-direct ($name)"
+    } else { Write-Host "FAIL stun-before-domestic-direct : $name s=$s lan=$lan b=$b prev=$prev ahead=$($bad -join '|')"; $fail++ }
+}
+# With strict mode on and no domestic DIRECT domain rules ahead of it, the STUN rule goes after the strict block,
+# not inside it (the block is read only while its mark is followed by its own rules).
+$r = Invoke-Edit 'edit-stun-strict-block-intact' $strictNoStunYaml @('strict=1', 'stun-guard=1')
+if ($r.Code -ne 0 -or (Get-Content ($r.Out + '.summary.txt') -Raw -Encoding UTF8) -notmatch '(?m)^strict=on\r?$' -or
+    (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  # ExitLock strict[^\r\n]*\r?\n  - DOMAIN,myip\.ipip\.net,DIRECT\r?\n  - NETWORK,TCP,Overseas\r?\n  - AND,\(\(NETWORK,UDP\),\(PROCESS-NAME,ExitLock\.exe\),\(OR,[^\r\n]*\)\)\),DIRECT\r?\n  - NETWORK,UDP,REJECT\r?\n  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*\r?\n  - RULE-SET,loyalsoldier-direct,DIRECT') {
+    Write-Host 'FAIL edit-stun-strict-block-intact : the STUN rule went into the strict block, or strict is off'; $fail++
+} else { Write-Host 'PASS edit-stun-strict-block-intact' }
+# Strict mode on and off again on the direct and the cn profile: no change at all either.
+foreach ($case in @(@('edit-direct-strict-on-off', $directYaml), @('edit-cn-strict-on-off', $cnYaml))) {
+    $r = Invoke-Edit $case[0] $case[1] @('strict=1', 'strict=0')
+    if ($r.Code -ne 0 -or (Get-Content ($r.Out + '.summary.txt') -Raw -Encoding UTF8) -notmatch '(?m)^changes=0\r?$' -or
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($case[1]))) {
+        Write-Host "FAIL $($case[0]) : turning strict mode on and off left a change"; $fail++
+    } else { Write-Host "PASS $($case[0]) (byte-identical to the generated profile)" }
+}
+# A profile with its own DIRECT keyword rule and no geolocation-!cn rule: the STUN rule goes ahead of that rule.
+$r = Invoke-Edit 'edit-cn-stun-ahead-of-direct' $cnYaml @('udp-guard=1')
+if ($r.Code -ne 0 -or (Get-Content $r.Out -Raw -Encoding UTF8) -notmatch '(?m)^  - AND,\(\(NETWORK,UDP\),\(DST-PORT,3478[^\r\n]*\r?\n  - DOMAIN-KEYWORD,mirrorakam,DIRECT') {
+    Write-Host 'FAIL edit-cn-stun-ahead-of-direct : the STUN rule is not ahead of the DIRECT keyword rule'; $fail++
+} else { Write-Host 'PASS edit-cn-stun-ahead-of-direct' }
 # Adding the sniffer block to a profile without it gives exactly what the template generates.
 $r = Invoke-Edit 'edit-sniffer-matches-template' $noSnifferYaml @('sniffer=1')
 if ($r.Code -ne 0 -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($r.Out)) -ne [Convert]::ToBase64String([IO.File]::ReadAllBytes($chainYaml))) {

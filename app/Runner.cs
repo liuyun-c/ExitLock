@@ -464,12 +464,12 @@ namespace ExitLock
                 Script = RepoScript("lan_gateway.ps1"), Args = on ? "-Port " + port : "-Off", Elevated = true,
                 Running = on ? L.T("正在为局域网网关添加 Windows 防火墙规则…", "Adding the LAN gateway's Windows Firewall rule…")
                              : L.T("正在删除局域网网关的 Windows 防火墙规则…", "Removing the LAN gateway's Windows Firewall rule…"),
-                Success = on ? L.T("局域网网关已开启。在手机上连同一个 Wi-Fi，把这个 Wi-Fi 的代理改成「手动」，填：\n", "The LAN gateway is on. On the phone, join the same Wi-Fi and set that Wi-Fi's proxy to Manual with:\n") + phone +
-                               L.T("\n日志里有 NOTE 说网络是公用网络时，手机连不上：在 Windows 设置 → 网络和 Internet 里把这个网络的类型改成「专用网络」。",
-                                   "\nIf the log has a NOTE that the network is Public, the phone cannot connect: in Windows Settings → Network & internet, set this network's type to Private.")
+                Success = on ? L.T("局域网网关已开启。在手机连接同一 Wi-Fi，将该 Wi-Fi 的代理设为「手动」，填写：\n", "The LAN gateway is on. On the phone, join the same Wi-Fi and set that Wi-Fi's proxy to Manual with:\n") + phone +
+                               L.T("\n若日志中的 NOTE 提示网络为公用网络，设备将无法连接：请在 Windows 设置 → 网络和 Internet 中将此网络的类型改为「专用网络」。",
+                                   "\nIf the log has a NOTE that the network is Public, the device cannot connect: in Windows Settings → Network & internet, set this network's type to Private.")
                              : L.T("局域网网关已关闭，防火墙规则已删除。", "The LAN gateway is off and its firewall rule is gone."),
-                Failure = on ? L.T("防火墙规则没有添加，局域网网关保持关闭。请查看日志中的 FAIL 行。", "The firewall rule was not added, so the LAN gateway stays off. See the FAIL lines in the log.")
-                             : L.T("防火墙规则没有删除；局域网端口已经关闭，手机已连不上。请查看日志。", "The firewall rule was not removed; the LAN port is already closed, so no phone can connect. See the log."),
+                Failure = on ? L.T("防火墙规则未添加，局域网网关保持关闭。请查看日志中的 FAIL 行。", "The firewall rule was not added, so the LAN gateway stays off. See the FAIL lines in the log.")
+                             : L.T("防火墙规则未删除；局域网端口已关闭，设备已无法连接。请查看日志。", "The firewall rule was not removed; the LAN port is already closed, so no device can connect. See the log."),
             };
         }
 
@@ -704,7 +704,7 @@ namespace ExitLock
             string log = "> acceptance.ps1 -Mode auto\r\nTEST 1 PASS mode=rule tun=on autostart=on ipv6=off\r\nTEST 2 PASS mode=chain group=海外出口 inUse=住宅SOCKS5\r\n" +
                          "TEST 3 PASS myip=CN log=loyalsoldier-direct -> DIRECT\r\nTEST 4 " + (state == "fail" ? "FAIL ipify=timeout" : "PASS country=US") + "\r\n" +
                          "TEST 5 PASS fake-ip aaaa=none doh=海外出口\r\nTEST 6 PASS loc=US\r\nTEST 7 PASS\r\nTEST 8 PASS rules=12 watchdog=ok\r\n" +
-                         "TEST 12 PASS domestic=3/3 tun=timeout tun=timeout tun-ip=timeout bypass=timeout ipv6=no-ipv6 chromePolicy=disable_non_proxied_udp\r\n" +
+                         "TEST 12 PASS domestic=0/3 tun=timeout tun=timeout tun-ip=timeout bypass=timeout ipv6=no-ipv6 chromePolicy=disable_non_proxied_udp\r\n" +
                          "TEST 9 SKIP not run\r\nTEST 10 SKIP not run\r\nTEST 11 SKIP not run\r\n";
             if (state == "running")
             {

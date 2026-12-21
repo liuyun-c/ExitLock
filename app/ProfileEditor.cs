@@ -920,15 +920,57 @@ namespace ExitLock
                         (bound.Count > 0 ? L.T("，" + AiService.Names(bound.Select(a => a.Service)) + " 改回跟随海外出口", "; " + AiService.Names(bound.Select(a => a.Service)) + (bound.Count == 1 ? " follows" : " follow") + " the overseas exit again") : ""));
         }
 
+        /// <summary>Adds one residential address (an IP or a domain, see <see cref="RouteHost"/>); returns the host.</summary>
         public string AddRoute(string input)
         {
             RequireOk();
             string host = RouteHost(input);
             if (Routes.Any(x => SameHost(x.Host, host))) throw new InvalidOperationException(host + L.T(" 已在列表中", " is on the list already"));
+            AddRouteHost(host);
+            return host;
+        }
+
+        void AddRouteHost(string host)
+        {
             InsertRoute(host);
             Analyze();
             Changes.Add(L.T("添加住宅地址 ", "Add residential address ") + host);
-            return host;
+        }
+
+        /// <summary>The addresses of a list typed or pasted at once: separated by commas (half or full width), semicolons, spaces, tabs or line breaks.</summary>
+        public static string[] SplitRouteInput(string input)
+        {
+            return (input ?? "").Split(new[] { ',', '，', ';', '；', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Trim()).Where(t => t.Length > 0).ToArray();
+        }
+
+        /// <summary>What <see cref="AddRoutes"/> did: the hosts added, those already on the list, and the tokens it could not add with the reason.</summary>
+        public sealed class RouteBatch
+        {
+            public readonly List<string> Added = new List<string>();
+            public readonly List<string> Present = new List<string>();
+            public readonly List<KeyValuePair<string, string>> Failed = new List<KeyValuePair<string, string>>();
+        }
+
+        /// <summary>
+        /// Adds several residential addresses at once (the list pasted into 管理节点): one change per address,
+        /// the same as <see cref="AddRoute"/>. An address already on the list is skipped (Present); a token that
+        /// is not an address is left out (Failed: token, why) and the others are still added.
+        /// </summary>
+        public RouteBatch AddRoutes(string input)
+        {
+            RequireOk();
+            var r = new RouteBatch();
+            foreach (string token in SplitRouteInput(input))
+            {
+                string host;
+                try { host = RouteHost(token); }
+                catch (Exception e) { r.Failed.Add(new KeyValuePair<string, string>(token, e.Message)); continue; }
+                if (Routes.Any(x => SameHost(x.Host, host))) { r.Present.Add(host); continue; }
+                AddRouteHost(host);
+                r.Added.Add(host);
+            }
+            return r;
         }
 
         /// <summary>
@@ -987,7 +1029,9 @@ namespace ExitLock
         /// servers, the control that shows UDP works. The rule asks for the program (the core reads
         /// the connection table) only for UDP to these ports: the core checks AND's parts in order and
         /// looks the program up only when a rule needs it, so other connections cost nothing more.
-        /// A server on another port is not caught; 严格模式 refuses all domestic UDP.
+        /// A server on another port is not caught; 严格模式 refuses other domestic UDP.
+        /// The rule must come ahead of every rule that sends UDP DIRECT to a host outside the LAN: the
+        /// domestic DIRECT domain rules (bilibili.com hosts stun.chat.bilibili.com:3478), see StunAt.
         /// </summary>
         public const string StunPorts = "3478-3479/5349-5350/19302-19309";
         public const string UdpStunRule = "AND,((NETWORK,UDP),(DST-PORT," + StunPorts + "),(NOT,((PROCESS-NAME,ExitLock.exe)))),REJECT";
@@ -998,44 +1042,159 @@ namespace ExitLock
                    Regex.IsMatch(rule, @",\s*REJECT(-DROP)?\s*$", RegexOptions.IgnoreCase);
         }
 
-        /// <summary>The profile has the UDP rules but lets UDP to STUN ports in China go DIRECT (made before <see cref="UdpStunRule"/>).</summary>
-        public bool StunOpen { get { return Problem == null && !UdpGuardMissing && !_rules.Any(IsStunBlock); } }
+        /// <summary>The line of the STUN block rule, or -1.</summary>
+        int StunLine()
+        {
+            for (int i = 0; i < _rules.Count; i++) if (IsStunBlock(_rules[i])) return _ruleLines[i];
+            return -1;
+        }
+
+        /// <summary>A private or reserved IPv4 CIDR whose prefix stays inside that range (0.0.0.0/0 is not LAN): LAN traffic stays DIRECT, never a leak.</summary>
+        static bool IsLanCidr(string cidr)
+        {
+            string ip = (cidr ?? "").Trim();
+            int slash = ip.IndexOf('/'), prefix = 32;
+            if (slash >= 0)
+            {
+                if (!int.TryParse(ip.Substring(slash + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out prefix)) return false;
+                ip = ip.Substring(0, slash).Trim();
+            }
+            if (prefix < 0 || prefix > 32) return false;
+            IPAddress a;
+            if (!IPAddress.TryParse(ip, out a) || a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+            byte[] b = a.GetAddressBytes();
+            if (b[0] == 0 || b[0] == 10 || b[0] == 127) return prefix >= 8;
+            if (b[0] == 169 && b[1] == 254) return prefix >= 16;
+            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return prefix >= 12;
+            if (b[0] == 192 && b[1] == 168) return prefix >= 16;
+            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return prefix >= 10;
+            if (b[0] >= 224) return prefix >= 4;
+            return false;
+        }
+
+        /// <summary>The target after the last comma outside the parentheses of a logic rule (AND, OR, NOT, SUB-RULE).</summary>
+        static string LogicTarget(string rule)
+        {
+            int depth = 0;
+            for (int i = rule.Length - 1; i >= 0; i--)
+            {
+                char c = rule[i];
+                if (c == ')') depth++;
+                else if (c == '(') depth--;
+                else if (c == ',' && depth == 0) return rule.Substring(i + 1).Trim();
+            }
+            return null;
+        }
 
         /// <summary>
-        /// Where <see cref="UdpStunRule"/> goes: right after the overseas UDP rule, as in the templates; else right
-        /// before the overseas rule (GEOSITE,geolocation-!cn); else right before the first China list to DIRECT;
-        /// else right before the UDP REJECT above MATCH. A line index into _lines.
+        /// Rule i can send UDP to a host outside the LAN straight out (DIRECT), so a STUN rule placed after it
+        /// never sees that packet: a domain / geo / rule-set / public IP rule to DIRECT, or a logic rule to
+        /// DIRECT other than the NTP rule (port 123 only) and strict mode's own STUN rule for ExitLock.exe (that
+        /// program only). Not the LAN ranges, not the residential's own route (ExitLock's 住宅地址), and not the
+        /// strict block's first rule (the domestic IP check), which the strict mark must stay directly above.
+        /// </summary>
+        bool StunBypass(int i)
+        {
+            string r = _rules[i].Trim();
+            string kind = r.Split(',')[0].Trim().ToUpperInvariant();
+            if (kind == "MATCH") return false;
+            bool logic = kind == "AND" || kind == "OR" || kind == "NOT" || kind == "SUB-RULE";
+            string target = logic ? LogicTarget(r) : RuleTarget(r);
+            if (target == null) return false;
+            if (!string.Equals(target.Trim().Trim('"', '\''), "DIRECT", StringComparison.OrdinalIgnoreCase)) return false;
+            if (logic)
+            {
+                if (Regex.IsMatch(r, @"DST-PORT\s*,\s*123\b", RegexOptions.IgnoreCase)) return false;
+                if (Regex.IsMatch(r, @"PROCESS-NAME\s*,\s*ExitLock\.exe\b", RegexOptions.IgnoreCase)) return false;
+                return true;
+            }
+            if (Routes.Any(x => x.Line == _ruleLines[i] && x.IsExit)) return false;
+            if (_ruleLines[i] > 0 && IsStrictMark(_lines[_ruleLines[i] - 1])) return false;
+            string[] parts = r.Split(',');
+            string val = parts.Length > 1 ? parts[1].Trim() : "";
+            if (kind == "IP-CIDR" && IsLanCidr(val)) return false;
+            if (kind == "GEOIP" && (string.Equals(val, "LAN", StringComparison.OrdinalIgnoreCase) || string.Equals(val, "PRIVATE", StringComparison.OrdinalIgnoreCase))) return false;
+            return true;
+        }
+
+        /// <summary>The STUN rule is in the profile, but a DIRECT rule that can let UDP past it comes first.</summary>
+        bool StunLate()
+        {
+            int line = StunLine();
+            if (line < 0) return false;
+            for (int i = 0; i < _rules.Count && _ruleLines[i] < line; i++)
+                if (StunBypass(i)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The profile has the UDP rules but lets UDP to STUN ports in China go DIRECT (made before
+        /// <see cref="UdpStunRule"/>), or has the STUN rule behind a DIRECT rule that lets such UDP out first
+        /// (the 0.17.0 templates: bilibili.com was DIRECT ahead of it, and hosts stun.chat.bilibili.com).
+        /// </summary>
+        public bool StunOpen { get { return Problem == null && !UdpGuardMissing && (StunLine() < 0 || StunLate()); } }
+
+        /// <summary>
+        /// Where <see cref="UdpStunRule"/> goes: right before the first rule that could send UDP DIRECT past
+        /// it (<see cref="StunBypass"/>), as in the templates (ahead of the domestic DIRECT rules: bilibili.com
+        /// ...); with no such rule, right after the overseas UDP rule; else right before the overseas rule
+        /// (GEOSITE,geolocation-!cn); else right before the first China list to DIRECT; else right before the
+        /// UDP REJECT above MATCH. A line index into _lines.
         /// </summary>
         int StunAt()
         {
-            int i = _rules.FindIndex(r => string.Equals(r.Trim(), UdpOverseasRule, StringComparison.OrdinalIgnoreCase));
-            if (i >= 0) return _ruleLines[i] + 1;
-            i = _rules.FindIndex(r => Regex.IsMatch(r, @"^GEOSITE\s*,\s*geolocation-!cn\s*,", RegexOptions.IgnoreCase));
-            if (i >= 0) return _ruleLines[i];
-            i = _rules.FindIndex(r => Regex.IsMatch(r, @"^(RULE-SET|GEOSITE|GEOIP)\s*,[^,]+,\s*DIRECT\b", RegexOptions.IgnoreCase));
-            if (i >= 0) return _ruleLines[i];
-            i = _rules.FindLastIndex(IsUdpReject);
-            return i >= 0 ? _ruleLines[i] : _ruleLines[_ruleLines.Count - 1];
+            for (int i = 0; i < _rules.Count; i++)
+                if (StunBypass(i)) return _ruleLines[i];
+            int i2 = _rules.FindIndex(r => string.Equals(r.Trim(), UdpOverseasRule, StringComparison.OrdinalIgnoreCase));
+            if (i2 >= 0) return _ruleLines[i2] + 1;
+            i2 = _rules.FindIndex(r => Regex.IsMatch(r, @"^GEOSITE\s*,\s*geolocation-!cn\s*,", RegexOptions.IgnoreCase));
+            if (i2 >= 0) return _ruleLines[i2];
+            i2 = _rules.FindIndex(r => Regex.IsMatch(r, @"^(RULE-SET|GEOSITE|GEOIP)\s*,[^,]+,\s*DIRECT\b", RegexOptions.IgnoreCase));
+            if (i2 >= 0) return _ruleLines[i2];
+            i2 = _rules.FindLastIndex(IsUdpReject);
+            return i2 >= 0 ? _ruleLines[i2] : _ruleLines[_ruleLines.Count - 1];
         }
 
-        /// <summary>Adds <see cref="UdpStunRule"/> to a profile that has the UDP rules but not this one.</summary>
+        /// <summary>
+        /// Inside <see cref="Mutate"/>: puts <see cref="UdpStunRule"/> ahead of the first DIRECT rule that could
+        /// let UDP past it: adds it when missing, moves it when it sits behind one. Re-analyzes; true when it changed.
+        /// </summary>
+        bool PlaceStunRule()
+        {
+            int line = StunLine();
+            if (line >= 0 && !StunLate()) return false;
+            string prefix = Regex.Match(_lines[_ruleLines[0]], @"^\s*-\s*").Value;
+            if (line >= 0)
+            {
+                _lines.RemoveAt(line);
+                Analyze();
+                if (Problem != null) return false;
+            }
+            _lines.Insert(StunAt(), prefix + UdpStunRule);
+            Analyze();
+            return true;
+        }
+
+        /// <summary>Adds <see cref="UdpStunRule"/> to a profile that has the UDP rules but not this one, or moves it ahead of the domestic DIRECT rules when it sits behind them.</summary>
         public void AddStunGuard()
         {
             RequireOk();
             if (!StunOpen) throw new InvalidOperationException(L.T("已拦截国内 STUN", "Domestic STUN is blocked already"));
+            bool had = StunLine() >= 0;
             Mutate(() =>
             {
-                string prefix = Regex.Match(_lines[_ruleLines[0]], @"^\s*-\s*").Value;
-                _lines.Insert(StunAt(), prefix + UdpStunRule);
-                Analyze();
+                PlaceStunRule();
                 if (Problem != null || StunOpen)
-                    throw new InvalidOperationException(L.T("添加 STUN 拦截规则失败：", "Adding the STUN rule failed: ") + (Problem ?? L.T("规则未写入", "the rule did not go in")));
+                    throw new InvalidOperationException(L.T(had ? "调整 STUN 拦截规则位置失败：" : "添加 STUN 拦截规则失败：", had ? "Moving the STUN rule failed: " : "Adding the STUN rule failed: ") + (Problem ?? L.T("规则未写入", "the rule did not go in")));
             });
-            Changes.Add(StunText);
+            Changes.Add(had ? StunMovedText : StunText);
         }
 
         static readonly string StunText = L.T("拦截国内 STUN：除 ExitLock 自己的检测外，发往 STUN 常用端口的 UDP 一律拒绝，网页无法借国内 STUN 服务器看到真实 IP",
                                               "Block domestic STUN: UDP to the usual STUN ports is refused for everything but ExitLock's own check, so a page cannot use a STUN server in China to see the real IP");
+
+        static readonly string StunMovedText = L.T("调整 STUN 拦截规则的位置：移到国内直连规则之前，否则发往国内 STUN 服务器的 UDP 会先被直连规则放行（如 stun.chat.bilibili.com），网页仍能看到真实 IP",
+                                                   "Move the STUN rule ahead of the domestic DIRECT rules: behind them, UDP to a STUN server in China (stun.chat.bilibili.com, for one) goes out first and a page still sees the real IP");
 
         static bool IsUdpReject(string rule)
         {
@@ -1048,7 +1207,8 @@ namespace ExitLock
         /// UDP; past the last rule it sends the packet DIRECT. So QUIC, WebRTC and game traffic
         /// to overseas sites left with the real IP. After this, UDP that would go overseas is
         /// refused (right before the geolocation-!cn rule, and right before MATCH for the rest);
-        /// NTP to the usual time servers stays direct so Windows keeps its clock.
+        /// NTP to the usual time servers stays direct so Windows keeps its clock; the STUN rule goes
+        /// ahead of the domestic DIRECT rules (StunAt).
         /// </summary>
         public void AddUdpGuard()
         {
@@ -1069,11 +1229,7 @@ namespace ExitLock
                 }
                 else _lines.Insert(match, prefix + UdpNtpRule);
                 Analyze();
-                if (Problem == null && !UdpGuardMissing && StunOpen)
-                {
-                    _lines.Insert(StunAt(), prefix + UdpStunRule);
-                    Analyze();
-                }
+                if (Problem == null && !UdpGuardMissing && StunOpen) PlaceStunRule();
                 if (Problem != null || UdpGuardMissing || StunOpen)
                     throw new InvalidOperationException(L.T("添加 UDP 规则失败：", "Adding the UDP rules failed: ") + (Problem ?? L.T("规则未写入", "the rules did not go in")));
             });

@@ -393,6 +393,7 @@ namespace ExitLock
                         ed.ReplaceExit(v.Substring(0, bar).Trim(), LinkParser.ParseResidential(v.Substring(bar + 3)));
                     }
                     else if (k == "add-route") ed.AddRoute(v);
+                    else if (k == "add-routes") ed.AddRoutes(v);
                     else if (k == "remove-route") ed.RemoveRoute(v);
                     else if (k == "jump-only") { if (v == "0") ed.RemoveJumpOnlyOption(); else ed.AddJumpOnlyOption(); }
                     else if (k == "to-direct") ed.SwitchToDirect();

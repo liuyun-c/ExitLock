@@ -60,8 +60,9 @@ rules:
   - DOMAIN-SUFFIX,gemini.google.com,Gemini
   - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve  # ② 局域网 / 保留地址（含 100.64/10）直连
   - IP-CIDR,<RESIDENTIAL_IP>/32,Jump,no-resolve  # ③ 住宅服务器本身经跳板连
+  - AND,((NETWORK,UDP),(DST-PORT,3478-3479/5349-5350/19302-19309),(NOT,((PROCESS-NAME,ExitLock.exe)))),REJECT  # ⑧ 国内 STUN 端口拒绝（ExitLock 自己的检测除外）—— 必须在 ④ 之前
   - DOMAIN-SUFFIX,bilibili.com,DIRECT         # ④ 个别要直连的国内服务
-  - AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT # ⑧ 对时（NTP）直连
+  - AND,((NETWORK,UDP),(DST-PORT,123),(OR,(...常用时间服务器...))),DIRECT # ⑧ 对时（NTP）直连
   - AND,((NETWORK,UDP),(GEOSITE,geolocation-!cn)),REJECT  # ⑧ 去海外的 UDP 拒绝
   - GEOSITE,geolocation-!cn,Overseas          # ⑤ 海外域名名单 —— 必须在国内名单之前
   - RULE-SET,loyalsoldier-direct,DIRECT       # ⑥ 国内域名名单（Loyalsoldier，每天更新）
@@ -80,7 +81,8 @@ rules:
 - **省流（可选，仅链式代理）**：在「管理节点」开启后，在 ⑤ 前面插入一组 `DOMAIN-SUFFIX,<视频/下载域名>,Jump`（以 `# ExitLock saver` 注释标记，`ProfileEditor.SaverDomains`），这些网站只经过跳板、不消耗住宅流量，看到的是跳板的 IP。切到只用住宅时自动移除。
 - **`no-resolve`**：IP 类规则遇到域名时不去本地解析，避免为了匹配规则而发出一次 DNS 查询。
 - **`Overseas` 组里只有住宅代理，没有 DIRECT**：所以住宅或跳板挂了，海外请求直接失败，而不是悄悄换成直连（验收 9 就是在验证这一点）。
-- **⑧ UDP 规则**：“第一条命中生效”对 UDP 有例外。规则指向的代理不支持 UDP（住宅是 `udp: false`）时，Mihomo 跳过这条规则继续往下找，全部跳过后用 `DIRECT`（`tunnel/tunnel.go` 的 `match()`）。没有 ⑧ 的话，去海外的 UDP 会跳过 ① ⑤ ⑦，由内核用真实 IP 直连送出；内核本身是断网保护放行的，拦不住。实测海外 STUN 看到的是家宽 IP。所以 ⑤ 前面先拒掉命中海外名单的 UDP，`MATCH` 前面拒掉剩下的 UDP；国内 UDP 在中间的国内规则里已经直连了，不受影响。NTP（123 端口）放在最前面直连，否则 Windows 对时会失败、时钟慢慢跑偏。验收 12 检查这一项。
+- **⑧ UDP 规则**：“第一条命中生效”对 UDP 有例外。规则指向的代理不支持 UDP（住宅是 `udp: false`）时，Mihomo 跳过这条规则继续往下找，全部跳过后用 `DIRECT`（`tunnel/tunnel.go` 的 `match()`）。没有 ⑧ 的话，去海外的 UDP 会跳过 ① ⑤ ⑦，由内核用真实 IP 直连送出；内核本身是断网保护放行的，拦不住。实测海外 STUN 看到的是家宽 IP。所以 ⑤ 前面先拒掉命中海外名单的 UDP，`MATCH` 前面拒掉剩下的 UDP；国内 UDP 在中间的国内规则里直连，不受影响（STUN 常用端口除外，见下一条）。NTP（123 端口）在拒绝规则之前直连，否则 Windows 对时会失败、时钟慢慢跑偏。验收 12 检查这一项。
+- **⑧ 的 STUN 规则在 ④ 之前**：国内 UDP 直连，网页可以把 STUN 服务器指到国内（如 `stun.chat.bilibili.com:3478`，bilibili 域名下就有 STUN 服务器），所以发往 STUN 常用端口的 UDP 对除 ExitLock.exe 以外的所有程序一律拒绝（ExitLock 自己的检测仍能到国内 STUN 服务器作对照）。这条规则必须在 ④ 这类国内直连规则之前：放在后面时，发往 `stun.chat.bilibili.com` 的 UDP 会先命中 `DOMAIN-SUFFIX,bilibili.com,DIRECT` 直连出去，规则形同虚设（0.17.0 的模板就是这样，验收 12 报 `STUN in China answered`）。旧配置由「管理节点」或「一键补齐」把规则移到国内直连规则之前。
 
 ### 链式代理：为什么要“跳板”
 
@@ -293,7 +295,7 @@ deploy.ps1（管理员）
 - 5：fake-ip 生效、没有 AAAA、DoH 连接本身走海外出口。
 - 6：直接请求 IP `1.1.1.1`（不经 DNS）也命中 `MATCH → Overseas`，说明 TUN 接管了纯 IP 流量。
 - 8：22 条过滤规则和开机副本都在（普通权限按固定键读取），并实际发起一个绑定物理网卡、绕过 TUN 的连接，必须被拒绝。
-- 12：UDP 用 STUN 测（`scripts/stun.ps1`）。国内 STUN 作对照，拿到真实 IP；海外 STUN 按域名、按真实 IP、绑物理网卡绕 TUN、走 IPv6 各发一次，只能没有回应或看到住宅 IP。3-6 都是 TCP，测不出 ⑧ 那种 UDP 直连。
+- 12：UDP 用 STUN 测（`scripts/stun.ps1`）。国内 STUN 由脚本（PowerShell，不是 ExitLock.exe）发，必须没有回应：STUN 常用端口除 ExitLock.exe 外一律拒绝，且规则排在国内直连规则之前；海外 STUN 按域名、按真实 IP、绑物理网卡绕 TUN、走 IPv6 各发一次，只能没有回应或看到住宅 IP。3-6 都是 TCP，测不出 ⑧ 那种 UDP 直连。
 
 `disruptive.ps1` 用**真故障**验证：通过内核 API 把 `Jump` 切到 `Dead`（9；只用住宅没有跳板，改为在脚本自己的临时 WFP 会话里加一条规则挡住住宅服务器地址，测完会话结束、规则消失）、停止计划任务 `ExitLockCore` 让 TUN 消失（10）、强制结束内核并等自愈任务自己把它拉起来（13），每次都测完立刻恢复并等到 204。
 
@@ -302,7 +304,7 @@ deploy.ps1（管理员）
 ## 11. 已知局限
 
 - **局域网放行**：同一局域网里如果有别的设备做代理/网关，程序仍可经它出去。这是为了打印机、NAS 等可用而做的取舍。
-- **浏览器 WebRTC**：Chrome、Edge、Brave 用机器策略（只发经代理的 UDP；Brave 读取同名的 Chromium 策略，位于 `HKLM\SOFTWARE\Policies\BraveSoftware\Brave`），Firefox 没有对应的企业策略，改为在 `user.js` 里设 `media.peerconnection.ice.relay_only`（只经 TURN 中继）。代价是在 Firefox 里，没有配置 TURN 服务器的网页通话可能连不上。设置在部署（或关闭再开启保护）时写入；之后新建的 Firefox 配置文件、其他 Windows 用户的 Firefox，以及其他 Chromium 内核浏览器（如 360、QQ 浏览器）没有这项设置：它们绑定物理网卡的 UDP 仍被断网保护拦掉，去海外 STUN 的 UDP 被规则 ⑧ 拒绝，但网页如果指定国内 STUN 服务器，就能拿到真实 IP。托盘程序发现装有 360、QQ 浏览器、搜狗、Vivaldi 或 Opera 时，在 WebRTC 一行提醒这一点并建议改用 Chrome、Edge 或 Firefox。
+- **浏览器 WebRTC**：Chrome、Edge、Brave 用机器策略（只发经代理的 UDP；Brave 读取同名的 Chromium 策略，位于 `HKLM\SOFTWARE\Policies\BraveSoftware\Brave`），Firefox 没有对应的企业策略，改为在 `user.js` 里设 `media.peerconnection.ice.relay_only`（只经 TURN 中继）。代价是在 Firefox 里，没有配置 TURN 服务器的网页通话可能连不上。设置在部署（或关闭再开启保护）时写入；之后新建的 Firefox 配置文件、其他 Windows 用户的 Firefox，以及其他 Chromium 内核浏览器（如 360、QQ 浏览器）没有这项设置：它们绑定物理网卡的 UDP 仍被断网保护拦掉，去海外 STUN 的 UDP 被规则 ⑧ 拒绝，国内 STUN 在常用端口上也被规则 ⑧ 拒绝；规则未覆盖的其他端口上的国内 STUN 服务器仍能拿到真实 IP。托盘程序发现装有 360、QQ 浏览器、搜狗、Vivaldi 或 Opera 时，在 WebRTC 一行提醒这一点并建议改用 Chrome、Edge 或 Firefox。
 - **直连程序**按程序路径放行，绕过代理、使用真实 IP，这正是它的用途；放行后该程序的全部流量都不受断网保护限制。Windows 目录下的程序（svchost、powershell 等会替其他程序联网）、WebView2 网页组件（msedgewebview2.exe，同理）、代理软件和 ExitLock 自己的程序不能加入。程序换了安装位置需要重新添加；通过其他进程联网的程序，那些进程也要分别添加。
 - **UDP 应用**（ToDesk、Steam、部分游戏）：程序经 TUN 去海外的 UDP 被规则 ⑧ 拒绝（住宅不支持 UDP），程序自己直连的 UDP 被断网保护拦。把程序设为直连程序（或关掉断网保护）只恢复后者：它自己绑定物理网卡发出的连接可以通过，经 TUN 的海外 UDP 仍然不通。
 - **管理员级恶意程序**不在防护范围内：拿到管理员权限的程序可以删掉过滤规则。放行内核是按程序路径匹配的：内核在 `C:\Program Files\ExitLock\core`，只有管理员能改，普通进程无法替换被放行的 exe。

@@ -167,8 +167,8 @@ namespace ExitLock
             _tgStrict = new ToggleSwitch();
             _tgStrict.Click += (s, e) => ToggleStrict();
             _strictRow = SwitchRow(mw, L.T("严格模式", "Strict mode"),
-                L.T("国内网站也经过海外出口，不再直连，网页无法借国内服务器看到你的真实 IP。国内网站会变慢、耗住宅流量，微信语音等 UDP 会不通。",
-                    "Domestic sites go through the overseas exit too, nothing goes direct, so a page cannot use a server in China to see your real IP. Domestic sites get slower and use residential traffic, and UDP such as WeChat calls stops working."),
+                L.T("国内网站不再直连，同样经海外出口访问，网页无法借国内服务器获取真实 IP。国内网站访问会变慢并消耗住宅流量；微信语音等 UDP 流量将无法使用。",
+                    "Domestic sites go through the overseas exit too, nothing goes direct, so a page cannot use a server in China to see the real IP. Domestic sites get slower and use residential traffic, and UDP such as WeChat calls stops working."),
                 _tgStrict);
             mode.Add(_strictRow);
             _hintMode = Hint(mw, false);
@@ -234,7 +234,7 @@ namespace ExitLock
             routes.Add(_lstRoutes);
             _btnAddRoute = Btn(L.T("添加", "Add"), (s, e) => AddRoute(), ButtonKind.Primary, Theme.GlyphAdd);
             _btnAddRoute.MinimumSize = new Size(Ui.Px(130), 0);
-            _tbRoute = Input(routes, L.T("住宅的 IP 或域名，例如 203.0.113.7 或 res.example.com", "The residential's IP or domain, e.g. 203.0.113.7 or res.example.com"), out _inputs[2], _btnAddRoute);
+            _tbRoute = Input(routes, L.T("住宅 IP 或域名，可一次粘贴多个，以逗号、空格或换行分隔", "Residential IP(s) or domain(s); paste several at once, separated by commas, spaces or line breaks"), out _inputs[2], _btnAddRoute);
             _hintRoute = Hint(rw);
             routes.Add(_hintRoute);
             _body.Controls.Add(routes);
@@ -1060,7 +1060,7 @@ namespace ExitLock
             _lstRoutes.Items.Clear();
             if (ok) foreach (RouteEntry r in _ed.Routes) _lstRoutes.Items.Add(r);
             _lstRoutes.EndUpdate();
-            _lbRouteHelp.Text = L.T("AdsPower 等指纹浏览器中直接填写的住宅地址，连接时先经过跳板。", "Residential addresses filled in directly in a browser like AdsPower; they are reached through the jump.");
+            _lbRouteHelp.Text = L.T("在 AdsPower 等指纹浏览器中直接填写的住宅地址，连接时先经跳板。", "Residential addresses filled in directly in a browser like AdsPower; they are reached through the jump.");
 
             if (Pending)
             {
